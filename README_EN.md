@@ -190,69 +190,16 @@ The same rules ship in the plugin skill text, so reading and drawing the diagram
 | `stm32_sch_read` | Read a KiCad project: sheet tree, components, nets, power nets and a block diagram (which circuits connect, over which bus) |
 | `stm32_sch_pins` | MCU pin matrix: net name, pin type, whether the pin is left open, plus reusable signal candidates from the CubeMX database |
 | `stm32_sch_check` | Check the schematic itself and reconcile it with `.ioc` and `.kicad_pcb`: missing values, missing footprints, missing SWD / BOOT0 / power, split nets |
+| `stm32_sch_review` | One-shot schematic review: read, rule check and `.ioc` draft in a single run; returns conclusions and the pins that need a human decision, writes nothing |
 | `stm32_sch_to_ioc` | Turn pin connections into a `.ioc` draft: suggested signal, confidence and candidates per pin, input/output hints for plain GPIO nets, plus a software-emulation fallback with its cost when no hardware function fits; read-only, never writes `.ioc` |
 
 Scope is KiCad 10 (`version 20260306`). Symbol libraries are embedded in the sheets, so KiCad does not need to be installed and `sym-lib-table` is not read; only sheets referenced from the root sheet are parsed, and `.history/` plus other historical versions are ignored. Reconciliation is based on connectivity: pads on one PCB net must belong to one schematic net, and name differences are reported as hints only. The tools are read-only: the schematic and the project configuration are never modified. A draft from `stm32_sch_to_ioc` only lands on disk through `stm32_ioc_plan`, and pins that match no library signal are listed for confirmation.
 
-### Circuit design (tscircuit + KiCad)
+### Hardware side (moved to `dsh-ecad`)
 
-Write circuits under `hardware/` with tscircuit, export a real KiCad project, then verify it with KiCad's own checkers. Checks follow JLCPCB's standard process: track width and clearance ≥ 0.2 mm, drill ≥ 0.3 mm, silkscreen text height ≥ 0.8 mm. The rules are written into the project's `.kicad_dru`, so the report answers "can this be fabbed in that tier", together with a prototype cost estimate.
+tscircuit circuits, KiCad projects and boards, placement and routing, ERC/DRC and manufacturability, Gerber, 3D, BOM, stackup and impedance, EMC, mechanical output and deliverable bundling all live in the separate **dsh-ecad** plugin, whose tools start with `stm32_ecad_*` and `stm32_pcb_*`.
 
-| Tool | Purpose |
-| --- | --- |
-| `stm32_ecad_init` | Create `hardware/{circuit,kicad,libs,out}` with a minimal `package.json`; dependencies come from the shared runtime (see below), not one copy per project |
-| `stm32_sch_review` | One-shot schematic review: read, rule check, `.ioc` draft and the pins that need a human decision; read-only |
-| `stm32_ecad_design` | One-shot design: build → merge pads (optional) → export libs → ERC/DRC → manufacturability and cost → STEP and fabrication files, reported step by step; pass `pcb=true` to autoroute after lib export (needs KiCadRoutingTools, skipped when missing) |
-| `stm32_ecad_build` | Run `tsci build` with KiCad's bundled bun: `.circuit.tsx` → `circuit.json`, SVGs and `kicad/*.kicad_sch|.kicad_pcb`; with `footprint="kicad:…"` it also renames generated `tscircuit:` names back to the real library and copies the official footprints into `hardware/libs`; JLC footprints (`footprint="jlcpcb:C…"`) are vendored into the library per reference and recorded in `libs/sources.json`; before building it pre-checks the footprint for coincident pads (the A1/B12 pair of a 16P USB-C), and when found it skips autorouting and ignores the placement-clearance warning while still producing the board; pass `mergePads=true` to merge coincident same-net pads into one multi-number pad |
-| `stm32_ecad_check` | Export the project libraries first, then run `kicad-cli sch erc` and `pcb drc`, collapsing violations into rule, severity and affected items; unnamed nets are reported too |
-| `stm32_ecad_libs` | Extract embedded footprints and symbols into real libraries under `hardware/libs` and fill in `fp-lib-table` / `sym-lib-table` |
-| `stm32_ecad_step` | Export STEP into `hardware/out`; resolves models through official 3D dir → `hardware/libs/3d` → cache and rewrites their paths; missing models are reported, not fatal |
-| `stm32_ecad_export` | Export Gerbers, drill files, pick-and-place coordinates and STEP into `hardware/out` in one go |
-| `stm32_ds_fetch` | Fetch non-STM32 datasheets into the local cache: by LCSC code, for every part used by the project, or from a manually imported PDF |
-| `stm32_ds_lookup` | Look up a cached datasheet by purpose: pinout, absolute maximum ratings, electrical characteristics, timing, package — page number, heading and the start of that page |
-| `stm32_ds_list` | List the local datasheet cache: code, MPN, size, fetch time and source |
-| `stm32_pdf_read` | Read a PDF: `info` for page count and text layer, `text` for page text (layout preserved), `figures` to list figures, `table` to cut parameter tables into rows and columns, `render` to rasterise a page or region into PNG for visual reading, `curve` to digitize a curve figure into an auditable (x, y) series |
-| `stm32_pcb_place` | Plan component placement from `circuit.json` and move the footprints in `.kicad_pcb` (drops stale tracks by default, keeps a `.bak`) |
-| `stm32_pcb_autoroute` | Route with KiCadRoutingTools (Rust grid router): planes, fanout, then routing; reports open nets. Dry-run by default |
-| `stm32_pcb_render` | Draw a `.kicad_pcb` as an SVG board view: outline, top and bottom copper, pads, vias, silkscreen; returns size and counts unless `saveAs` is given |
-| `stm32_brief` | Generate the three-document skeleton: `docs/01-MRD.md` (why), `02-hardware-PRD.md` (electrical targets), `03-design-brief.md` (how). MCU, clocks, peripherals, board size and BOM cost are filled from the project; requirements and acceptance stay "TBD" instead of being invented. Existing files are not overwritten by default |
-| `stm32_power` | Power-tree current budget: per-rail voltage, current, the parts on it, and the narrowest track vs the IPC-2221 width. Only currents you supply are summed; name-based guesses are reported separately and unknown rails stay "TBD" |
-| `stm32_pcb_links` | Routing review: differential-pair length skew and via counts, per-layer copper pour and signal count, decoupling-cap distance to the IC power pin; geometry only, no simulation |
-| `stm32_pcb_3d` | 3D preview: renders the board to PNG with KiCad's `kicad-cli pcb render` (top/bottom/left/right/front/back, optional perspective and rotation), and names the refs whose referenced 3D model files are missing (those parts are blank in the render); for missing models it suggests official footprints with the same family/pin count/pitch and marks whether their STEP exists; the panel offers top/bottom/iso presets |
-| `stm32_pcb_swap` | Swap footprint: replaces a ref with a footprint from the official KiCad library, keeping ref/value/position/rotation and carrying nets over by pad number; dry-run by default, `apply` writes (with a `.bak`), and a pad-size change is reported as "re-route around this part" |
-| `stm32_pcb_gerber` | Manufacturing-file review: read the Gerber and drill files produced by `stm32_ecad_export` back into one SVG (optional layer filter) to check outline, copper, silk and holes before shipping; unsupported constructs are listed in notes |
-| `stm32_impedance` | Impedance write-back: compute the track width and gap for 50 Ω single-ended and 90 Ω differential from the stackup and write them as custom rules in `.kicad_dru` (named nets only); KiCad DRC has no impedance constraint, so the rules carry geometry |
-| `stm32_netgate` | Keep schematic and PCB in step: stale board, split nets, missing pads |
-| `stm32_sch_import` | Absorb KiCad board edits back into `circuit.tsx`: netlist and parts only, positions are re-laid out on build |
-| `stm32_sch_edit` | Hand edits to the schematic: stored as instructions in `schematic-edits.json` and replayed at the end of each build |
-| `stm32_sch_sync` | Push parts added in the hand layer onto the board: reads refs/values/footprints/nets from `hardware/schematic/*.kicad_sch`, plans with `planHandSync`, and on `apply: true` runs KiCad's bundled python to `FootprintLoad` + `Add` them into the latest built `.kicad_pcb` (leaves a `.bak`). Skips refs already on the board, refuses `tscircuit:` and footprint-less parts, assigns only nets the board already declares, and parks new parts below the board outline with a note to move them before routing |
-| `stm32_sch_draw` | Schematic hand layer: `wire` between pins or points, `label` nets, `clone` a part with a new reference, `place` a new part from a symbol library (embeds `lib_symbols`), `move`/`remove`; writes `hardware/schematic/*.kicad_sch` (never touched by builds) with no KiCad process required, then validates with `kicad-cli sch export netlist` |
-| `stm32_part_import` | Part import: copy a footprint from the KiCad libraries by `Lib:Name`; when it is missing and an LCSC code is given, convert the EasyEDA package from the LCSC page into a `.kicad_mod` (`source=kicad` forces library-only). Generates a symbol skeleton from pad numbers, copies the footprint's referenced 3D model into `hardware/libs/3d` and rewrites it as a `${KIPRJMOD}` relative path, records the LCSC part as footprint properties (`LCSC`/`MPN`/`Brand`/`Datasheet`), and registers `fp-lib-table`/`sym-lib-table` |
-| `stm32_symbol_footprint` | Symbol and footprint generation: emit `.kicad_sym` from a pin list and `.kicad_mod` from package dimensions (QFP / SOIC / two-pad parts); dimensions and pin numbers must be supplied, missing one is an error |
-| `stm32_part_search` | Part search: look up LCSC codes, stock, price ladders and datasheet links by MPN, parameters or code; results cached 24 h, package field left blank when the API omits it |
-| `stm32_mech` | Enclosure and mechanical constraints: outline size, mounting-hole coordinates and drills, minimum hole-to-edge distance, board area; `export` writes a DXF (R12, outline + mounting holes) for mechanical tools |
-| `stm32_pcb_ipc` | Local edits inside the **open KiCad PCB editor**: board status, move a footprint by reference, draw a track, add a via, refill zones, save. Uses KiCad's official IPC, so edits land in its undo stack. Plan-only by default; `apply: true` plus `expectBoard` to change the board. When nothing is open it launches pcbnew with this project's board and waits (`open: false` to disable) |
-| `stm32_pcb_route` | Grid A* routing (0.5 mm grid) that avoids pads and existing tracks; preview by default, writes only with `apply: true` (run DRC after) |
-| `stm32_ecad_package` | Pack `hardware/` into a deliverable zip (skips `node_modules`, `dist`, `.history`) and read it back to self-check |
-
-There is exactly one writer: `.kicad_sch` / `.kicad_pcb` are produced by tscircuit and only read by the plugin. tscircuit embeds symbols and footprints in the project under generated names such as `tscircuit`, so checks first export them into real libraries under `hardware/libs` and complete the library tables; otherwise the report is dominated by "library not in configuration" noise. Unnamed nets (`.R1 > .pin1 to .C1 > .pin1`) are listed separately with the `<net name="VDD" />` fix. Building requires KiCad 10 and its bundled `bun.exe`.
-
-Dependencies are installed once: `tscircuit` and `typescript` live in a shared runtime at `~/.dsh-stm32/ecad-runtime` (`DSH_STM32_ECAD_RUNTIME` overrides), and each project's `hardware/circuit/node_modules` is a directory junction to it — ESM resolution needs `node_modules` inside the project tree, the junction satisfies that, and the disk holds one copy (~730 MB). `DSH_STM32_ECAD_AUTO_INSTALL` controls the first install: `auto` installs, `off` never does, default `ask` only prints the command.
-
-When circuit sources change, the plugin builds once at the end of the turn (build + checks only, no artifacts), so KiCad shows the latest schematic and PCB. Guards: only when sources are newer than products or the last build failed, at most once per turn, at least 60 s apart. The last result appears in the panel header and in `<project>/.dsh-stm32/ecad-state.json`. Prefer KiCad's own libraries (`footprint="kicad:..."`) and fall back to JLCPCB part numbers only when needed.
-
-PCB routing uses an external engine, `KiCadRoutingTools` (MIT, Rust grid router). It is not shipped with the plugin: install once, shared by every project:
-
-```bash
-git clone --depth 1 https://github.com/drandyhaas/KiCadRoutingTools ~/.dsh-stm32/kicad-routing-tools
-# Rust module: `python build_router.py` downloads a prebuilt binary; when the GitHub API is rate-limited,
-# fetch `grid_router-windows-x86_64.pyd` from the release and drop it into KiCad python's Lib/site-packages.
-"D:/app/KiCad/10.0/bin/python.exe" -m pip install numpy scipy shapely
-```
-
-Override the location with `DSH_STM32_KRT_ROOT`. Without it `stm32_pcb_autoroute` reports that the engine is missing and everything else keeps working.
-
-Design rules follow the **copper layer count** at JLCPCB's standard tier: 0.127 mm for 1–2 layers, 0.10 mm for multilayer, the same table the router uses. Routing and DRC share the tier, so `clearance` is not reported board-wide; the `.kicad_dru` threshold is 0.003 mm below the tier to absorb grid quantization (measured minimum 0.0974 mm). Measured on a 41-part / 35-net / 4-layer board through design-with-routing: 0 open nets, DRC down from 259 errors to **0 errors / 132 warnings**, 52 s build and 32 s routing.
+This plugin keeps only the five read-only schematic tools above plus the `.ioc` draft — they are the entry point of the firmware loop "read the drawing, configure `.ioc`, write code"; the rest of the hardware work is not on this side.
 
 ### Code and build
 
@@ -305,14 +252,14 @@ Non-STM32 parts are fetched once and cached:
 
 - `stm32_ds_fetch code=C25137` fetches by LCSC code; `all=true` fetches every `jlcpcb:` part the project uses; `file=` imports a PDF by hand.
 - Cache: `~/.dsh-stm32/datasheets/<code>/` (`meta.json` plus a PDF named after its content sha256); `DSH_STM32_DATASHEETS` relocates it. Cache hits make **no network calls**; failures are remembered for 24 hours and `refresh=true` retries.
-- `stm32_ecad_build` fetches the datasheets the project uses after a successful build; the Circuit design tab shows `datasheets 2/3` in its header and the same logic behind its "fetch datasheets" button.
-- A 16P USB-C footprint splits one piece of copper into two pads (A1/B12); the autorouter cannot pick a unique pad and drops the whole board. When the pre-check finds such a pair, the build skips routing and ignores the placement-clearance warning, leaving routing to KiCad.
 - `stm32_ds_lookup code=C25137 kind=electrical` jumps to the electrical characteristics page: the first 40 pages are indexed once (page numbers only), then text is read per page.
 - `stm32_ds_list` shows what is cached and how much space it takes.
 - The datasheet pin table can back `stm32_sch_to_ioc`: pass `datasheet=C25137` and pins whose signals are missing from the CubeMX database get candidates from the "Pin name / Alternate functions" columns, marked `(datasheet)`.
 - Cache cleanup: `stm32_ds_list remove=C25137` or `olderThanDays=180` reports what was deleted and how many bytes were freed; the panel shows "handbooks x/y (N.N MB)" read-only, deletion stays in the tool.
 - Curves do not have to be eyeballed: `stm32_pdf_read file=DS14721.pdf mode=curve page=44` groups pixels by hue, calibrates a linear mapping from the axis ticks and returns an (x, y) series; legend text is not decoded, so series are named by hue.
 - Afterwards `stm32_pdf_read file=C25137` (or the MPN) reads the cached copy directly, so pinout, limits and timing come from the document.
+- Search parts by MPN, parameters or LCSC code (price, stock, package, datasheet URL): `stm32_part_search query="SSD1306 I2C"`; results are cached for 24 hours, and a package the API omits stays empty rather than guessed.
+- Write the facts in the `.ioc` into `dsh/mcu.json` for other plugins: `stm32_board_info write=true` (part number, package, clocks, debug port, pins, peripherals, interrupt count, plus the `.ioc` sha256 — regenerate after the file changes).
 
 ## Slash commands
 
@@ -336,8 +283,6 @@ The in-session debug console shows one timeline for both sides: the start, succe
 | Events | Call start and end, duration, slow-call marker, argument summary | Failures only, filter by tool, sort by duration, bulk quoting, JSONL export, event deep links |
 | Live channels | Serial / RTT / watch output | Pause, clear, keyword filter, RTT level filter, send a serial line, persistent capture, export |
 | Pins | Grouped by peripheral, by port, or drawn as the package (chip part number, package name, four sides of pin bars, pin-1 dot) | Filter, copy references, inspect `.ioc` keys, CSV export |
-| Diagram | Hub-and-spoke flow diagram grouped by function (MCU in the centre, NFC antenna and tag, light sensing, power, debug port and keys around it; when the schematic carries no part numbers the MCU is inferred from pad count and refdes, and the footer says so); links leave any of the four sides and are labelled by bus and signal purpose, with check results | Read-only; parts are not boxes of their own; power nets are listed separately; the "Review" button runs read + rule check + `.ioc` draft and lists pins that need a human decision |
-| Circuit design | tscircuit workspace state: initialisation, dependencies, entries, latest build, libraries, exported artifacts | trigger build, check, library export, STEP export, Gerber packaging, deliverable packaging and datasheet fetching from the tab; a build takes tens of seconds |
 | Clocks | Tree and flow views, per-node frequency and divider | Over-limit markers and "change to ÷N" advice computed from the parent clock |
 | Interrupts | NVIC enablement, preemption and sub-priority | Filter, sort, edit in place, bulk edit |
 | Faults | Raw failure events, rule decoding, grouping by rule | Category filter, copy group hint, CSV export |
@@ -510,7 +455,7 @@ client/client.js    panel source (plain JS + react, no bundler)
 lib/                tsc output and copied assets (published)
 assets/             chip data, .ioc templates, linker scripts, startup files, register tables
 templates/          scaffolding templates, register route, serial bridge, RTT
-test/               80 offline suites and e2e scripts
+test/               87 offline suites and e2e scripts
 scripts/            build, pack, size and smoke scripts
 docs/               development notes, reading guide, spec, diagrams
 ```
@@ -527,17 +472,13 @@ docs/               development notes, reading guide, spec, diagrams
 
 Parts of the circuit-design and PCB design are modelled on these two open-source projects (design ideas only; any code is used under its own licence):
 
-- [oh-my-embedded](https://github.com/captainluzik/oh-my-embedded) (MIT): expert knowledge packaged as small callable tools (power budget, decoupling advice, pin mapping, impedance). The decoupling and placement advice here follows that idea.
-- [PCB-Agent-Teams](https://github.com/Zane456/PCB-Agent-Teams) (PolyForm Noncommercial 1.0.0): a phased pipeline with "roll back when a gate fails, verify every conclusion twice, never draw before assets exist" discipline. The workflow design is borrowed; no code is copied.
+The hardware-side engineering discipline and tooling ideas (oh-my-embedded, PCB-Agent-Teams, kicad-happy, KiCadRoutingTools, tscircuit, ngspice) moved with that capability and are credited in `dsh-ecad`.
 
 Thanks also to the upstream projects this plugin depends on or follows:
 
-- [KiCad](https://www.kicad.org/): schematic and PCB access, `kicad-cli` and the `pcbnew` Python API.
-- [kicad-happy](https://github.com/aklofas/kicad-happy) (MIT): source of the EMC, thermal and lifecycle rules.
-- [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools) (MIT): reference implementation for grid autorouting.
-- [ngspice](https://ngspice.sourceforge.io/): SPICE verification.
+- [KiCad](https://www.kicad.org/): read-only schematic parsing (`kicad-cli` netlist export for validating the hand-drawn sheet).
 - [poppler](https://poppler.freedesktop.org/): PDF text, tables and rendering.
-- [tscircuit](https://tscircuit.com/): circuit source to KiCad project generation.
+- [STM32CubeMX](https://www.st.com/en/development-tools/stm32cubemx.html): `.ioc` generation and self-check (driven, not redistributed).
 
 ## License
 

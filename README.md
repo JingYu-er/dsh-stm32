@@ -205,73 +205,16 @@ pnpm add "link:D:\path\to\dsh-stm32"
 | `stm32_sch_read` | 只读解析 KiCad 工程：图纸树、元件、网络、电源网络，以及模块框图（哪两块电路相连、走什么总线） |
 | `stm32_sch_pins` | 主控引脚矩阵：每个脚的网络名、类型、是否悬空，并按 CubeMX 数据库给出可复用信号候选 |
 | `stm32_sch_check` | 检查原理图本身，并与 `.ioc`、`.kicad_pcb` 对账：缺值、缺封装、SWD / BOOT0 / 电源缺失、网络被拆开 |
+| `stm32_sch_review` | 原理图一键评审：读图、规则检查、`.ioc` 草案一次跑完，只给结论与需要人决策的脚，不写盘 |
 | `stm32_sch_to_ioc` | 把引脚连接转成 `.ioc` 配置草案：每个脚给出建议信号、置信度与候选，纯 GPIO 网络给输入/输出建议；硬件复用对不上时给软件模拟退路与代价；只读，不写 `.ioc` |
 
 版本范围是 KiCad 10（`version 20260306`）。元件库内嵌在图纸里，不要求安装 KiCad，也不读 `sym-lib-table`；只跟随根图纸引用到的子图，`.history/` 与其他历史版本不参与解析。对账判据是连通性：同一 PCB 网络上的焊盘，在原理图里必须属于同一网络；名字不一致只作提示。工具只读，不改原理图，也不改工程配置；`stm32_sch_to_ioc` 的草案要交给 `stm32_ioc_plan` 才落盘，且对不上库信号的脚会列在待确认里。
 
-### 电路设计（tscircuit + KiCad）
+### 硬件侧（已拆到 `dsh-ecad`）
 
-在 `hardware/` 下用 tscircuit 写电路，导出真 KiCad 工程，再用 KiCad 自己的检查器验收。检查按嘉立创常规工艺进行：线宽与间距 ≥ 0.2 mm、孔径 ≥ 0.3 mm、丝印字高 ≥ 0.8 mm，规则写进工程的 `.kicad_dru`，报出来的是「能不能按这一档打板」，并附打样成本估算。
+tscircuit 电路、KiCad 工程与板子、放置与布线、ERC/DRC 与可制造性、Gerber、3D、BOM、叠层与阻抗、EMC、机械与交付打包，都在独立插件 **dsh-ecad** 里，工具名以 `stm32_ecad_*` 与 `stm32_pcb_*` 开头。
 
-| 工具 | 用途 |
-| --- | --- |
-| `stm32_ecad_init` | 建 `hardware/{circuit,kicad,libs,out}` 与最小 `package.json`；依赖走共享运行时（见下），不再每工程各装一份 |
-| `stm32_sch_review` | 原理图一键评审：读图、规则检查、配置草案与「需要人决策的脚」，只给结论不写盘 |
-| `stm32_ecad_design` | 一键设计：构建 → 合并焊盘（可选）→ 导库 → ERC/DRC → 可制造性与成本 → STEP 与制造文件，逐步报告；传 `pcb=true` 会在导库后自动布线（需预装 KiCadRoutingTools，缺引擎则跳过该步） |
-| `stm32_ecad_build` | 用 KiCad 自带的 bun 跑 `tsci build`：`.circuit.tsx` → `circuit.json`、SVG 与 `kicad/*.kicad_sch|.kicad_pcb`；并把 `tscircuit:` 生成名换回真库名（`footprint="kicad:…"` 时），官方封装复制进 `hardware/libs`；立创封装（`footprint="jlcpcb:C…"`）按位号固化进库并记在 `libs/sources.json`；构建前预检封装里同坐标的焊盘（USB-C 16P 的 A1/B12 这类），命中就跳过自动布线并忽略摆放间距告警，板子照常产出；需要把同坐标焊盘并成一个时，构建时传 `mergePads=true` |
-| `stm32_ecad_check` | 先补齐工程库表与嘉立创工艺规则（`<工程>.kicad_dru`），再跑 `kicad-cli sch erc` 与 `pcb drc`，把违规收敛成规则、级别与涉及项清单；顺带报出未命名网络、板子尺寸、最细走线、最小孔径与打样成本 |
-| `stm32_ecad_libs` | 把生成工程里内嵌的封装/符号抽成 `hardware/libs` 下的真库，并补齐 `fp-lib-table` / `sym-lib-table` |
-| `stm32_ecad_step` | 导出 STEP 到 `hardware/out`；先按「官方 3D 目录 → `hardware/libs/3d` → 缓存」解析模型并改写路径，缺模型只报告，不阻断导出 |
-| `stm32_ecad_export` | 一次导出 Gerber、钻孔、贴片坐标与 STEP 到 `hardware/out`，按最小可下单集合汇总 |
-| `stm32_ds_fetch` | 把非 STM32 器件的数据手册抓到本地缓存：按立创编号、按本工程用到的器件，或手工导入 PDF |
-| `stm32_ds_lookup` | 按用途查手册：引脚、绝对最大额定值、电气特性、时序、封装——给页号、标题与该页开头正文 |
-| `stm32_ds_list` | 列出本地手册缓存：编号、型号、占用、抓取时间与来源 |
-| `stm32_pdf_read` | 读 PDF：`info` 看页数与文字层、`text` 取指定页文字（保版面，表格可读）、`figures` 列图与表、`table` 把参数表切成行列、`render` 把页面或局部渲染成 PNG 交给视觉读图、`curve` 把曲线图数字化成可复核的 (x, y) 序列、`schematic` 列原理图的元件与网络标签（只给清单，不出网表） |
-| `stm32_pcb_place` | 按 circuit.json 的元件与网络计算落位，再改 `.kicad_pcb` 把元件搬到位（默认清掉旧走线，写盘前留 `.bak`）|
-| `stm32_pcb_autoroute` | 用 KiCadRoutingTools（Rust 网格布线器）铺平面、扇出并布线，回报未连接数；默认只出计划 |
-| `stm32_pcb_render` | 把 `.kicad_pcb` 画成 SVG 板图：板框、顶层与底层走线、焊盘、过孔、丝印；默认只回尺寸与计数，给 `saveAs` 才落盘 |
-| `stm32_emc` | EMC 体检：电源线按 IPC-2221 算所需线宽、查铺铜与参考平面、查换层过孔旁的地过孔；`deep` 再查差分对间距、回流路径覆盖与并行串扰 |
-| `stm32_stackup` | 算叠层与阻抗：板子没有叠层定义时按层数取嘉立创常规叠层，给 50 Ω 单端与 90/100 Ω 差分的线宽，并列出板上现有线宽 |
-| `stm32_bom` | 读 `circuit.json` 出 BOM：位号、数量、值、封装、立创编号与替代料；`prices` 为真才联网取价，`format=csv` 出嘉立创贴片列 |
-| `stm32_power` | 算电源树电流预算：每个电源网络的电压、电流、挂着的元件、最窄走线 vs IPC-2221 需求宽度；只合计你填的电流，估算另计，未填标待定 |
-| `stm32_pcb_links` | 布线体检：差分对长度差与过孔数、逐层铺铜与层上信号线数、去耦电容到 IC 电源脚的距离；只算几何与网络名，不做仿真 |
-| `stm32_pcb_3d` | 3D 预览：用 KiCad 的 `kicad-cli pcb render` 把板子渲成 PNG（顶/底/左右/前后、可透视与旋转），并把封装引用的 3D 模型里缺文件的位号点名出来（那些器件在 3D 里是空的）；缺模型时按族/引脚数/间距给出可换的官方封装（标出有没有 STEP）；`format: glb\|step` 直接导几何给网页与机械；面板「3D 预览」有顶/底/斜视三档与「导出 GLB/STEP」 |
-| `stm32_pcb_swap` | 换封装：把位号换成 KiCad 官方库里的封装，保留位号/值/位置/旋转并按焊盘编号搬网络；默认只预演，`apply` 才写盘（留 `.bak`）；焊盘尺寸变了会提示重布 |
-| `stm32_pcb_gerber` | 制造文件回看：把 `stm32_ecad_export` 导出的 Gerber 与钻孔读回来画成一张 SVG（可选层），交付前核对板框、铜、丝印与孔位；读不懂的构造计入 notes |
-| `stm32_impedance` | 阻抗写回：按叠层算出 50 Ω 单端与 90 Ω 差分该用的线宽与间距，写成 `.kicad_dru` 里的自定义规则（只作用于点名的网络）；KiCad 的 DRC 没有阻抗约束，写入的是可执行的几何量 |
-| `stm32_netgate` | 网表与 PCB 的持续门禁：图纸比板子新、网络拆开、焊盘缺失 |
-| `stm32_sch_import` | 从 KiCad 板子吸收改动回 `circuit.tsx`：只比网表与元件，坐标不保留（构建重排） |
-| `stm32_sch_edit` | 原理图人工编辑：指令存 `schematic-edits.json`，构建收尾重放；KiCad 10 的 IPC 不提供原理图读写 |
-| `stm32_board_info` | MCU 事实文件：把 `.ioc` 里的事实（型号/封装/时钟/调试口/引脚/外设/中断数）写进 `<工程>/dsh/mcu.json`（`schema: dsh-mcu/1`，带 `.ioc` 的 sha256 指纹与工程相对路径），别的插件只读它；默认只回事实，`write: true` 才落盘，`.ioc` 改过会报 `stale` 与原因 |
-| `stm32_sch_sync` | 手绘层新放的器件补到板子：读 `hardware/schematic/*.kicad_sch` 的位号/值/封装/网络，`planHandSync` 出计划，`apply: true` 时交 KiCad 自带 python 用 `FootprintLoad` 把封装 `Add` 进最近一次构建的 `.kicad_pcb`（写前留 `.bak`）；板上已有的位号跳过，`tscircuit:` 封装与没有 `Footprint` 的件不补，自动网名不赋；坐标暂定在板框下方，notes 会提醒布线前挪 |
-| `stm32_sch_draw` | 图纸手绘层：`wire` 连两脚、`label` 标名、`clone` 复制元件、`place` 从符号库放新器件（内嵌 `lib_symbols`）、`move`/`remove`；写 `hardware/schematic/*.kicad_sch`（构建不碰），不需要打开 KiCad，写完用 `kicad-cli` 导网表校验 |
-| `stm32_part_import` | 器件导入：按 `Lib:Name` 从 KiCad 官方库复制封装；库里没有且给了立创编号时，从立创页面取封装图形转成 `.kicad_mod`（`source=kicad` 可强制只查库）。按焊盘号生成符号骨架，立创编号写成封装属性（`LCSC`/`MPN`/`Brand`/`Datasheet`），封装引用的 3D 模型一并收进 `hardware/libs/3d` 并改写为 `${KIPRJMOD}` 相对路径，再登记 `fp-lib-table`/`sym-lib-table` |
-| `stm32_symbol_footprint` | 符号与封装生成：按引脚表出 `.kicad_sym`，按封装尺寸出 `.kicad_mod`（QFP / SOIC / 两脚小件）；尺寸与引脚号必须由调用方给出，缺一个就报错 |
-| `stm32_part_search` | 器件搜索：按型号、参数或立创编号查编号、库存、阶梯价与手册地址；结果缓存 24 小时，封装字段接口不给时留空 |
-| `stm32_mech` | 外壳与机械约束：板框尺寸、定位孔坐标与孔径、孔到边最小距离、面积；`export` 写 DXF（R12，外形 + 定位孔）给机械软件 |
-| `stm32_brief` | 生成需求与设计说明的三段骨架：`docs/01-MRD.md`（为什么做）、`02-hardware-PRD.md`（电气指标）、`03-design-brief.md`（按什么做）；主控、时钟、外设、板尺寸、元件成本自动填，需求与验收标准留「待定」不替人编，已有文件默认不覆盖 |
-| `stm32_pcb_ipc` | 在**已打开的 KiCad PCB 编辑器**里做局部编辑：看板况、按位号移元件、布一段线、加过孔、重铺铜、保存；走 KiCad 官方 IPC，改动能被 Ctrl+Z 撤销。默认只回计划，`apply: true` + `expectBoard` 才动板子；连不上时自动用 pcbnew 打开本工程的板子并等就绪（`open: false` 可关） |
-| `stm32_pcb_route` | 网格 A* 布线（0.5 mm 栅格）：按网络逐张布、避开已有焊盘与走线；默认预览，`apply: true` 才写盘（写完必须跑 DRC） |
-| `stm32_ecad_package` | 把 `hardware/` 打成可交付 zip（跳过 `node_modules`、`dist`、`.history`），写完读回自检 |
-
-写者只有一个：`.kicad_sch` / `.kicad_pcb` 由 tscircuit 生成，插件只读。tscircuit 把符号与封装内嵌在工程里、名字归到 `tscircuit` 之类的生成名，检查前会先导出成 `hardware/libs` 下的真库并补齐库表，否则报告里只剩「库不在配置中」这类环境噪音；未命名网络（`.R1 > .pin1 to .C1 > .pin1`）会单独列出并给出 `<net name="VDD" />` 的修法。构建要求 KiCad 10 与其自带的 `bun.exe`。
-
-依赖只装一次：`tscircuit` 与 `typescript` 装在共享运行时 `~/.dsh-stm32/ecad-runtime`（可用 `DSH_STM32_ECAD_RUNTIME` 改位置），各工程的 `hardware/circuit/node_modules` 用目录联接指向它——ESM 解析要求 `node_modules` 出现在工程树里，联接满足这一点，磁盘只占一份（约 730 MB）。首次是否自动安装由 `DSH_STM32_ECAD_AUTO_INSTALL` 决定：`auto` 直接装、`off` 从不装、缺省 `ask` 只提示命令。
-
-改完电路源码、本轮对话结束时，插件会**自动构建一次**（只构建与检查，不导出成品），这样回到 KiCad 就能看到最新的原理图与 PCB。三条约束：只在源码比产物新或上次失败时跑、每回合最多一次、两次之间至少 60 秒；最近一次结果写在面板头（「自动构建 MM-DD HH:mm · 通过/有问题」）与 `<工程>/.dsh-stm32/ecad-state.json`。板子上的元件优先用 KiCad 官方库（`footprint="kicad:..."`），需要时再用立创编号兜底。
-
-PCB 布线用外部引擎 `KiCadRoutingTools`（MIT，Rust 网格布线器）。它不在插件包里，装一次、所有工程共用：
-
-```bash
-git clone --depth 1 https://github.com/drandyhaas/KiCadRoutingTools ~/.dsh-stm32/kicad-routing-tools
-# Rust 模块：python build_router.py 会下载预编译二进制；GitHub API 限流时直接下 release 的 grid_router-windows-x86_64.pyd
-# 把它放进 KiCad python 的 Lib/site-packages（子进程要能 import 到）
-"D:/app/KiCad/10.0/bin/python.exe" -m pip install numpy scipy shapely
-```
-
-位置可用 `DSH_STM32_KRT_ROOT` 改。装好后 `stm32_pcb_autoroute` 才能跑；没装时该工具直接报一句「还没安装」，其余功能不受影响。
-
-设计规则跟着**铜层数**取嘉立创常规档：1–2 层 0.127 mm、多层 0.10 mm，与布线器的工艺档同表。布线与 DRC 用同一档，`clearance` 才不会整板误报；写成 `.kicad_dru` 的判定阈值再减 0.003 mm 的量化余量（布线器在栅格上落线，实测最少 0.0974 mm）。实测（41 元件 / 35 网络 / 4 层板，一键设计带布线）未连接 0，DRC 从 259 错降到 **0 错 / 132 警**，构建 52 秒、布线 32 秒。
+本插件只保留上面那五个只读的原理图工具与 `.ioc` 草案——它们是「先看图、再配 `.ioc`、再写代码」这条固件闭环的入口，其余硬件工作不在这一侧。
 
 ### 代码与构建
 
@@ -328,14 +271,15 @@ static void rtt_init(void) {
 
 - `stm32_ds_fetch code=C25137` 按立创编号抓；`all=true` 抓本工程 `circuit` 源码里出现的全部 `jlcpcb:` 器件；`file=` 手工导入 PDF（反爬或没有编号时的退路）。
 - 缓存位置 `~/.dsh-stm32/datasheets/<编号>/`（`meta.json` + 以内容 sha256 命名的 PDF），可用 `DSH_STM32_DATASHEETS` 改目录。命中缓存时**不联网**；抓取失败记 24 小时负缓存，`refresh=true` 可强制重试。
-- `stm32_ecad_build` 成功后会自动补齐本工程用到的手册；面板「电路设计」头部显示「手册 2/3」，缺的标黄，点「补手册」走同一套逻辑。
-- 16P USB-C 这类封装把同一块铜拆成两个脚（A1/B12），自动布线器选不出唯一焊盘会整板放弃；预检命中时构建会跳过布线并忽略摆放间距告警，布线在 KiCad 里手工完成。
+- 器件编号来自工程里的 `circuit` 源码；手册缓存与 `dsh-ecad` 共用同一目录。
 - `stm32_ds_lookup code=C25137 kind=electrical` 直接翻到电气特性那一页：先读前 40 页建一次索引（只记页号），之后按页取正文。
 - `stm32_ds_list` 看已缓存哪几份、占多少空间。
 - 手册的引脚表可兜底 `stm32_sch_to_ioc`：`stm32_sch_to_ioc datasheet=C25137`，器件库没有这个脚的信号时，用手册「Pin name / Alternate functions」两列补候选，结果标 `（手册）`。
 - 缓存清理：`stm32_ds_list remove=C25137` 或 `olderThanDays=180`，返回删了哪些、释放多少字节；面板「手册 x/y（N.N MB）」只读，删除走工具。
 - 曲线图不用靠眼睛估：`stm32_pdf_read file=DS14721.pdf mode=curve page=44` 按色相分出每条曲线，用纵/横刻度做线性标定，返回 (x, y) 序列；图例文字认不出，序列按色相命名。
 - 抓到之后直接 `stm32_pdf_read file=C25137`（或写型号）就能读，不必再给路径——引脚、电气参数、时序都从这里取，不靠记忆编。
+- 按型号、参数或立创编号查件（价格、库存、封装、手册地址）：`stm32_part_search query="SSD1306 I2C"`；结果按查询缓存 24 小时，接口没给封装时如实留空。
+- 把 `.ioc` 里的事实写成 `dsh/mcu.json` 供别的插件读：`stm32_board_info write=true`（型号、封装、时钟、调试口、引脚、外设、中断数，附 `.ioc` 的 sha256，改过要重生成）。
 
 ## 斜杠命令
 
@@ -359,8 +303,6 @@ static void rtt_init(void) {
 | 事件 | 调用起止、耗时、慢调用标记、参数摘要 | 只看失败、按工具筛选、按耗时排序、批量引用、导出 JSONL、事件深链 |
 | 实时通道 | 串口 / RTT / 监视输出 | 暂停、清空、关键字过滤、RTT 级别过滤、发送串口行、常驻采集、导出 |
 | 引脚 | 按外设分组、按端口排布、按封装画法（芯片型号 + 封装名 + 四边引脚小长条，1 脚圆点） | 筛选、复制引用、查看 `.ioc` 键、导出 CSV |
-| 流程图 | 按功能模块聚合的网状框图（主控居中，NFC 天线与标签、光检测、供电、调试口、按键环绕摆放；原理图没写型号时按封装脚数与位号推断主控，并在页脚说明），连线从框的四个方向进出，按总线与信号用途标注，附检查结论 | 只读；元件不单独成框，电源网络单独列出；页签上的「一键评审」会跑读图 + 规则检查 + `.ioc` 草案并列出需要人决策的脚 |
-| 电路设计 | tscircuit 工作区状态：初始化、依赖、入口、最近构建、库、导出产物 | 可在页签里直接触发构建、检查、导出库、导出 STEP、打包 Gerber、打包交付、补数据手册；构建与打包要几十秒 |
 | 时钟 | 树与流向两种视图、各节点频率与分频 | 超限标记与「改为 ÷N」建议（按父时钟计算） |
 | 中断 | NVIC 使能、抢占与子优先级 | 筛选、排序、就地修改、批量修改 |
 | 故障 | 失败事件原文、规则解码、按规则合并 | 分类筛选、复制组提示、导出 CSV |
@@ -534,7 +476,7 @@ client/client.js    面板源码（纯 JS + react，无打包器）
 lib/                tsc 产物与复制后的资源（随包发布）
 assets/             芯片数据、.ioc 模板、链接脚本、启动文件、寄存器表
 templates/          建工程模板、寄存器模板、串口桥与 RTT 模板
-test/               80 个离线套件与 e2e 脚本
+test/               87 个离线套件与 e2e 脚本
 scripts/            构建、打包、体积与冒烟脚本
 docs/               开发笔记、精读指南、规格书、图表
 ```
@@ -549,19 +491,15 @@ docs/               开发笔记、精读指南、规格书、图表
 
 ## 致谢
 
-电路设计与 PCB 能力的部分设计参考了以下两个开源项目（只借鉴设计思路与流程，代码按各自许可使用）：
+固件侧的设计参考如下（硬件侧的设计参考见 `dsh-ecad` 的致谢）：
 
-- [oh-my-embedded](https://github.com/captainluzik/oh-my-embedded)（MIT）：把专家经验固化成可调用的小工具（功耗预算、去耦建议、引脚映射、阻抗计算），本插件的去耦与放置建议参照了这一思路。
-- [PCB-Agent-Teams](https://github.com/Zane456/PCB-Agent-Teams)（PolyForm Noncommercial 1.0.0）：分阶段流水线与"门禁不通过就回滚、每个结论双路校验、资产未落盘不许画板"的工程纪律；本插件借鉴其流程设计，未复制其代码。
+硬件侧的工程纪律与工具化思路（oh-my-embedded、PCB-Agent-Teams、kicad-happy、KiCadRoutingTools、tscircuit、ngspice）随这部分能力一起归到 `dsh-ecad`，完整归属见那边的致谢。
 
 同时致谢其依赖的上游项目，本插件以依赖或思路借鉴方式使用：
 
-- [KiCad](https://www.kicad.org/)：原理图与 PCB 的读写、`kicad-cli` 与 `pcbnew` Python API。
-- [kicad-happy](https://github.com/aklofas/kicad-happy)（MIT）：EMC、热与生命周期分析的规则来源。
-- [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools)（MIT）：网格自动布线的实现参考。
-- [ngspice](https://ngspice.sourceforge.io/)：SPICE 复核。
+- [KiCad](https://www.kicad.org/)：原理图的只读解析（`kicad-cli` 导出网表用于手绘层校验）。
 - [poppler](https://poppler.freedesktop.org/)：PDF 文字、表格与渲染。
-- [tscircuit](https://tscircuit.com/)：电路源码到 KiCad 工程的生成。
+- [STM32CubeMX](https://www.st.com/en/development-tools/stm32cubemx.html)：`.ioc` 事务的生成与自检（只驱动，不随包分发）。
 
 ## 许可证
 
