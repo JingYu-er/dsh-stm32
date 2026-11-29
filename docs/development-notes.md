@@ -5903,6 +5903,10 @@ DSH 0.2.2-rc.1 把工具 JSON Schema 压成固定子集，违规在**注册期**
 ## §92 调试台：事件总线、SSE 与停靠网格（2026-11，S1–S227）
 
 ### 二百零二、面板的页数不是信息密度，是问题数（S227）
+再补一刀：引脚页的 GPIO 行也能改。能力范围刻意收窄——只在 `GPIO_Output` 与 `GPIO_Input` 之间互切（写 `<pin>.Signal` 一个键），**不动复用功能**：换 `S_TIM3_CH4` 这类信号会牵动整组外设配置与引脚重映射，那不是「改这一项」，是重新规划，应当走 `stm32_ioc_plan` 的预设路径让人确认。
+值只认 CubeMX 的信号名（`GPIO_Input` / `GPIO_Output`，`.ioc` 里就是这么写的），同样复用 `/ioc/entry` 的 plan+apply（备份、SHA-256 校验在那一层）。
+连带：`pinout-render-units` 的钩子队列因为面板多了两个 `useState`（提示文本与忙碌状态）整体后移两位，按新顺序补齐——这类「桩队列按顺序喂值」的测试在面板加状态时必然要跟着改，是它便宜的地方也是脆的地方。
+数字：88 条客户端用例（新增引脚写回 1 条）；`client/client.js` 5368 行；87 套件 / 1178 pass；包体 2254.5 KB / 385 文件。
 补一刀（同一轮）：配置页原来只有中断优先级能改，引脚与时钟是只读的——「看到超限」和「改掉超限」之间还隔着一次对话。
 现在时钟表里超限的 APB1/APB2 行直接给「改为 ÷N」：客户端按「2 的幂里能压到上限以内的最小档」算出 `RCC_HCLK_DIVn`，POST `/ioc/entry`，服务端复用已有的 `planIocChanges({entries:[{key,value}]})` → `applyIocPlan()`（SHA-256 校验、备份、原子替换都在那套里）。
 三个边界：①只对 `.ioc` 里真有键的分频下手（`RCC.APB1CLKDivider` / `RCC.APB2CLKDivider`），ADC 预分频的枚举名没有真数据，宁可不给按钮也不猜；②撞上「没有 Serial Wire 调试口」的守门时，顺手补 SWD 并在回包里说明 `serialWire:true`，否则这次写回会生成一个烧一次就连不上的工程；③值已是目标值时 plan 会拒绝，路由把它翻译成 `changed:false` 而不是 409。

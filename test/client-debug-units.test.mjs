@@ -236,6 +236,13 @@ test("时钟页超限的 APB 分频能直接写回 .ioc（S227）", () => {
   assert.ok(source.includes("改为 ÷"), "按钮文案要说清改哪一档");
   assert.ok(source.includes("stm32_generate") || source.includes("才进代码"), "写回后要提示重新生成");
 });
+test("引脚页的 GPIO 方向能直接写回 .ioc（S227）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes("onToggleMode"), "行里要有切换方向的入口");
+  assert.ok(source.includes(".Signal"), "写回的键必须是 pin.Signal");
+  assert.ok(source.includes("改为输入") && source.includes("改为输出"), "两种方向都要有按钮文案");
+  assert.ok(source.includes("GPIO_Output") && source.includes("GPIO_Input"), "值必须是 CubeMX 的信号名");
+});
 test("面板顶部按瑞士风骨架排：eyebrow、大标题、副句、四格统计（S221）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(/e\(\s*"header"/u.test(source), "报头要是 header 元素");

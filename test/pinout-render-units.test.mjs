@@ -102,7 +102,7 @@ function renderText(node) {
 
 function renderPanel(mode) {
   const { Panel, queue } = harness();
-  queue.push(PINOUT, "", 0, null, "", mode, null, "");
+  queue.push({}, "", PINOUT, "", 0, null, "", mode, null, "");
   return Panel({ projectDir: "D:/demo" });
 }
 
@@ -116,7 +116,7 @@ for (const mode of ["table", "map", "box"]) {
 
 test("引脚面板：没有工程目录时给出可读提示，而不是空白（S84d）", () => {
   const { Panel, queue } = harness();
-  queue.push(null, "", 0, null, "", "table", null, "");
+  queue.push({}, "", null, "", 0, null, "", "table", null, "");
   const text = renderText(Panel({ projectDir: "" }));
   assert.ok(text.includes("当前没有可用的工程目录"), "空工程目录要有提示");
 });

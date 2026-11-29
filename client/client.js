@@ -2211,6 +2211,21 @@ window.__ModuleLoader__.load({
         ),
         e("span", { style: { flex: "0 0 auto", opacity: 0.55 } }, PIN_KIND_LABEL[pin.kind] ?? pin.kind),
         pin.locked === true ? e("span", { style: { flex: "0 0 auto", opacity: 0.55 }, title: "在 CubeMX 里锁定" }, "锁") : null,
+        props.onToggleMode === undefined || (pin.signal !== "GPIO_Output" && pin.signal !== "GPIO_Input")
+          ? null
+          : e(
+              "button",
+              {
+                type: "button",
+                style: Object.assign({}, debugStyles.button, { flex: "0 0 auto", fontSize: "11px", padding: "0 5px" }),
+                title: "把 " + pin.pin + ".Signal 改成另一个方向（先备份，再按 SHA-256 校验写回）",
+                onClick: (ev) => {
+                  if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+                  props.onToggleMode(pin);
+                },
+              },
+              pin.signal === "GPIO_Output" ? "改为输入" : "改为输出",
+            ),
         props.onShowKeys === undefined
           ? null
           : e(
@@ -2507,6 +2522,22 @@ window.__ModuleLoader__.load({
     /** 电路设计：只读硬件工作区状态（有没有初始化、依赖、最近构建、导出的 STEP）。 */
 
     function PinoutPanel(props) {
+      /* 引脚改方向：只动 <pin>.Signal 这一个键；复用输入/输出互切，不碰复用功能（那会牵动整组外设）。 */
+      const [modeNote, setModeNote] = useState({});
+      const [modeBusy, setModeBusy] = useState("");
+      const toggleMode = async (pin) => {
+        const next = pin.signal === "GPIO_Output" ? "GPIO_Input" : "GPIO_Output";
+        setModeBusy(pin.pin);
+        const result = await callApi("POST", "ioc/entry", { projectDir: props.projectDir, key: pin.pin + ".Signal", value: next });
+        setModeBusy("");
+        const message = result.ok
+          ? result.value.iocEntry.changed === true
+            ? "已改成 " + next + "；要 stm32_generate 才进代码"
+            : result.value.iocEntry.message
+          : result.error;
+        setModeNote(Object.assign({}, modeNote, { [pin.pin]: message }));
+        if (result.ok && result.value.iocEntry.changed === true) state.reload();
+      };
       const projectDir = typeof props.projectDir === "string" ? props.projectDir : "";
       const state = usePinout(projectDir, 10000);
       const sync = useIocSync(projectDir, 10000);
@@ -2636,7 +2667,7 @@ window.__ModuleLoader__.load({
                   group.name + "（" + String(group.pins.length) + "）",
                 ),
                 group.pins.map((pin) =>
-                  e(PinRow, { key: pin.pin + ":" + pin.signal, pin: pin, copied: copiedPin === pin.pin, onCopy: copyPin, onShowKeys: showKeys }),
+                  e(PinRow, { key: pin.pin + ":" + pin.signal, pin: pin, copied: copiedPin === pin.pin, onCopy: copyPin, onShowKeys: showKeys, onToggleMode: toggleMode }),
                 ),
               ),
             ),
