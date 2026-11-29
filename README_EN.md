@@ -275,20 +275,14 @@ Non-STM32 parts are fetched once and cached:
 
 ## Debug console (panel)
 
-The in-session debug console shows one timeline for both sides: the start, success, failure and duration of `stm32_*` calls, plus serial, RTT, watch, pin, clock, interrupt and `.ioc` state.
+The in-session debug console shows one timeline for both sides: when each `stm32_*` call starts, succeeds or fails and how long it took, plus serial, RTT, watch and static configuration. It is narrowed to four pages, each answering one question.
 
-| Tab | Content | Actions |
+| Page | Content | Actions |
 | --- | --- | --- |
-| Overview | Project, part number, SYSCLK, capacity, debug session, toolchain, build and flash, evidence usage, alert summary | Jump to failed events or the live channel, export an operation log as Markdown |
-| Events | Call start and end, duration, slow-call marker, argument summary | Failures only, filter by tool, sort by duration, bulk quoting, JSONL export, event deep links |
-| Live channels | Serial / RTT / watch output | Pause, clear, keyword filter, RTT level filter, send a serial line, persistent capture, export |
-| Pins | Grouped by peripheral, by port, or drawn as the package (chip part number, package name, four sides of pin bars, pin-1 dot) | Filter, copy references, inspect `.ioc` keys, CSV export |
-| Clocks | Tree and flow views, per-node frequency and divider | Over-limit markers and "change to ÷N" advice computed from the parent clock |
-| Interrupts | NVIC enablement, preemption and sub-priority | Filter, sort, edit in place, bulk edit |
-| Faults | Raw failure events, rule decoding, grouping by rule | Category filter, copy group hint, CSV export |
-| Artifacts | elf / hex / bin, size, checksum, capacity, build-to-build comparison | Copy checksums |
-| Changes | `.ioc` differences against a baseline | Record a baseline, restore one key, restore all |
-
+| Channels | Project and toolchain status, in-flight calls and warnings on top; serial / RTT / watch output plus session, probe, serial, build and flash cards below | Pause, clear, filter, send a serial line, resident capture, export; trigger build and flash in place |
+| Failure attribution | Call timeline (start/end, duration, slow-call flag, argument summary) with event details on top, merged failure list below | Failures only, filter by tool, sort, batch quote, export JSONL, event deep link, copy fault group |
+| Configuration | Pin map (by peripheral / port / package), clock tree and flow, interrupt priorities — three static tables on one page | Filter, copy reference, inspect `.ioc` keys, export CSV, over-limit divider advice, edit interrupt priority in place |
+| Artifacts | elf / hex / bin with checksums, size, capacity and two-build comparison, plus `.ioc` diff against the baseline | Copy checksum, record baseline, restore one key, restore all |
 Project directories are resolved by convention, and the locations can be set explicitly: firmware lives in `program/`, `firmware/`, `app/`, `user/`, `fw/`, `code/`, or the project root; when none of them match, `*.ioc` is scanned two levels deep and its parent directory becomes the firmware directory (the name is yours to choose); the KiCad project lives in `hardware/`, `kicad/`, `hw/`, or `pcb/` (otherwise `*.kicad_pro` is scanned); configuration and baselines stay in `.dsh-stm32/` at the project root. Both locations can be written to `dsh-stm32.conf` (`firmware=` / `hardware=`), and an `ioc=` entry wins over all conventions. The workspace index always lives in `<workspace>/.dsh-stm32/workspace.conf` and the project description in the project root; `stm32_layout_fix` moves misplaced files (backing them up first).
 
 Opening the panel first loads the most recent records for the session, then appends live. Events are written every 30 seconds to `~/.dsh-stm32/evidence/<date>/<session>/` for replay and export, retained for 7 days and the last 20 sessions by default, all configurable. The panel shows only this plugin's own tool calls. The panel shows only this session's project and debug session: in a session from another workspace, the panel stays empty instead of borrowing another session's project or debug output.

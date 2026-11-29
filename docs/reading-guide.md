@@ -1,7 +1,7 @@
 # dsh-stm32 源码精读指南
 
 > 面向：第一次读这个仓库、并且要改它的人。
-> 规模：165 个 TypeScript 文件约 62.9k 行，外加一个手写的浏览器 bundle（`client/client.js`，6726 行）；**第 1–11 章的按文件行数与工具数保留 D 阶段口径，只作阅读顺序参考**，当前计数（37 个工具、49 条路由、87 个套件）见 §13.5 的最新快照。**芯片事实随包内置**：`src/data/device-facts.ts` 读插件包内 `assets/device/f1/chips.json`（`DSH_STM32_ASSETS` 可覆盖；2026-11 从独立资源仓并入插件），2026-10-31 已删掉手写 chip-table.json / f1-ram.generated.ts / 手写容量档表 / 内置引脚表。
+> 规模：165 个 TypeScript 文件约 62.9k 行，外加一个手写的浏览器 bundle（`client/client.js`，5290 行）；**第 1–11 章的按文件行数与工具数保留 D 阶段口径，只作阅读顺序参考**，当前计数（37 个工具、49 条路由、87 个套件）见 §13.5 的最新快照。**芯片事实随包内置**：`src/data/device-facts.ts` 读插件包内 `assets/device/f1/chips.json`（`DSH_STM32_ASSETS` 可覆盖；2026-11 从独立资源仓并入插件），2026-10-31 已删掉手写 chip-table.json / f1-ram.generated.ts / 手写容量档表 / 内置引脚表。
 > 读完这份指南你应该能回答：一次工具调用从宿主进来到 openocd 退出中间经过了谁；哪几条不变量破了一定出事；要改某个功能得动哪几个文件；哪些行为有测试兜着、哪些只能上板子验。
 >
 > 配套文档：docs/development-notes.md（按时间记的决策与被坑记录）、docs/logic-audit.md（历史审计条目）、README.md（用户视角）。
@@ -689,7 +689,7 @@ flowchart LR
 
 | 层 | 位置 | 说明 |
 | --- | --- | --- |
-| 单元/契约 | test/*.test.mjs + test/schema-guard.mjs | 87 个套件 / 1177 pass（schema-guard 24 例），全部离线：假 subprocess、假 fs、固定夹具。**这是回归的主力** |
+| 单元/契约 | test/*.test.mjs + test/schema-guard.mjs | 87 个套件 / 1175 pass（schema-guard 24 例），全部离线：假 subprocess、假 fs、固定夹具。**这是回归的主力** |
 | e2e 脚本 | test/e2e-*.mjs（15 个） | 开发期手动跑的端到端（真 CubeMX / 真 openocd / 真工具链），不进 npm test |
 | 发布形态 | scripts/pack-smoke.mjs（npm run test:pack）+ scripts/pack-size.mjs（npm run test:size） | npm pack → 解包 → 断言 16 个必须文件 → 用解包出来的 lib 真建一个寄存器工程；pack-size 再守包体（tarball ≤1.2 MB、templates/** 里的运行时资产 ≤40 KB 且单文件 ≤24 KB、包内禁二进制、必需文件齐全）。CI 上两连跑 |
 
@@ -837,10 +837,10 @@ const fake = {
 | `src/tools/` | 29 个文件 / 37 个注册工具 / 10,700 行 |
 | `src/engine/` | 114 个 `.ts` / 42,003 行 |
 | `src/data/` | 18 个 `.ts` / 9,291 行 |
-| `client/client.js` | 6,726 行（手写浏览器 bundle） |
+| `client/client.js` | 5,290 行（手写浏览器 bundle） |
 | HTTP 路由 | 49 条（`WEB_API_PATHS`） |
-| 单测 | 87 个套件 / 1177 pass / 0 fail |
-| 包体 | 2,282.9 KB / 385 文件（解包 16,948.4 KB，护栏 3,906.3 KB） |
+| 单测 | 87 个套件 / 1175 pass / 0 fail |
+| 包体 | 2,251.6 KB / 385 文件（解包 16,796.4 KB，护栏 3,906.3 KB） |
 
 与 0.1.5 的主要差别不是数字，而是边界：硬件侧（tscircuit 电路、KiCad 工程与板子、布线、DRC/ERC、Gerber、3D、BOM、叠层与阻抗、EMC、机械与交付）已经整体拆到独立插件 `dsh-ecad`。本插件现在是纯固件侧加上「只读原理图 + `.ioc` 草案」这五个工具；`src/engine` 里不再有 `ecad/` 与 `pcb/` 目录，读代码时不要按旧目录去找。
 
@@ -933,7 +933,7 @@ const fake = {
 | --- | --- |
 | 注册工具 | 37 个（HTTP 路由 49 条；硬件侧已拆到 dsh-ecad，见 S185/S187） |
 | 源码 | `src/**/*.ts` 124 个文件 |
-| 单测 | 26 个套件 / 1177 pass / 0 fail（含外设预设 4 条、原理图 24 条、PDF 17 条、数据手册 10 条、固件包 52 条、会话隔离 6 条、工程目录 10 条、结构归位 3 条） |
+| 单测 | 26 个套件 / 1175 pass / 0 fail（含外设预设 4 条、原理图 24 条、PDF 17 条、数据手册 10 条、固件包 52 条、会话隔离 6 条、工程目录 10 条、结构归位 3 条） |
 | 客户端 | `client/client.js` 7033 行（手写，不经 tsc） |
 
 | 包体 | 2293.4 KB / 385 文件 / 解包 16972.5 KB（护栏上限 3906.3 KB） |

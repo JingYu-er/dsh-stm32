@@ -27,15 +27,6 @@ function stubLocalStorage() {
   };
 }
 
-
-test("设计通过后提示是否导出 STEP 与 Gerber（S137）", () => {
-  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(source.includes("ecad.autoBuild.pendingExport === true"));
-  assert.ok(source.includes("现在导出 STEP 与 Gerber 吗"));
-  assert.ok(source.includes('runAction("export")'));
-});
-
-
 test("client.js：注册设置面板与调试台两个槽位，调试台可渲染", async () => {
   const registered = [];
   let loaded = null;
@@ -102,11 +93,16 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     };
     const text = renderText(debug.component({}));
     assert.ok(text.includes("调试台"), text.slice(0, 200));
-    // 左侧导航（S223）：九个页签都在 rail 里，默认落在概览。
-    for (const label of ["概览", "事件", "实时通道", "引脚", "时钟", "中断", "故障", "产物", "变更"]) {
+    // 左侧导航（S227）：收窄成四页，默认落在实时通道。
+    for (const label of ["实时通道", "失败归因", "配置", "构建产物"]) {
       assert.ok(text.includes(label), "左侧导航要有 " + label + "：" + text.slice(0, 400));
     }
-    assert.ok(text.includes("工程、工具链与最近一次构建的现状"), "默认页是概览：" + text.slice(0, 600));
+    const navSource = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+    assert.equal((navSource.match(/navItem\(/gu) ?? []).length, 4, "导航只该剩四项");
+    for (const gone of ["overview", "events", "pinout", "clocks", "interrupts", "changes"]) {
+      assert.equal(navSource.includes('navItem("' + gone), false, "旧页签 " + gone + " 不该再出现在导航里");
+    }
+    assert.ok(text.includes("串口、RTT 与监视变量的实时输出"), "默认页是实时通道：" + text.slice(0, 600));
     assert.ok(text.includes("连接"), "统计条要有连接状态：" + text.slice(0, 600));
     // 通道/时间线/断点面板只在切到对应页签时渲染，文案改从源码钉住。
     const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
@@ -210,11 +206,6 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
   }
 });
 
-
-
-
-
-
 test("流程图页随页签一起撤掉：调试台不碰原理图（S135 → S222）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.equal(source.includes("\"一键评审\""), false, "调试台不再有一键评审按钮");
@@ -223,18 +214,6 @@ test("流程图页随页签一起撤掉：调试台不碰原理图（S135 → S2
   const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
   assert.equal(api.includes("\"/schematic/review\""), true, "服务端路由保留");
 });
-
-
-
-
-
-
-
-
-
-
-
-
 
 test("面板源码里用到的 D32_* 常量都必须定义过（S170.1）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
@@ -247,14 +226,6 @@ test("原理图页签不放编辑区：改图在 KiCad 里做，再按需导入�
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.equal(source.includes("function useSchEdits("), false, "编辑区已撤掉");
   assert.equal(source.includes("\"连起来\""), false, "引脚连线按钮已撤掉");
-});
-
-
-test("3D 缺模型时面板给可换的官方封装（S181）", () => {
-  const clientSource = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(clientSource.includes("可换的官方封装"), "要显示可换封装清单");
-  assert.ok(clientSource.includes("fix.candidates"), "候选要从回包里取");
-  assert.ok(clientSource.includes("有 STEP"), "候选要标明有没有 STEP");
 });
 
 test("面板顶部按瑞士风骨架排：eyebrow、大标题、副句、四格统计（S221）", () => {
