@@ -147,10 +147,10 @@ const CLOCKS = {
   limits: { family: "STM32F1", apb1Hz: 36000000, apb2Hz: 72000000, adcHz: 14000000 },
 };
 
-/** useState 顺序：ClockPanel(mode) → useClockTree(clocks, error, tick)（钩子已提到早退之前）。 */
+/** useState 顺序：ClockPanel(mode, fixing, fixNote) → useClockTree(clocks, error, tick)（钩子都在早退之前）。 */
 function renderClock(mode) {
   const { Clock, queue } = harness();
-  queue.push(mode, CLOCKS, "", 0);
+  queue.push(mode, "", {}, CLOCKS, "", 0);
   return Clock({ projectDir: "D:/demo" });
 }
 

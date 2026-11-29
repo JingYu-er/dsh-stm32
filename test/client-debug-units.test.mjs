@@ -228,6 +228,14 @@ test("原理图页签不放编辑区：改图在 KiCad 里做，再按需导入�
   assert.equal(source.includes("\"连起来\""), false, "引脚连线按钮已撤掉");
 });
 
+test("时钟页超限的 APB 分频能直接写回 .ioc（S227）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes("clockFixTarget"), "要有把超限换算成分频枚举的函数");
+  assert.ok(source.includes("RCC_HCLK_DIV"), "写的值必须是 CubeMX 的枚举名");
+  assert.ok(source.includes("ioc/entry"), "要调单项写回接口");
+  assert.ok(source.includes("改为 ÷"), "按钮文案要说清改哪一档");
+  assert.ok(source.includes("stm32_generate") || source.includes("才进代码"), "写回后要提示重新生成");
+});
 test("面板顶部按瑞士风骨架排：eyebrow、大标题、副句、四格统计（S221）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(/e\(\s*"header"/u.test(source), "报头要是 header 元素");
