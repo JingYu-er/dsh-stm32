@@ -279,13 +279,13 @@ The in-session debug console shows one timeline for both sides: when each `stm32
 
 | Page | Content | Actions |
 | --- | --- | --- |
-| Channels | Project and toolchain status, in-flight calls and warnings on top; serial / RTT / watch output plus session, probe, serial, build and flash cards below | Pause, clear, filter, send a serial line, resident capture, export; trigger build and flash in place |
-| Failure attribution | Call timeline (start/end, duration, slow-call flag, argument summary) with event details on top, merged failure list below | Failures only, filter by tool, sort, batch quote, export JSONL, event deep link, copy fault group |
-| Configuration | Pin map (by peripheral / port / package), clock tree and flow, interrupt priorities — three static tables on one page | Filter, copy reference, inspect `.ioc` keys, export CSV, over-limit divider advice, edit interrupt priority in place |
-| Artifacts | elf / hex / bin with checksums, size, capacity and two-build comparison, plus `.ioc` diff against the baseline | Copy checksum, record baseline, restore one key, restore all |
+| Status cards | Connection, event count, in-flight calls; debug session, probe, serial; build and flash (size, elf checksum, whether it is the same file as last time) | Open/close the session, refresh, open the port, build and flash in place |
+| Live channels | Serial, RTT and watch output, each with filter, pause and clear | Send a serial line, resident capture, export the current window |
+
+The event timeline, failure attribution, pin and clock tables, artifact list and `.ioc` changes are not in the panel: an AI reads them faster than a person does, and the conversation has already reported every one of them. Ask the AI for a summary when you need it.
 Project directories are resolved by convention, and the locations can be set explicitly: firmware lives in `program/`, `firmware/`, `app/`, `user/`, `fw/`, `code/`, or the project root; when none of them match, `*.ioc` is scanned two levels deep and its parent directory becomes the firmware directory (the name is yours to choose); the KiCad project lives in `hardware/`, `kicad/`, `hw/`, or `pcb/` (otherwise `*.kicad_pro` is scanned); configuration and baselines stay in `.dsh-stm32/` at the project root. Both locations can be written to `dsh-stm32.conf` (`firmware=` / `hardware=`), and an `ioc=` entry wins over all conventions. The workspace index always lives in `<workspace>/.dsh-stm32/workspace.conf` and the project description in the project root; `stm32_layout_fix` moves misplaced files (backing them up first).
 
-Opening the panel first loads the most recent records for the session, then appends live. Events are written every 30 seconds to `~/.dsh-stm32/evidence/<date>/<session>/` for replay and export, retained for 7 days and the last 20 sessions by default, all configurable. The panel shows only this plugin's own tool calls. The panel shows only this session's project and debug session: in a session from another workspace, the panel stays empty instead of borrowing another session's project or debug output.
+Opening the panel first loads the most recent records for the session, then appends live. Events are written every 30 seconds to `~/.dsh-stm32/evidence/<date>/<session>/` for replay and export, retained for 7 days and the last 20 sessions by default, all configurable. The panel shows only this session's project and debug session: in a session from another workspace, the panel stays empty instead of borrowing another session's project or debug output.
 
 ## Serial (Windows)
 

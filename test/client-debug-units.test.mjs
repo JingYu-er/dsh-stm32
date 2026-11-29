@@ -93,20 +93,19 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     };
     const text = renderText(debug.component({}));
     assert.ok(text.includes("调试台"), text.slice(0, 200));
-    // 左侧导航（S227）：收窄成四页，默认落在实时通道。
-    for (const label of ["实时通道", "失败归因", "配置", "构建产物"]) {
-      assert.ok(text.includes(label), "左侧导航要有 " + label + "：" + text.slice(0, 400));
-    }
+    // 只有一页（S228）：看得见的只有硬件上的实时输出与「现在能不能干活」。
+    assert.ok(text.includes("实时通道"), "页签叫实时通道：" + text.slice(0, 400));
     const navSource = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-    assert.equal((navSource.match(/navItem\(/gu) ?? []).length, 4, "导航只该剩四项");
-    for (const gone of ["overview", "events", "pinout", "clocks", "interrupts", "changes"]) {
+    assert.equal((navSource.match(/navItem\(/gu) ?? []).length, 1, "导航只剩一项");
+    for (const gone of ["overview", "events", "pinout", "clocks", "interrupts", "changes", "faults", "config", "artifacts"]) {
       assert.equal(navSource.includes('navItem("' + gone), false, "旧页签 " + gone + " 不该再出现在导航里");
     }
-    assert.ok(text.includes("串口、RTT 与监视变量的实时输出"), "默认页是实时通道：" + text.slice(0, 600));
+    assert.ok(text.includes("串口、RTT 与监视变量的实时输出"), "这一页就是实时通道：" + text.slice(0, 600));
+    assert.equal(navSource.includes("筛选工具名或摘要"), false, "事件筛选条随时间线一起撤了");
     assert.ok(text.includes("连接"), "统计条要有连接状态：" + text.slice(0, 600));
     // 通道/时间线/断点面板只在切到对应页签时渲染，文案改从源码钉住。
     const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-    for (const marker of ["回放…", "导出 JSONL", "全部事件", "复制已选", "命中历史", "自动采样", "发送", "暂无数值型监视采样", "在途调用"]) {
+    for (const marker of ["命中历史", "自动采样", "发送", "暂无数值型监视采样", "在途调用"]) {
       assert.ok(source.includes(marker), "源码里要有 " + marker);
     }
     assert.ok(source.includes("useProbeSummary"), "概览页要用工具链探测摘要");
@@ -116,7 +115,7 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     assert.ok(source.includes("parseHitLocation"), "停点要能解析出源码位置");
     assert.ok(source.includes("parseCompileError") && source.includes("CompileErrors"), "编译错误要能点击跳源码");
     assert.ok(source.includes("SerialCard") && source.includes("刷新端口"), "串口卡片要能开会话、列端口");
-    assert.ok(source.includes("onShowFailures") && source.includes("只看失败"), "概览的失败数要能跳到失败视图");
+    assert.ok(source.includes("onShowFailures"), "失败提示要能跳到实时通道的失败筛选");
     assert.ok(source.includes("清理旧证据") && source.includes("evidence/prune"), "证据目录要能显示占用并清理旧证据");
     assert.ok(source.includes("useIocSync"), "引脚页要显示 .ioc 与生成代码是否同步");
     assert.ok(source.includes("WatchAdmin") && source.includes("监视登记表"), "实时通道要能编辑监视登记表");
@@ -134,7 +133,6 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     assert.ok(source.includes("按规则合并"), "故障页要显示分组标题");
     assert.ok(source.includes("toolDurations"), "时间线要能算每次调用的耗时");
     assert.ok(source.includes("TOOL_SLOW_MS"), "慢调用要有阈值常量");
-    assert.ok(source.includes("按耗时"), "时间线要能按耗时排序");
     assert.ok(source.includes("evidence-group-"), "证据列表要按会话分组");
     assert.ok(source.includes("最近 gdb 输出"), "会话卡要显示最近的 gdb 原始输出");
     assert.ok(source.includes("ioc-keys?"), "引脚页要能查该脚在 .ioc 里的键");
@@ -173,10 +171,8 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     // S221：选中项改成墨色下划线 + 加粗，不再用强调色（一页一个强调色，页签不抢）。
     assert.ok(source.includes('border-bottom-color: var(--dsw-alias-label-primary) !important'), "选中页签用墨色下划线");
     assert.ok(!source.includes("boxShadow: \"var(--dsw-shadow-lv1)\""), "面板不再套卡片阴影（S89）");
-    assert.ok(source.includes("d32-events"), "时间线与详情合并成一个「事件」页签（S86）");
-    assert.ok(source.includes("DEBUG_LABELS.detail") && source.includes("事件详情"), "事件详情仍是独立组件（S86）");
+    assert.equal(source.includes("d32-events"), false, "事件时间线从这一页撤掉（S228）");
     assert.ok(source.includes("exportFaultsCsv"), "失败事件要能导出 CSV");
-    assert.ok(source.includes("unseenFails"), "失败未读角标要能看见");
     assert.ok(source.includes("overLimit"), "时钟页要标出超限频率");
     assert.ok(source.includes("exportWatchCsv"), "监视采样明细要能导出 CSV");
     assert.ok(source.includes("collectBuildShas"), "产物页要能比较两次构建的 elf");
@@ -186,7 +182,6 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     assert.ok(source.includes("ProbeCard") && source.includes("probe-info"), "探针信息卡要读 /probe-info");
     assert.ok(source.includes("DEBUG_PROJECT_KEY"), "工程选择要按会话记住");
     assert.ok(source.includes("function useProjects("), "面板要读工程索引");
-    assert.ok(source.includes("state.load(pick.path)"), "打开面板时应自动载入最近证据");
     // S222：回放横幅整条去掉——「哪份文件、几条」不是调试要看的。
     assert.equal(source.includes("已回到最近一份回放"), false, "不再显示回放横幅");
     assert.equal(source.includes("已载入最近一份历史记录（"), false, "不再把完整证据路径拼进横幅");
