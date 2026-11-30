@@ -129,7 +129,9 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     const text = renderText(debug.component({}));
     assert.ok(text.includes("调试台"), text.slice(0, 200));
     // S230：整页改成 VSCode 式工作台——顶部标题条 + 底部状态条，中间三栏。
-    assert.ok(text.includes("串口"), "底部面板默认是串口：" + text.slice(0, 400));
+    assert.ok(text.includes("从左侧打开文件"), "中栏空态给下一步：" + text.slice(0, 400));
+    assert.equal(text.includes("串口"), false, "底栏默认收起，串口 / RTT / 监视不占主区（S232）：" + text.slice(0, 400));
+    assert.ok(text.includes("通道"), "活动条要给底栏留入口（S232）：" + text.slice(0, 400));
     assert.ok(text.includes("工程文件"), "左栏默认是工程文件：" + text.slice(0, 400));
     assert.ok(text.includes("没有打开的文件"), "中栏空态要说明下一步：" + text.slice(0, 400));
     const navSource = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
@@ -138,7 +140,9 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     for (const gone of ["overview", "events", "pinout", "clocks", "interrupts", "changes", "faults", "config", "artifacts"]) {
       assert.equal(navSource.includes('navItem("' + gone), false, "旧页签 " + gone + " 不该再出现在导航里");
     }
-    assert.ok(text.includes("RTT") && text.includes("监视"), "底部面板三个通道：" + text.slice(0, 600));
+    // 底栏默认收起，三个通道的标题只在展开后出现——从源码钉住它仍然在。
+    assert.ok(navSource.includes("const CHANNEL_DEFS"), "底部面板的三通道定义要留着（S232）");
+    assert.ok(!text.includes("RTT") && !text.includes("监视"), "底栏收起时不该渲染 RTT / 监视：" + text.slice(0, 600));
     assert.equal(navSource.includes("筛选工具名或摘要"), false, "事件筛选条随时间线一起撤了");
     assert.ok(text.includes("连接"), "统计条要有连接状态：" + text.slice(0, 600));
     // 通道/时间线/断点面板只在切到对应页签时渲染，文案改从源码钉住。

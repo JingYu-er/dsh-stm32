@@ -280,10 +280,10 @@ The in-session debug console is laid out like an editor: a title bar on top (dem
 | Area | Content | Actions |
 | --- | --- | --- |
 | Title bar (top) | `[ 调试台 ]`, placeholder tabs demo1 / demo2, project picker | Click a tab (empty for now), switch projects |
-| Activity column | Files / Status / Session; picking one switches the side bar | Click to switch |
+| Activity column | Files / Status / Channels / Session: the first three switch the side bar, Channels toggles the bottom panel | Click to switch, click again to hide |
 | Files (side bar) | Readable text inside the project (sources, .ioc, CMake, linker scripts, docs), grouped by directory | Click a file to open it; drag to resize |
 | Code (middle pane) | File tab plus read-only code with line numbers and C syntax highlighting, restricted to the project | Switch tabs, × to close, scroll |
-| Bottom panel | Serial / RTT / watch output, each with filter, pause and clear; collapsible | Switch tabs, send a serial line, resident capture, export, drag height |
+| Bottom panel | Serial / RTT / watch output, each with filter, pause and clear; collapsed by default, toggled from the activity column | Switch tabs, send a serial line, resident capture, export, drag height |
 | Status (side bar page) | Connection, event count, in-flight calls; debug session, probe, serial; build and flash (size, elf checksum, whether it is the same file as last time) | Open/close the session, refresh, open the port, build and flash in place |
 | Session (right pane) | Entry point and host capabilities for this session; chat is being wired up | Drag out from the activity column, resize, pending |
 | Status strip (bottom) | Connection, project, events, failures, last build, version | Read-only |
