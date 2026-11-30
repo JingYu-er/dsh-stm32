@@ -5900,7 +5900,7 @@ DSH 0.2.2-rc.1 把工具 JSON Schema 压成固定子集，违规在**注册期**
 - **能力矩阵要能表达「能烧但不能调」**：一个布尔 `flash` 会把 CubeProgrammer 和 OpenOCD 混为一谈，最终给出错误建议。
 - **诊断里的「成功」必须来自被诊断对象**：spawn 成功、文件存在、进程退出 0，都不是「页面已打开」或「驱动已装好」。
 
-## §92 调试台：事件总线、SSE 与停靠网格（2026-11，S1–S227）
+## §92 调试台：事件总线、SSE 与停靠网格（2026-11，S1–S230）
 
 ### 二百零三、界面只留人真会看的那一屏（S228）
 
@@ -5947,6 +5947,26 @@ DSH 0.2.2-rc.1 把工具 JSON Schema 压成固定子集，违规在**注册期**
 - 又一次踩到的坑：README 是 **CRLF**，脚本里用 `\n` 拼表去 `includes` 永远不命中（`Error: zh table`）。跨工具改 Markdown 一律先读首行判 EOL，再用同一个行尾拼接。
 
 数字：`client/client.js` 5203 → **5508 行**；87 套件 / **1180 pass / 0 fail**；包体 **2258.9 KB / 386 文件**（解包 16,818.5 KB）。
+### 二百零五、界面像不像编辑器，取决于那几条「壳」（S230）
+
+用户看完成品只提了五件事：页内大标题与四格统计「都可以去掉了」、侧栏宽度要能拖、代码要语法高亮、顶部要像宿主那样有一行页签按钮（先写 demo1 / demo2 占位）、其余照 VS Code 抄。拆开看，这些不是五件事，是**一个壳**的三层：外框（标题条 / 状态条）、可调宽的三区（侧栏 / 中栏 / 底部面板 / 会话栏）、内容（文件树、页签、带高亮的代码、通道）。所以这轮没有继续在旧结构上加东西，而是把 `Channels` 的返回值整个换成 `.d32-app`：标题条 → `.d32-workbench`（活动条 48 px + 侧栏 + 中栏 + 底部面板 + 可选会话栏）→ 状态条。
+
+落地要点：
+
+- 布局记忆：`WB_LAYOUT_KEY = "dsh-stm32:workbench:v1"`、`readWbLayout()` 带夹取（侧栏 180–560、底栏 120–560、会话栏 220–640），`useWbLayout()` 把 `pointermove/pointerup` 挂在 window 上、松手即解绑并写回 localStorage；拖动条是 3 px 的 `WbResizer`，hover 才显强调色。
+- 语法高亮：`cTokens(line, inComment)` 逐字符扫描（`//`、跨行 `/* */`、字符串转义、行首 `#`、标识符、数字），词表分 `C_KEYWORDS` / `C_TYPE_WORDS` / `C_LITERAL_WORDS`；颜色只用宿主令牌（注释 52% currentColor、预处理与数字用 warn、字符串用 success、关键字用 business-primary）。不引第三方高亮库——包体已经很紧。
+- 页签：`EditorTabs` 一个文件一个页签、`onClose` 走 `useFiles().closeFile`；空态写「左侧选一个文件」，比一句「无内容」有用。
+- 底部面板：`BottomDock` 把串口 / RTT / 监视收成三个页签（带行数），可整块收起（30 px）与拖高——这是「所有功能进界面、不往下翻」的落点。
+- 状态条：连接 / 工程 / 事件 / 失败 / 构建 / 版本，一行 24 px；失败数 > 0 用 error 色，连接不是「已连接」用 warn 色。
+
+三条教训：
+
+1. **按区间 splice 删除时，区间里可能还有别人**。我用「从 `const sidePage =` 到 `ConsolePanel` 注释」整段替换，把夹在中间的 `ActivityBar` 定义一起删了——`node --check` 当然通过（它只查语法），直到桩渲染抛 `ReferenceError: ActivityBar is not defined` 才发现。删区间前先 `grep 'function '` 数一遍里面有几个组件。
+2. **同一个文件里可能混着两种行尾**。`test/client-debug-units.test.mjs` 第一个用例是 LF、后面是 CRLF，按「首行判 EOL」拼字串只对后半段生效、前半段永不命中（`Error: old1`）。改法：用 `split(/\r?\n/u)` 拿行数组按行定位，写回时统一 join。
+3. **顶栏搬走后要检查状态是否还有人用**：`StatusBar` 与工程下拉从 `DebugConsole` 移除后，`projectOverride` 与 `projects` 必须显式透传给 `Channels`（现在由它现造 `<select>`），否则「切工程」会从界面上消失而不报错。
+
+数字：`client/client.js` 5508 → **6112 行**；87 套件 / **1180 pass / 0 fail**；包体 **2269.1 KB / 386 文件**（解包 16,864.0 KB）。
+
 ### 二百零二、面板的页数不是信息密度，是问题数（S227）
 再补一刀：引脚页的 GPIO 行也能改。能力范围刻意收窄——只在 `GPIO_Output` 与 `GPIO_Input` 之间互切（写 `<pin>.Signal` 一个键），**不动复用功能**：换 `S_TIM3_CH4` 这类信号会牵动整组外设配置与引脚重映射，那不是「改这一项」，是重新规划，应当走 `stm32_ioc_plan` 的预设路径让人确认。
 值只认 CubeMX 的信号名（`GPIO_Input` / `GPIO_Output`，`.ioc` 里就是这么写的），同样复用 `/ioc/entry` 的 plan+apply（备份、SHA-256 校验在那一层）。

@@ -37,10 +37,18 @@ test("工作台是三栏：左文件树、中代码区、右会话栏（S229）"
   assert.ok(source.includes('callApi("GET", "file?file="'), "中栏代码区要读 /file");
   assert.ok(source.includes('"工程文件"'), "左栏标题");
   assert.ok(source.includes('"状态"'), "状态页要能由活动条切进来");
-  assert.ok(source.includes('"通道"'), "实时通道页要能由活动条切进来");
   assert.ok(source.includes('className: "d32-workbench"'), "工作台外壳");
   assert.ok(source.includes('"会话"'), "右栏标题");
   assert.ok(source.includes("flexDirection: \"row\""), "三栏是横向排布");
+  // S230：照 VSCode 补的几件——可拖宽、顶部占位页签、底部面板、语法高亮。
+  assert.ok(source.includes("function WbResizer("), "栏宽要能鼠标拖拽");
+  assert.ok(source.includes("function useWbLayout("), "栏宽要记住，不能每次重开都回默认");
+  assert.ok(source.includes('"demo1"') && source.includes('"demo2"'), "顶部先留两个占位页签");
+  assert.ok(source.includes("function BottomDock("), "串口/RTT/监视收进底部面板");
+  assert.ok(source.includes("function StatusStrip("), "状态改成底部一条，不再占页面顶部");
+  assert.ok(source.includes("function EditorTabs("), "打开的代码要像编辑器一样有页签");
+  assert.ok(source.includes("cTokens("), "代码要有语法高亮");
+  assert.ok(source.includes("C_KEYWORDS"), "高亮词表要单独一处，便于以后加语言");
 });
 
 test("client.js：注册设置面板与调试台两个槽位，调试台可渲染", async () => {
@@ -110,15 +118,17 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     };
     const text = renderText(debug.component({}));
     assert.ok(text.includes("调试台"), text.slice(0, 200));
-    // 只有一页（S228）：看得见的只有硬件上的实时输出与「现在能不能干活」。
-    assert.ok(text.includes("实时通道"), "页签叫实时通道：" + text.slice(0, 400));
+    // S230：整页改成 VSCode 式工作台——顶部标题条 + 底部状态条，中间三栏。
+    assert.ok(text.includes("串口"), "底部面板默认是串口：" + text.slice(0, 400));
+    assert.ok(text.includes("工程文件"), "左栏默认是工程文件：" + text.slice(0, 400));
+    assert.ok(text.includes("没有打开的文件"), "中栏空态要说明下一步：" + text.slice(0, 400));
     const navSource = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
     assert.equal(navSource.includes("navItem("), false, "左侧导航已撤（单页不需要它）");
     assert.ok(navSource.includes("grid-template-columns: minmax(0, 1fr) !important"), "整页只有一列，内容铺满");
     for (const gone of ["overview", "events", "pinout", "clocks", "interrupts", "changes", "faults", "config", "artifacts"]) {
       assert.equal(navSource.includes('navItem("' + gone), false, "旧页签 " + gone + " 不该再出现在导航里");
     }
-    assert.ok(text.includes("串口、RTT 与监视变量的实时输出"), "这一页就是实时通道：" + text.slice(0, 600));
+    assert.ok(text.includes("RTT") && text.includes("监视"), "底部面板三个通道：" + text.slice(0, 600));
     assert.equal(navSource.includes("筛选工具名或摘要"), false, "事件筛选条随时间线一起撤了");
     assert.ok(text.includes("连接"), "统计条要有连接状态：" + text.slice(0, 600));
     // 通道/时间线/断点面板只在切到对应页签时渲染，文案改从源码钉住。
