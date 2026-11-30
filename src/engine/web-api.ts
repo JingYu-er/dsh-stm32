@@ -51,7 +51,7 @@ import { readIocSync } from "./ioc-sync.js";
 import { addWatches, clearWatches, listWatches, removeWatches } from "./watch-admin.js";
 import { buildFromPanel, flashFromPanel } from "./panel-actions.js";
 import { readSourceSlice } from "./source-slice.js";
-import { listProjectFiles, readProjectFile } from "./file-tree.js";
+import { listProjectFiles, readProjectFile, writeProjectFile } from "./file-tree.js";
 import { readProbeInfo } from "./probe-info.js";
 import { debugSessions } from "./debug-session.js";
 import { readClockTree } from "./clocks.js";
@@ -802,7 +802,6 @@ export async function handleWebApi(input: {
     path !== WEB_API_PREFIX + "/ioc-sync" &&
     path !== WEB_API_PREFIX + "/source" &&
     path !== WEB_API_PREFIX + "/files" &&
-    path !== WEB_API_PREFIX + "/file" &&
     path !== WEB_API_PREFIX + "/probe-info" &&
     path !== WEB_API_PREFIX + "/serial" &&
     path !== WEB_API_PREFIX + "/serial/ports" &&
@@ -827,6 +826,7 @@ export async function handleWebApi(input: {
   // 一路径两动词的接口：GET 读、POST 改（S191：以前 /watch 的 GET 被 needsBody 挡成 405）。
   const dualVerb =
     path === WEB_API_PREFIX + "/watch" ||
+    path === WEB_API_PREFIX + "/file" ||
     path === WEB_API_PREFIX + "/ecad/brief" ||
     path === WEB_API_PREFIX + "/ecad/mech" ||
     path === WEB_API_PREFIX + "/ecad/impedance" ||
@@ -939,11 +939,23 @@ export async function handleWebApi(input: {
     return ok({ list: listProjectFiles(projectDir), projectDir });
   }
   if (path === WEB_API_PREFIX + "/file") {
-    // 中间代码区：读整个文件，行号由 1 起；越界路径与二进制一律拒绝。
+    // 中间代码区：GET 读整个文件（行号由 1 起），POST 覆盖写（S233）。越界路径与二进制一律拒绝。
     const projectDir = firmwareProject(typeof query["projectDir"] === "string" ? query["projectDir"] : "");
     if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
-    const file = typeof query["file"] === "string" ? query["file"] : "";
+    const file =
+      typeof query["file"] === "string"
+        ? query["file"]
+        : typeof parsed.value["file"] === "string"
+          ? parsed.value["file"]
+          : "";
     if (file.trim() === "") return fail(400, "file 不能为空");
+    if (method === "POST") {
+      const text = typeof parsed.value["text"] === "string" ? parsed.value["text"] : null;
+      if (text === null) return fail(400, "text 必须是字符串");
+      const written = writeProjectFile(projectDir, file, text);
+      if (!written.ok) return fail(400, written.error);
+      return ok({ write: written.write });
+    }
     const read = readProjectFile(projectDir, file);
     if (!read.ok) return fail(400, read.error);
     return ok({ file: read.file });

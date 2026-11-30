@@ -61,6 +61,18 @@ test("页签能同时开多个文件，关掉激活的那个才换正文（S232�
   assert.ok(source.includes("rest[index] ?? rest[index - 1] ?? \"\""), "关掉激活页签后优先接右邻居");
 });
 
+test("代码区能编辑：草稿、脏标记、Ctrl+S 保存与取消（S233）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes("const [draft, setDraft] = useState(\"\");"), "编辑态要有草稿");
+  assert.ok(source.includes("dirty: editing && draft !== savedText"), "没保存过才算脏");
+  assert.ok(source.includes("callApi(\"POST\", \"file\", { file: current, text: draft })"), "保存走 POST /file");
+  assert.ok(source.includes("onChange(event.target.value)"), "输入框要把内容写回草稿");
+  assert.ok(source.includes("event.key === \"s\""), "Ctrl+S 要能保存");
+  assert.ok(source.includes("className: \"d32-code-edit\""), "编辑态用 textarea");
+  assert.ok(source.includes("(path === props.dirty ? \" ●\" : \"\")"), "未保存的页签要打点");
+  assert.ok(source.includes("files.dirty ? \" ●\" : \"\""), "面包屑也要显示未保存");
+});
+
 test("client.js：注册设置面板与调试台两个槽位，调试台可渲染", async () => {
   const registered = [];
   let loaded = null;

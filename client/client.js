@@ -4682,6 +4682,7 @@ window.__ModuleLoader__.load({
               key: "tabs",
               open: files.open,
               current: files.current,
+              dirty: files.dirty ? files.current : "",
               onPick: files.pickFile,
               onClose: files.closeFile,
             }),
@@ -4704,9 +4705,46 @@ window.__ModuleLoader__.load({
                   textOverflow: "ellipsis",
                 },
               },
-              files.current === "" ? "—" : files.current,
+              e(
+                "span",
+                { style: { flex: "1 1 auto", overflow: "hidden", textOverflow: "ellipsis" } },
+                (files.current === "" ? "—" : files.current) + (files.dirty ? " ●" : ""),
+              ),
+              files.note === ""
+                ? null
+                : e(
+                    "span",
+                    { style: { flex: "0 1 auto", maxWidth: "46%", overflow: "hidden", textOverflow: "ellipsis", color: "#c9b48a" }, title: files.note },
+                    files.note,
+                  ),
+              e(
+                "span",
+                { style: { display: "flex", alignItems: "center", gap: "6px", paddingLeft: "10px" } },
+                files.editing
+                  ? [
+                      e(
+                        "button",
+                        { key: "save", type: "button", className: "d32-btn", disabled: files.saving, onClick: files.save, title: "保存（Ctrl+S）" },
+                        files.saving ? "保存中…" : "保存",
+                      ),
+                      e("button", { key: "cancel", type: "button", className: "d32-btn", onClick: files.cancelEdit }, "取消"),
+                    ]
+                  : e(
+                      "button",
+                      { key: "edit", type: "button", className: "d32-btn", disabled: files.current === "", onClick: files.beginEdit },
+                      "编辑",
+                    ),
+              ),
             ),
-            e(CodeView, { key: "code", text: files.text, current: files.current }),
+            e(CodeView, {
+              key: "code",
+              text: files.text,
+              current: files.current,
+              editing: files.editing,
+              draft: files.draft,
+              onChange: files.changeDraft,
+              onSave: files.save,
+            }),
             wb.layout.dockOpen === true
               ? [
                   e(WbResizer, {
@@ -5476,6 +5514,11 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState([]);
       const [current, setCurrent] = useState("");
       const [text, setText] = useState(null);
+      /* 编辑态（S233）：draft 是草稿全文，只有保存才写盘；note 是保存结果或提示。 */
+      const [draft, setDraft] = useState("");
+      const [editing, setEditing] = useState(false);
+      const [saving, setSaving] = useState(false);
+      const [note, setNote] = useState("");
       useEffect(() => {
         (async () => {
           const res = await callApi("GET", "files");
@@ -5496,6 +5539,7 @@ window.__ModuleLoader__.load({
         }
         setError("");
         setText(res.value.file);
+        setEditing(false);
       }, []);
       /* 左栏点文件：已开的只切页签，不重复取正文。 */
       const openFile = useCallback(
@@ -5533,15 +5577,51 @@ window.__ModuleLoader__.load({
         },
         [open, current, load],
       );
+      const beginEdit = useCallback(() => {
+        const rows = text === null ? [] : text.lines.map((row) => row.text);
+        setDraft(rows.join("\n"));
+        setEditing(true);
+        setNote("");
+      }, [text]);
+      const cancelEdit = useCallback(() => {
+        setEditing(false);
+        setNote("");
+      }, []);
+      const changeDraft = useCallback((next) => setDraft(next), []);
+      const save = useCallback(async () => {
+        if (current === "") return;
+        setSaving(true);
+        const res = await callApi("POST", "file", { file: current, text: draft });
+        setSaving(false);
+        if (!res.ok) {
+          setNote(res.error);
+          return;
+        }
+        const write = res.value.write;
+        const warn = write.warnings.length > 0 ? "；" + write.warnings.join("；") : "";
+        setNote(write.changed === false ? "内容没有变化" : "已保存" + warn);
+        await load(current);
+        setEditing(false);
+      }, [current, draft, load]);
+      const savedText = text === null ? "" : text.lines.map((row) => row.text).join("\n");
       return {
         list: list,
         error: error,
         open: open,
         current: current,
         text: text,
+        draft: draft,
+        editing: editing,
+        saving: saving,
+        note: note,
+        dirty: editing && draft !== savedText,
         openFile: openFile,
         pickFile: pickFile,
         closeFile: closeFile,
+        beginEdit: beginEdit,
+        cancelEdit: cancelEdit,
+        changeDraft: changeDraft,
+        save: save,
       };
     }
 
@@ -5762,7 +5842,7 @@ window.__ModuleLoader__.load({
                   key: path,
                   "data-tab": "1",
                   "data-on": path === props.current ? "1" : "0",
-                  title: path,
+                  title: path + (path === props.dirty ? "（未保存）" : ""),
                   onClick: () => props.onPick(path),
                   style: {
                     display: "flex",
@@ -5777,7 +5857,7 @@ window.__ModuleLoader__.load({
                     cursor: "pointer",
                   },
                 },
-                e("span", null, path.split("/").pop()),
+                e("span", null, path.split("/").pop() + (path === props.dirty ? " ●" : "")),
                 e(
                   "button",
                   {
@@ -5800,6 +5880,7 @@ window.__ModuleLoader__.load({
     /** 中栏：只读代码区，带行号与 C 语法高亮（S229 → S230）。 */
     function CodeView(props) {
       const text = props.text;
+      const onChange = props.onChange === undefined ? null : props.onChange;
       const rows = React.useMemo(() => {
         if (text === null) return [];
         let inComment = false;
@@ -5809,6 +5890,52 @@ window.__ModuleLoader__.load({
           return { line: row.line, tokens: result.tokens };
         });
       }, [text]);
+      if (props.editing === true) {
+        return e("textarea", {
+          className: "d32-code-edit",
+          value: props.draft === undefined ? "" : props.draft,
+          spellCheck: false,
+          onChange: (event) => {
+            if (onChange !== null) onChange(event.target.value);
+          },
+          onKeyDown: (event) => {
+            if ((event.ctrlKey || event.metaKey) && event.key === "s") {
+              event.preventDefault();
+              if (props.onSave !== undefined) props.onSave();
+              return;
+            }
+            if (event.key === "Tab") {
+              event.preventDefault();
+              const target = event.target;
+              const start = target.selectionStart;
+              const end = target.selectionEnd;
+              const value = target.value;
+              const next = value.slice(0, start) + "  " + value.slice(end);
+              if (onChange !== null) onChange(next);
+              window.setTimeout(() => {
+                target.selectionStart = start + 2;
+                target.selectionEnd = start + 2;
+              }, 0);
+            }
+          },
+          style: {
+            flex: "1 1 auto",
+            minHeight: 0,
+            width: "100%",
+            resize: "none",
+            border: "0",
+            outline: "none",
+            padding: "8px 12px 24px 60px",
+            background: "#14161a",
+            color: "#e6e6e6",
+            caretColor: "#9cc7ff",
+            fontFamily: D32_FONT_CODE,
+            fontSize: "12px",
+            lineHeight: "19px",
+            tabSize: 2,
+          },
+        });
+      }
       if (text === null) {
         return e(
           "div",
@@ -5832,7 +5959,7 @@ window.__ModuleLoader__.load({
             ? e(
                 "div",
                 { style: { fontSize: "12px", lineHeight: "1.7", color: "#8b96a8", maxWidth: "360px" } },
-                "左栏「工程文件」点文件名即可打开，可以同时开多个页签；这里是只读视图。",
+                "左栏「工程文件」点文件名即可打开，可以同时开多个页签；面包屑上的「编辑」进入编辑，Ctrl+S 保存。",
               )
             : null,
         );

@@ -432,6 +432,80 @@ test("GET /files 与 /file：文件树剪掉构建产物，代码区只读工程
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("POST /file：代码区能保存，保留换行并把 USER CODE 之外的改动标出来（S233）", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-web-save-"));
+  fs.mkdirSync(path.join(dir, "Core", "Src"), { recursive: true });
+  const mainC = path.join(dir, "Core", "Src", "main.c");
+  const original = [
+    "int main(void) {",
+    "  /* USER CODE BEGIN 2 */",
+    "  int a = 1;",
+    "  /* USER CODE END 2 */",
+    "  while (1) {}",
+    "}",
+    "",
+  ].join("\r\n");
+  fs.writeFileSync(mainC, original, "utf8");
+  const deps = { subprocess: fakeSubprocess, env: {} };
+
+  /* 只改 USER CODE 里的一行：能保存，不报越界提示，换行仍是 CRLF。 */
+  const saved = await handleWebApi({
+    method: "POST",
+    path: WEB_API_PREFIX + "/file",
+    query: { projectDir: dir },
+    body: JSON.stringify({ file: "Core/Src/main.c", text: original.replace("int a = 1;", "int a = 2;").replace(/\r\n/gu, "\n") }),
+    deps,
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.write.changed, true);
+  assert.deepEqual(saved.body.write.warnings, []);
+  const after = fs.readFileSync(mainC, "utf8");
+  assert.equal(after.includes("int a = 2;"), true, "内容写进去了");
+  assert.equal(after.includes("\r\n"), true, "原来 CRLF 就还写 CRLF");
+
+  /* 改 USER CODE 之外的行：照样保存，但要给出会被 CubeMX 覆盖的提示。 */
+  const outside = await handleWebApi({
+    method: "POST",
+    path: WEB_API_PREFIX + "/file",
+    query: { projectDir: dir },
+    body: JSON.stringify({ file: "Core/Src/main.c", text: after.replace("while (1) {}", "while (2) {}") }),
+    deps,
+  });
+  assert.equal(outside.status, 200);
+  assert.equal(outside.body.write.warnings.length, 1);
+  assert.equal(outside.body.write.warnings[0].includes("USER CODE 之外"), true);
+
+  /* 内容没变：不写盘，changed=false。 */
+  const same = await handleWebApi({
+    method: "POST",
+    path: WEB_API_PREFIX + "/file",
+    query: { projectDir: dir },
+    body: JSON.stringify({ file: "Core/Src/main.c", text: fs.readFileSync(mainC, "utf8") }),
+    deps,
+  });
+  assert.equal(same.status, 200);
+  assert.equal(same.body.write.changed, false);
+
+  /* 越界路径与缺 text 都拒。 */
+  const escape = await handleWebApi({
+    method: "POST",
+    path: WEB_API_PREFIX + "/file",
+    query: { projectDir: dir },
+    body: JSON.stringify({ file: "../../outside.c", text: "x" }),
+    deps,
+  });
+  assert.equal(escape.status, 400);
+  const noText = await handleWebApi({
+    method: "POST",
+    path: WEB_API_PREFIX + "/file",
+    query: { projectDir: dir },
+    body: JSON.stringify({ file: "Core/Src/main.c" }),
+    deps,
+  });
+  assert.equal(noText.status, 400);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("POST /build 与 /flash：人从面板触发，失败也回 200 并把事件写进时间线", async () => {
   resetEventBus();
   setEventSessionKey("sess-build");
