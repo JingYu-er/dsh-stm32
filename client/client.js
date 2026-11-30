@@ -4460,6 +4460,7 @@ window.__ModuleLoader__.load({
         e(ProbeCard, { key: "probe-card" }),
         e(SerialCard, { key: "serial-card", serial: serialState.serial, error: serialState.error, onChanged: serialState.reload }),
         e(BuildCard, { key: "build-card", projectDir: projectDir }),
+        e(HostProbe, { key: "host-probe" }),
       ];
       const channelBlocks = CHANNEL_DEFS.map((def) =>
           e(ChannelBlock, {
@@ -4826,6 +4827,48 @@ window.__ModuleLoader__.load({
       return { value, error, reload: () => setTick((value_) => value_ + 1) };
     }
 
+
+    /**
+     * 宿主能力探针（S229）：三栏界面要复用宿主的会话与远程调用，先确认这些模块在浏览器模块表里真有。
+     * 面板重启后这一卡只用来回答一个问题——require 得到什么、ctx.remote 在不在。
+     */
+    function HostProbe() {
+      const [rows, setRows] = useState(null);
+      useEffect(() => {
+        const out = [];
+        const ids = [
+          "@deepseek-ai/dsh-api-remotes",
+          "@deepseek-ai/dsh-client-ui-session",
+          "@deepseek-ai/dsh-client-ui-conversation",
+        ];
+        for (const id of ids) {
+          const short = id.split("/").pop();
+          try {
+            const mod = require(id);
+            const keys = Object.keys(mod);
+            out.push(short + "  " + keys.slice(0, 8).join(", ") + (keys.length > 8 ? " …" : ""));
+          } catch (error) {
+            out.push(short + "  require 失败：" + String(error && error.message ? error.message : error));
+          }
+        }
+        const remote = HOST === null ? null : HOST.remote;
+        out.push("ctx.remote  " + (remote === null || remote === undefined ? "没有" : Object.keys(remote).join(", ")));
+        setRows(out);
+      }, []);
+      return e(
+        "div",
+        { className: "d32-panel", style: debugStyles.panel },
+        e("div", { style: debugStyles.panelHead }, "宿主能力（S229 探针）"),
+        rows === null
+          ? e("div", { style: { opacity: 0.6 } }, "读取中…")
+          : e(
+              "ul",
+              { style: { margin: 0, paddingLeft: "18px", lineHeight: 1.8 } },
+              rows.map((text) => e("li", { key: text }, e("span", { style: D32_LABEL_MONO }, text))),
+            ),
+      );
+    }
+
     function DebugConsole(props) {
       const sessionId = props !== null && typeof props === "object" && typeof props.sessionId === "string" ? props.sessionId : "";
       // 面板里所有请求都带上这条会话的 id（S91），服务端据此解析会话工作目录。
@@ -5137,6 +5180,9 @@ window.__ModuleLoader__.load({
 
     /** 客户端插件只声明 slots（注册 settings.section 与 conversation.view 需要该声明）。 */
     const inject = ["slots"];
+
+    /** 宿主上下文（S229）：面板内的探针与后续会话读写都要用它，apply 时记下来。 */
+    let HOST = null;
 
     function apply(ctx) {
       // ctx.effect 是宿主客户端插件 API：回调里返回的注销函数随插件 fiber 一起释放，
