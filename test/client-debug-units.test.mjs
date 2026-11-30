@@ -52,7 +52,8 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
       if (name === "react/jsx-runtime") return { jsx: React.createElement, jsxs: React.createElement };
       return {};
     });
-    assert.deepEqual(exports.inject, ["slots"]);
+    // 宿主客户端服务也要声明（S229）：三栏界面要读会话与消息，uiSession/uiConversation/sessions 缺一不可。
+    assert.deepEqual(exports.inject, ["slots", "uiSession", "uiConversation", "sessions"]);
     const ctx = {
       effect: (callback) => callback(),
       slots: {
