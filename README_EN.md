@@ -288,6 +288,8 @@ The in-session debug console is laid out like an editor: a title bar on top (dem
 | Session (right pane) | Entry point and host capabilities for this session; chat is being wired up | Drag out from the activity column, resize, pending |
 | Status strip (bottom) | Connection, project, events, failures, last build, version | Read-only |
 
+Colours, corner radii and button shapes follow the Knowledge Base panel in the sidebar: background `#14161a`, panels `#191d24`, buttons `#232833`, hairlines `#2a2e36`, accent `#9cc7ff`, 6 px radius on buttons and inputs, 8 px on cards, `system-ui` for the UI and `ui-monospace` for code.
+
 The event timeline, failure attribution, pin and clock tables, artifact list and `.ioc` changes are not in the panel: an AI reads them faster than a person does, and the conversation has already reported every one of them. Ask the AI for a summary when you need it.
 Project directories are resolved by convention, and the locations can be set explicitly: firmware lives in `program/`, `firmware/`, `app/`, `user/`, `fw/`, `code/`, or the project root; when none of them match, `*.ioc` is scanned two levels deep and its parent directory becomes the firmware directory (the name is yours to choose); the KiCad project lives in `hardware/`, `kicad/`, `hw/`, or `pcb/` (otherwise `*.kicad_pro` is scanned); configuration and baselines stay in `.dsh-stm32/` at the project root. Both locations can be written to `dsh-stm32.conf` (`firmware=` / `hardware=`), and an `ioc=` entry wins over all conventions. The workspace index always lives in `<workspace>/.dsh-stm32/workspace.conf` and the project description in the project root; `stm32_layout_fix` moves misplaced files (backing them up first).
 
