@@ -275,14 +275,14 @@ Non-STM32 parts are fetched once and cached:
 
 ## Debug console (panel)
 
-The in-session debug console is laid out like an editor: a title bar on top (demo1 / demo2 are placeholder tabs, the project picker sits on the right), an activity column on the left edge switches what the side bar shows, the middle holds file tabs and syntax-highlighted code (Edit, then Ctrl+S to save; a backup is taken first), the bottom panel keeps serial / RTT / watch output, a status strip closes the page, and the session pane slides in from the right edge. Side bar, bottom panel and session pane widths are all draggable and remembered on this machine. It shows only what a person standing next to the board needs: project files, live output, and whether work can proceed (session, probe, serial, last build and flash).
+The in-session debug console is laid out like an editor: a title bar on top (demo1 / demo2 are placeholder tabs, the project picker sits on the right), an activity column on the left edge switches what the side bar shows, the middle holds file tabs and code (type right away, Ctrl+S to save; a backup is taken first), the bottom panel keeps serial / RTT / watch output, a status strip closes the page, and the session pane slides in from the right edge. Side bar, bottom panel and session pane widths are all draggable and remembered on this machine. It shows only what a person standing next to the board needs: project files, live output, and whether work can proceed (session, probe, serial, last build and flash).
 
 | Area | Content | Actions |
 | --- | --- | --- |
 | Title bar (top) | `[ 调试台 ]`, placeholder tabs demo1 / demo2, project picker | Click a tab (empty for now), switch projects |
 | Activity column | Files / Status / Channels / Session: the first three switch the side bar, Channels toggles the bottom panel | Click to switch, click again to hide |
 | Files (side bar) | Readable text inside the project (sources, .ioc, CMake, linker scripts, docs), grouped by directory | Click a file to open it; drag to resize |
-| Code (middle pane) | File tabs plus code with line numbers and C syntax highlighting, restricted to the project | Switch tabs, × to close, scroll; Edit to type, Ctrl+S to save, Tab inserts two spaces, Cancel drops the draft; unsaved tabs show ● |
+| Code (middle pane) | File tabs plus an editor with line numbers and C syntax highlighting, restricted to the project | Type immediately, Ctrl+S saves, Tab inserts two spaces; unsaved tabs and the breadcrumb show ● |
 | Bottom panel | Serial / RTT / watch output, each with filter, pause and clear; collapsed by default, toggled from the activity column | Switch tabs, send a serial line, resident capture, export, drag height |
 | Status (side bar page) | Connection, event count, in-flight calls; debug session, probe, serial; build and flash (size, elf checksum, whether it is the same file as last time) | Open/close the session, refresh, open the port, build and flash in place |
 | Session (right pane) | Entry point and host capabilities for this session; chat is being wired up | Drag out from the activity column, resize, pending |
