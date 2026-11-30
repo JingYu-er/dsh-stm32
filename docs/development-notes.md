@@ -5916,6 +5916,7 @@ DSH 0.2.2-rc.1 把工具 JSON Schema 压成固定子集，违规在**注册期**
 2. **拆 UI 壳的时候记得它顺手关掉了什么**：`const [tab, setTab]` 在被删的那段里，但 `StatusBar`、`navItem` 还在用 `tab`，于是渲染期 `ReferenceError: tab is not defined`。测试能抓到（桩渲染会真跑组件函数），所以别只看 `node --check`。
 
 数字：`client/client.js` 5368 → **5203 行**（壳与事件区撤掉）；87 套件 / **1178 pass**；包体 2250.5 KB / 385 文件。
+再补一刀（同一条，S228）：撤了左栏之后**整页必须改成一列**。第一版只把 `rail` 从 DOM 里拿掉，`.d32-page` 还写着 `grid-template-columns: 176px minmax(0, 1fr)`，于是 `main` 落进原来导航那 176px 的格子里——截图里标题一个字一行、统计表每格只有几个字宽。改法：`grid-template-columns: minmax(0, 1fr)`（内联样式与注入的 CSS 两处都要改，后者带 `!important`），并把 `.d32-rail` 那条规则删掉。教训：**删布局里的一格，要同时删掉定义这几格的模板**，否则剩下的内容会被塞进空出来的窄格——这是「删元素」和「删栅格」两件事。
 ### 二百零二、面板的页数不是信息密度，是问题数（S227）
 再补一刀：引脚页的 GPIO 行也能改。能力范围刻意收窄——只在 `GPIO_Output` 与 `GPIO_Input` 之间互切（写 `<pin>.Signal` 一个键），**不动复用功能**：换 `S_TIM3_CH4` 这类信号会牵动整组外设配置与引脚重映射，那不是「改这一项」，是重新规划，应当走 `stm32_ioc_plan` 的预设路径让人确认。
 值只认 CubeMX 的信号名（`GPIO_Input` / `GPIO_Output`，`.ioc` 里就是这么写的），同样复用 `/ioc/entry` 的 plan+apply（备份、SHA-256 校验在那一层）。

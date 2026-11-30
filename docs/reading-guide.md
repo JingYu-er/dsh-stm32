@@ -1,7 +1,7 @@
 # dsh-stm32 源码精读指南
 
 > 面向：第一次读这个仓库、并且要改它的人。
-> 规模：165 个 TypeScript 文件约 62.9k 行，外加一个手写的浏览器 bundle（`client/client.js`，5203 行）；**第 1–11 章的按文件行数与工具数保留 D 阶段口径，只作阅读顺序参考**，当前计数（37 个工具、49 条路由、87 个套件）见 §13.5 的最新快照。**芯片事实随包内置**：`src/data/device-facts.ts` 读插件包内 `assets/device/f1/chips.json`（`DSH_STM32_ASSETS` 可覆盖；2026-11 从独立资源仓并入插件），2026-10-31 已删掉手写 chip-table.json / f1-ram.generated.ts / 手写容量档表 / 内置引脚表。
+> 规模：165 个 TypeScript 文件约 62.9k 行，外加一个手写的浏览器 bundle（`client/client.js`，5182 行）；**第 1–11 章的按文件行数与工具数保留 D 阶段口径，只作阅读顺序参考**，当前计数（37 个工具、49 条路由、87 个套件）见 §13.5 的最新快照。**芯片事实随包内置**：`src/data/device-facts.ts` 读插件包内 `assets/device/f1/chips.json`（`DSH_STM32_ASSETS` 可覆盖；2026-11 从独立资源仓并入插件），2026-10-31 已删掉手写 chip-table.json / f1-ram.generated.ts / 手写容量档表 / 内置引脚表。
 > 读完这份指南你应该能回答：一次工具调用从宿主进来到 openocd 退出中间经过了谁；哪几条不变量破了一定出事；要改某个功能得动哪几个文件；哪些行为有测试兜着、哪些只能上板子验。
 >
 > 配套文档：docs/development-notes.md（按时间记的决策与被坑记录）、docs/logic-audit.md（历史审计条目）、README.md（用户视角）。
@@ -837,7 +837,7 @@ const fake = {
 | `src/tools/` | 29 个文件 / 37 个注册工具 / 10,700 行 |
 | `src/engine/` | 114 个 `.ts` / 42,003 行 |
 | `src/data/` | 18 个 `.ts` / 9,291 行 |
-| `client/client.js` | 5,203 行（手写浏览器 bundle） |
+| `client/client.js` | 5,182 行（手写浏览器 bundle） |
 | HTTP 路由 | 49 条（`WEB_API_PATHS`） |
 | 单测 | 87 个套件 / 1178 pass / 0 fail |
 | 包体 | 2,254.5 KB / 385 文件（解包 16,807.3 KB，护栏 3,906.3 KB） |

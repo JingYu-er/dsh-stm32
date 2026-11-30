@@ -727,7 +727,8 @@ window.__ModuleLoader__.load({
       secNum: Object.assign({}, D32_LABEL_MONO, { fontWeight: 400, color: "var(--dsw-alias-label-tertiary)" }),
       page: {
         display: "grid",
-        gridTemplateColumns: "176px minmax(0, 1fr)",
+        /* 单页（S228）：左栏已撤，只剩一列；两列会让内容挤进原来 176px 的导航位。 */
+        gridTemplateColumns: "minmax(0, 1fr)",
         height: "100%",
         minHeight: "420px",
         gap: "0",
@@ -955,8 +956,7 @@ window.__ModuleLoader__.load({
       ".d32-page ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--dsw-alias-label-secondary) 60%, transparent); }",
       ".d32-page ::-webkit-scrollbar-track { background: transparent; }",
       /* 瑞士风骨架（S223）：左侧 176px 导航栏 + 右侧内容列；导航用墨底纸字的选中态。 */
-      ".d32-page { display: grid !important; grid-template-columns: 176px minmax(0, 1fr) !important; gap: 0 !important; padding: 0 !important; align-items: start; min-height: 420px; }",
-      ".d32-rail { position: sticky; top: 0; align-self: start; max-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; gap: 0; padding: 18px 12px 16px; background: var(--dsw-alias-bg-layer-1); border-right: 1px solid var(--dsw-alias-border-l2); overflow-y: auto; }",
+      ".d32-page { display: grid !important; grid-template-columns: minmax(0, 1fr) !important; gap: 0 !important; padding: 0 !important; align-items: start; min-height: 420px; }",
       ".d32-brand { padding: 0 8px 14px; border-bottom: 1px solid var(--dsw-alias-border-l2); }",
       ".d32-brand-name { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }",
       ".d32-brand-sub { margin-top: 2px; font-family: var(--ds-font-family-code, ui-monospace, monospace); font-size: 10px; color: var(--dsw-alias-label-tertiary); }",
@@ -5057,29 +5057,6 @@ window.__ModuleLoader__.load({
             ? null
             : e("span", { key: "badge", style: debugStyles.navBadge }, String(badge)),
         );
-      /* 左侧导航（S223）：会话语义在前、目标语义在后，和歸藏设计的「创作 / 资料」分组同一套写法。 */
-      const navGroup = (key, label, items) =>
-        e(
-          "div",
-          { key: key, style: debugStyles.navGroup },
-          e("div", { style: debugStyles.navGroupLabel }, label),
-          items,
-        );
-      const rail = e(
-        "aside",
-        { key: "rail", className: "d32-rail", style: debugStyles.rail },
-        e(
-          "div",
-          { key: "brand", style: debugStyles.brandBlock },
-          e("div", { key: "name", style: debugStyles.brandName }, "调试台"),
-          e("div", { key: "sub", style: debugStyles.brandSub }, "dsh-stm32 · 会话 " + String(sessionId).slice(0, 8)),
-        ),
-        e(
-          "nav",
-          { key: "nav", style: { display: "flex", flexDirection: "column", marginTop: "4px" } },
-          navItem("channels", DEBUG_LABELS.channels),
-        ),
-      );
       const drawerItems = [];
 
       return e(
