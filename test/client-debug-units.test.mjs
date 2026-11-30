@@ -51,6 +51,16 @@ test("工作台是三栏：左文件树、中代码区、右会话栏（S229）"
   assert.ok(source.includes("C_KEYWORDS"), "高亮词表要单独一处，便于以后加语言");
 });
 
+test("页签能同时开多个文件，关掉激活的那个才换正文（S232）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes("const [open, setOpen] = useState([]);"), "打开的文件要记成一个数组");
+  assert.ok(source.includes("pickFile: pickFile"), "点已有页签只切正文，不重新取");
+  assert.ok(source.includes("opened.map((path) =>"), "页签按打开顺序全部渲染");
+  assert.ok(source.includes("event.stopPropagation();"), "点关闭不能顺带切到那个页签");
+  assert.ok(source.includes("open: files.open,"), "编辑器页签要拿到全部打开的文件");
+  assert.ok(source.includes("rest[index] ?? rest[index - 1] ?? \"\""), "关掉激活页签后优先接右邻居");
+});
+
 test("client.js：注册设置面板与调试台两个槽位，调试台可渲染", async () => {
   const registered = [];
   let loaded = null;
