@@ -684,6 +684,8 @@ window.__ModuleLoader__.load({
     const D32_WARN = "var(--dsw-alias-state-warn-primary)";
     /** 强调色（S89）：只用于选中的页签、关键数值、焦点环与选中行。 */
     const D32_ACCENT = "var(--d32-accent)";
+    /** 错误色（S229）：只用于「读不了 / 写不了」这类必须看见的失败。 */
+    const D32_ERR = "var(--dsw-alias-state-error-primary)";
     const D32_HAIR = "1px solid var(--dsw-alias-border-l2)";
     /** 面板里的小按钮（S170.1）：与分段控件同一套令牌，别在每处内联重复。 */
     const D32_BUTTON = {
@@ -4456,11 +4458,11 @@ window.__ModuleLoader__.load({
         e("div", { key: key, className: "d32-stack", style: { display: "flex", flexDirection: "column", gap: "14px", minWidth: 0 } }, items);
       /* 只有一页：人在这个插件里真正要看的是硬件上的实时输出与「现在能不能干活」，其余内容对话里已经有。 */
       const body = [
+        e(Workbench, { key: "workbench", projectDir: projectDir }),
         e(SessionCard, { key: "session", debug: debugInfo.debug, error: debugInfo.error, onTouch: touchSession, touchMessage: touchMessage, onClose: closeSession }),
         e(ProbeCard, { key: "probe-card" }),
         e(SerialCard, { key: "serial-card", serial: serialState.serial, error: serialState.error, onChanged: serialState.reload }),
         e(BuildCard, { key: "build-card", projectDir: projectDir }),
-        e(HostProbe, { key: "host-probe" }),
       ];
       const channelBlocks = CHANNEL_DEFS.map((def) =>
           e(ChannelBlock, {
@@ -4894,6 +4896,166 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /**
+     * 三栏工作台（S229）：左侧文件树、中间代码区、右侧会话栏。
+     * 只读：这里看代码与位置，改代码仍然走工具；现有调试卡片仍铺在它下面。
+     */
+    function Workbench(props) {
+      const [list, setList] = useState(null);
+      const [error, setError] = useState("");
+      const [current, setCurrent] = useState("");
+      const [text, setText] = useState(null);
+      const [openDirs, setOpenDirs] = useState(() => ({}));
+      useEffect(() => {
+        (async () => {
+          const res = await callApi("GET", "files");
+          if (!res.ok) {
+            setError(res.error);
+            return;
+          }
+          setError("");
+          setList(res.value.list);
+        })();
+      }, [props.projectDir]);
+      const openFile = useCallback(async (path) => {
+        setCurrent(path);
+        const res = await callApi("GET", "file?file=" + encodeURIComponent(path));
+        if (!res.ok) {
+          setText(null);
+          setError(res.error);
+          return;
+        }
+        setError("");
+        setText(res.value.file);
+      }, []);
+      const files = list === null ? [] : list.files;
+      const groups = [];
+      for (const item of files) {
+        const slash = item.path.lastIndexOf("/");
+        const dir = slash < 0 ? "（工程根目录）" : item.path.slice(0, slash);
+        const last = groups[groups.length - 1];
+        if (last !== undefined && last.dir === dir) last.items.push(item);
+        else groups.push({ dir: dir, items: [item] });
+      }
+      const column = (key, width, children) =>
+        e(
+          "div",
+          {
+            key: key,
+            style: {
+              flex: width === 0 ? "1 1 auto" : "0 0 " + String(width) + "px",
+              minWidth: 0,
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+              borderLeft: key === "left" ? "none" : D32_HAIR,
+              paddingLeft: key === "left" ? 0 : "12px",
+            },
+          },
+          children,
+        );
+      const tree = e(
+        "div",
+        {
+          key: "tree",
+          style: { overflow: "auto", minHeight: 0, display: "flex", flexDirection: "column", gap: "2px" },
+        },
+        error !== "" ? e("div", { style: { color: D32_ERR } }, error) : null,
+        list === null ? e("div", { style: { opacity: 0.6 } }, "读取文件清单…") : null,
+        groups.map((group) =>
+          e(
+            "div",
+            { key: group.dir },
+            e(
+              "button",
+              {
+                type: "button",
+                onClick: () => setOpenDirs((prev) => Object.assign({}, prev, { [group.dir]: !prev[group.dir] })),
+                style: {
+                  display: "block",
+                  width: "100%",
+                  textAlign: "left",
+                  background: "none",
+                  border: "none",
+                  color: "inherit",
+                  cursor: "pointer",
+                  padding: "2px 0",
+                  font: "inherit",
+                  opacity: 0.75,
+                },
+              },
+              (openDirs[group.dir] === false ? "▸ " : "▾ ") + group.dir,
+            ),
+            openDirs[group.dir] === false
+              ? null
+              : group.items.map((item) =>
+                  e(
+                    "button",
+                    {
+                      key: item.path,
+                      type: "button",
+                      onClick: () => openFile(item.path),
+                      title: item.path + "  " + String(item.bytes) + " 字节",
+                      style: {
+                        display: "block",
+                        width: "100%",
+                        textAlign: "left",
+                        background: item.path === current ? "var(--dsw-alias-interactive-bg-hover)" : "none",
+                        border: "none",
+                        color: "inherit",
+                        cursor: "pointer",
+                        padding: "2px 0 2px 10px",
+                        font: "inherit",
+                      },
+                    },
+                    item.path.slice(group.dir === "（工程根目录）" ? 0 : group.dir.length + 1),
+                  ),
+                ),
+          ),
+        ),
+      );
+      const code = e(
+        "div",
+        { key: "code", style: { overflow: "auto", minHeight: 0 } },
+        text === null
+          ? e("div", { style: { opacity: 0.6 } }, current === "" ? "左侧点一个文件" : "读取 " + current + "…")
+          : e(
+              "pre",
+              {
+                style: {
+                  margin: 0,
+                  fontFamily: "var(--ds-font-family-code, ui-monospace, monospace)",
+                  fontSize: "12px",
+                  lineHeight: 1.55,
+                  whiteSpace: "pre",
+                  tabSize: 4,
+                },
+              },
+              text.lines.map((row) =>
+                e(
+                  "div",
+                  { key: row.line },
+                  e("span", { style: { opacity: 0.45, display: "inline-block", width: "44px", textAlign: "right", marginRight: "10px" } }, String(row.line)),
+                  row.text,
+                ),
+              ),
+            ),
+      );
+      return e(
+        "div",
+        {
+          className: "d32-panel",
+          style: Object.assign({}, debugStyles.panel, { gap: "0", height: "520px", display: "flex", flexDirection: "row" }),
+        },
+        column("left", 240, [e("div", { key: "h", style: D32_LABEL_MONO }, "工程文件"), tree]),
+        column("mid", 0, [e("div", { key: "h", style: D32_LABEL_MONO }, current === "" ? "代码" : current), code]),
+        column("right", 340, [
+          e("div", { key: "h", style: D32_LABEL_MONO }, "会话"),
+          e("div", { key: "note", style: { opacity: 0.7, lineHeight: 1.7 } }, "宿主会话服务接入中；下面是本次探到的可用能力。"),
+          e(HostProbe, { key: "probe" }),
+        ]),
+      );
+    }
     function DebugConsole(props) {
       const sessionId = props !== null && typeof props === "object" && typeof props.sessionId === "string" ? props.sessionId : "";
       // 面板里所有请求都带上这条会话的 id（S91），服务端据此解析会话工作目录。

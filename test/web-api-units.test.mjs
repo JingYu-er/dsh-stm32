@@ -227,8 +227,8 @@ test("handleWebApi：探测与安装计划的入参校验在动手之前", async
 });
 
 test("WEB_API_PATHS：五十条路由都在前缀下，且没有重复", () => {
-  assert.equal(WEB_API_PATHS.length, 50);
-  assert.equal(new Set(WEB_API_PATHS).size, 50);
+  assert.equal(WEB_API_PATHS.length, 52);
+  assert.equal(new Set(WEB_API_PATHS).size, 52);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/schematic/review"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/layout"), true);
   for (const route of WEB_API_PATHS) {
@@ -264,6 +264,8 @@ test("WEB_API_PATHS：五十条路由都在前缀下，且没有重复", () => {
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/interrupts"), true, "中断页必须有独立路由");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/interrupts/priority"), true, "中断页必须能改优先级");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/source"), true, "源码片段必须有独立路由");
+  assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/files"), true, "三栏界面的文件树要有独立路由");
+  assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/file"), true, "三栏界面的代码区要有独立路由");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/ioc-sync"), true, ".ioc 同步状态必须有独立路由");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/watch"), true, "监视登记表必须有独立路由");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/build"), true, "面板构建必须有独立路由");
@@ -378,6 +380,55 @@ test("GET /source：读工程内源码的上下文；越界路径 400", async ()
   });
   assert.equal(escape.status, 400);
   assert.match(escape.body.error, /工程目录内/u);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("GET /files 与 /file：文件树剪掉构建产物，代码区只读工程内文本（S229）", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-web-tree-"));
+  fs.mkdirSync(path.join(dir, "Core", "Src"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "build", "CMakeFiles"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "Core", "Src", "main.c"), "int main(void)\n{\n  return 0;\n}\n", "utf8");
+  fs.writeFileSync(path.join(dir, "CMakeLists.txt"), "project(demo)\n", "utf8");
+  fs.writeFileSync(path.join(dir, "build", "skipped.c"), "int hidden;\n", "utf8");
+  const deps = { subprocess: fakeSubprocess, env: {} };
+
+  const listed = await handleWebApi({
+    method: "GET",
+    path: WEB_API_PREFIX + "/files",
+    query: { projectDir: dir },
+    deps,
+  });
+  assert.equal(listed.status, 200);
+  const names = listed.body.list.files.map((item) => item.path);
+  assert.equal(names.includes("Core/Src/main.c"), true);
+  assert.equal(names.includes("CMakeLists.txt"), true);
+  assert.equal(names.some((name) => name.startsWith("build/")), false, "构建产物不进文件树");
+
+  const read = await handleWebApi({
+    method: "GET",
+    path: WEB_API_PREFIX + "/file",
+    query: { projectDir: dir, file: "Core/Src/main.c" },
+    deps,
+  });
+  assert.equal(read.status, 200);
+  assert.equal(read.body.file.totalLines, 5);
+  assert.deepEqual(read.body.file.lines[2], { line: 3, text: "  return 0;" });
+
+  const escape = await handleWebApi({
+    method: "GET",
+    path: WEB_API_PREFIX + "/file",
+    query: { projectDir: dir, file: "../../outside.c" },
+    deps,
+  });
+  assert.equal(escape.status, 400);
+
+  const missing = await handleWebApi({
+    method: "GET",
+    path: WEB_API_PREFIX + "/file",
+    query: { projectDir: dir, file: "Core/Src/none.c" },
+    deps,
+  });
+  assert.equal(missing.status, 400);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

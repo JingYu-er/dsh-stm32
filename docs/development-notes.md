@@ -5917,6 +5917,28 @@ DSH 0.2.2-rc.1 把工具 JSON Schema 压成固定子集，违规在**注册期**
 
 数字：`client/client.js` 5368 → **5203 行**（壳与事件区撤掉）；87 套件 / **1178 pass**；包体 2250.5 KB / 385 文件。
 再补一刀（同一条，S228）：撤了左栏之后**整页必须改成一列**。第一版只把 `rail` 从 DOM 里拿掉，`.d32-page` 还写着 `grid-template-columns: 176px minmax(0, 1fr)`，于是 `main` 落进原来导航那 176px 的格子里——截图里标题一个字一行、统计表每格只有几个字宽。改法：`grid-template-columns: minmax(0, 1fr)`（内联样式与注入的 CSS 两处都要改，后者带 `!important`），并把 `.d32-rail` 那条规则删掉。教训：**删布局里的一格，要同时删掉定义这几格的模板**，否则剩下的内容会被塞进空出来的窄格——这是「删元素」和「删栅格」两件事。
+### 二百零三、三栏界面先立骨架，宿主会话要按能力清单接（S229）
+
+需求是「调试台里嵌一个像 VS Code 的三栏：左文件树、中代码、右会话栏，现有功能作为其中一部分」，并且右栏必须是**真实当前会话**的聊天。
+
+判断：这三件事的难度完全不同——文件树与代码区是本地只读能力，右栏才是风险点，因为聊天内容与发送通道都在宿主手里。所以先做**骨架 + 两栏本地能力**，把右栏留成明确的占位，同时用探针把宿主的可接入口问清楚，再决定用哪种接法。
+
+取证（`app.asar` 里的客户端包）：
+- 客户端插件可以 require 宿主模块，但必须在 manifest 的 `dsh.client.inject` 里声明；本插件原先只有 `{platform:"web"}`，require 什么都拿不到。
+- 声明 `@deepseek-ai/dsh-api-remotes`、`dsh-client-ui-session`、`dsh-client-ui-conversation` 之后，模块能 require 到（导出 `UiSession` / `UiConversation` / `ConversationNodeAssembler` 等）。
+- **`ctx.remote` 在客户端插件里没有**：它是宿主内部 RPC 网关，不能拿来自己发 `session/prompt`。所以「自渲染 + 自己发消息」不是一条现成路。
+- 宿主真正的接入口是客户端服务 `ctx.uiSession` / `ctx.uiConversation` / `ctx.sessions`（宿主 conversation 模块的 `inject` 列表里就有这三个），要先用 `inject` 声明再枚举方法，才知道能否「租用」宿主聊天视图。
+
+本轮落地（骨架）：
+- 服务端 `src/engine/file-tree.ts`：`listProjectFiles`（跳过 `build/node_modules/.git/.dsh-stm32/Drivers/Middlewares` 等，深度 ≤6、上限 800 个、按路径排序）+ `readProjectFile`（复用 `resolveSourceFile` 做工程内路径守卫、512 KB 与 2 万行上限、二进制靠 `\u0000` 拒绝）。
+- 两条 GET 路由 `/files`、`/file`（路由 50 → 52）；**登记要三处一起加**：`WEB_API_PATHS`、`needsBody` 的 GET 白名单、`handleWebApi` 分发——少一处就是 404/405。
+- 客户端 `Workbench`：横向三栏（240 px / 自适应 / 340 px），左栏按目录分组可折叠、点文件名调 `/file`、中栏等宽字体带行号、右栏放宿主能力探针；高度 520 px、各栏自己滚动。现有状态卡与三通道仍铺在它下面，下一步再收进布局。
+- 测试：`/files` 不进构建产物、`/file` 读行号与 400 越界、路由总数 52；客户端断言三栏标题与两个接口调用。
+
+教训：
+1. 「宿主能力清单」不能靠猜：先声明 inject、再用探针在真宿主里枚举，比读文档快，也比读源码可靠（读到的导出列表和实际可用的服务是两回事）。
+2. 三栏这种结构先立骨架再填内容：骨架能一次验收（能点、能滚、不塌），右栏的难点才不会和布局问题混在一起。
+
 ### 二百零二、面板的页数不是信息密度，是问题数（S227）
 再补一刀：引脚页的 GPIO 行也能改。能力范围刻意收窄——只在 `GPIO_Output` 与 `GPIO_Input` 之间互切（写 `<pin>.Signal` 一个键），**不动复用功能**：换 `S_TIM3_CH4` 这类信号会牵动整组外设配置与引脚重映射，那不是「改这一项」，是重新规划，应当走 `stm32_ioc_plan` 的预设路径让人确认。
 值只认 CubeMX 的信号名（`GPIO_Input` / `GPIO_Output`，`.ioc` 里就是这么写的），同样复用 `/ioc/entry` 的 plan+apply（备份、SHA-256 校验在那一层）。

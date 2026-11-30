@@ -27,6 +27,16 @@ function stubLocalStorage() {
   };
 }
 
+test("工作台是三栏：左文件树、中代码区、右会话栏（S229）", async () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes("function Workbench("), "三栏工作台必须有独立组件");
+  assert.ok(source.includes('callApi("GET", "files")'), "左栏的文件树要读 /files");
+  assert.ok(source.includes('callApi("GET", "file?file="'), "中栏代码区要读 /file");
+  assert.ok(source.includes('"工程文件"'), "左栏标题");
+  assert.ok(source.includes('"会话"'), "右栏标题");
+  assert.ok(source.includes("flexDirection: \"row\""), "三栏是横向排布");
+});
+
 test("client.js：注册设置面板与调试台两个槽位，调试台可渲染", async () => {
   const registered = [];
   let loaded = null;

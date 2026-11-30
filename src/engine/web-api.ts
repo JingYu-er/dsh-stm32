@@ -51,6 +51,7 @@ import { readIocSync } from "./ioc-sync.js";
 import { addWatches, clearWatches, listWatches, removeWatches } from "./watch-admin.js";
 import { buildFromPanel, flashFromPanel } from "./panel-actions.js";
 import { readSourceSlice } from "./source-slice.js";
+import { listProjectFiles, readProjectFile } from "./file-tree.js";
 import { readProbeInfo } from "./probe-info.js";
 import { debugSessions } from "./debug-session.js";
 import { readClockTree } from "./clocks.js";
@@ -540,6 +541,8 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/projects",
   WEB_API_PREFIX + "/flash",
   WEB_API_PREFIX + "/source",
+  WEB_API_PREFIX + "/files",
+  WEB_API_PREFIX + "/file",
   WEB_API_PREFIX + "/probe-info",
   WEB_API_PREFIX + "/serial",
   WEB_API_PREFIX + "/serial/ports",
@@ -798,6 +801,8 @@ export async function handleWebApi(input: {
     path !== WEB_API_PREFIX + "/interrupts" &&
     path !== WEB_API_PREFIX + "/ioc-sync" &&
     path !== WEB_API_PREFIX + "/source" &&
+    path !== WEB_API_PREFIX + "/files" &&
+    path !== WEB_API_PREFIX + "/file" &&
     path !== WEB_API_PREFIX + "/probe-info" &&
     path !== WEB_API_PREFIX + "/serial" &&
     path !== WEB_API_PREFIX + "/serial/ports" &&
@@ -926,6 +931,22 @@ export async function handleWebApi(input: {
     const read = readSourceSlice(projectDir, file, Number.isFinite(line) ? line : Number.NaN, Number.isFinite(context) ? context : 3);
     if (!read.ok) return fail(400, read.error);
     return ok({ source: read.slice });
+  }
+  if (path === WEB_API_PREFIX + "/files") {
+    // 三栏界面的左侧文件树（S229）：只列工程内的源码与配置，构建产物与 HAL 驱动剪掉。
+    const projectDir = firmwareProject(typeof query["projectDir"] === "string" ? query["projectDir"] : "");
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    return ok({ list: listProjectFiles(projectDir), projectDir });
+  }
+  if (path === WEB_API_PREFIX + "/file") {
+    // 中间代码区：读整个文件，行号由 1 起；越界路径与二进制一律拒绝。
+    const projectDir = firmwareProject(typeof query["projectDir"] === "string" ? query["projectDir"] : "");
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    const file = typeof query["file"] === "string" ? query["file"] : "";
+    if (file.trim() === "") return fail(400, "file 不能为空");
+    const read = readProjectFile(projectDir, file);
+    if (!read.ok) return fail(400, read.error);
+    return ok({ file: read.file });
   }
   if (path === WEB_API_PREFIX + "/watch") {
     // 监视登记表：与 stm32_watch 共用同一份状态；硬件观察点要活动会话。
