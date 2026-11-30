@@ -4682,7 +4682,7 @@ window.__ModuleLoader__.load({
               key: "tabs",
               open: files.open,
               current: files.current,
-              dirty: files.dirty ? files.current : "",
+              dirty: files.dirtyFiles,
               onPick: files.pickFile,
               onClose: files.closeFile,
             }),
@@ -4708,7 +4708,7 @@ window.__ModuleLoader__.load({
               e(
                 "span",
                 { style: { flex: "1 1 auto", overflow: "hidden", textOverflow: "ellipsis" } },
-                (files.current === "" ? "—" : files.current) + (files.dirty ? " ●" : ""),
+                (files.current === "" ? "—" : files.current) + (files.dirtyFiles.indexOf(files.current) >= 0 ? " ●" : ""),
               ),
               files.note === ""
                 ? null
@@ -5514,9 +5514,8 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState([]);
       const [current, setCurrent] = useState("");
       const [text, setText] = useState(null);
-      /* 编辑态（S233）：draft 是草稿全文，只有保存才写盘；note 是保存结果或提示。 */
-      const [draft, setDraft] = useState("");
-      const [editing, setEditing] = useState(false);
+      /* 编辑态（S233）：草稿按文件存，切页签不丢；只有保存才写盘；note 是保存结果或提示。 */
+      const [drafts, setDrafts] = useState({});
       const [saving, setSaving] = useState(false);
       const [note, setNote] = useState("");
       useEffect(() => {
@@ -5566,6 +5565,11 @@ window.__ModuleLoader__.load({
           if (index < 0) return;
           const rest = open.filter((item) => item !== path);
           setOpen(rest);
+          setDrafts((prev) => {
+            const next = { ...prev };
+            delete next[path];
+            return next;
+          });
           if (path !== current) return;
           const next = rest[index] ?? rest[index - 1] ?? "";
           setCurrent(next);
@@ -5577,19 +5581,28 @@ window.__ModuleLoader__.load({
         },
         [open, current, load],
       );
+      const savedText = text === null ? "" : text.lines.map((row) => row.text).join("\n");
+      const draft = drafts[current];
+      const editing = draft !== undefined;
       const beginEdit = useCallback(() => {
         const rows = text === null ? [] : text.lines.map((row) => row.text);
-        setDraft(rows.join("\n"));
-        setEditing(true);
         setNote("");
-      }, [text]);
+        setDrafts((prev) => ({ ...prev, [current]: rows.join("\n") }));
+      }, [current, text]);
       const cancelEdit = useCallback(() => {
-        setEditing(false);
         setNote("");
-      }, []);
-      const changeDraft = useCallback((next) => setDraft(next), []);
+        setDrafts((prev) => {
+          const next = { ...prev };
+          delete next[current];
+          return next;
+        });
+      }, [current]);
+      const changeDraft = useCallback(
+        (next) => setDrafts((prev) => ({ ...prev, [current]: next })),
+        [current],
+      );
       const save = useCallback(async () => {
-        if (current === "") return;
+        if (current === "" || draft === undefined) return;
         setSaving(true);
         const res = await callApi("POST", "file", { file: current, text: draft });
         setSaving(false);
@@ -5600,17 +5613,21 @@ window.__ModuleLoader__.load({
         const write = res.value.write;
         const warn = write.warnings.length > 0 ? "；" + write.warnings.join("；") : "";
         setNote(write.changed === false ? "内容没有变化" : "已保存" + warn);
+        setDrafts((prev) => {
+          const next = { ...prev };
+          delete next[current];
+          return next;
+        });
         await load(current);
-        setEditing(false);
       }, [current, draft, load]);
-      const savedText = text === null ? "" : text.lines.map((row) => row.text).join("\n");
       return {
         list: list,
         error: error,
         open: open,
         current: current,
         text: text,
-        draft: draft,
+        draft: draft === undefined ? "" : draft,
+        dirtyFiles: Object.keys(drafts),
         editing: editing,
         saving: saving,
         note: note,
@@ -5842,7 +5859,7 @@ window.__ModuleLoader__.load({
                   key: path,
                   "data-tab": "1",
                   "data-on": path === props.current ? "1" : "0",
-                  title: path + (path === props.dirty ? "（未保存）" : ""),
+                  title: path + (props.dirty.indexOf(path) >= 0 ? "（未保存）" : ""),
                   onClick: () => props.onPick(path),
                   style: {
                     display: "flex",
@@ -5857,7 +5874,7 @@ window.__ModuleLoader__.load({
                     cursor: "pointer",
                   },
                 },
-                e("span", null, path.split("/").pop() + (path === props.dirty ? " ●" : "")),
+                e("span", null, path.split("/").pop() + (props.dirty.indexOf(path) >= 0 ? " ●" : "")),
                 e(
                   "button",
                   {
