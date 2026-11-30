@@ -4457,8 +4457,9 @@ window.__ModuleLoader__.load({
       const stack = (key, items) =>
         e("div", { key: key, className: "d32-stack", style: { display: "flex", flexDirection: "column", gap: "14px", minWidth: 0 } }, items);
       /* 只有一页：人在这个插件里真正要看的是硬件上的实时输出与「现在能不能干活」，其余内容对话里已经有。 */
+      const files = useFiles(projectDir);
+      const [activity, setActivity] = useState("files");
       const body = [
-        e(Workbench, { key: "workbench", projectDir: projectDir }),
         e(SessionCard, { key: "session", debug: debugInfo.debug, error: debugInfo.error, onTouch: touchSession, touchMessage: touchMessage, onClose: closeSession }),
         e(ProbeCard, { key: "probe-card" }),
         e(SerialCard, { key: "serial-card", serial: serialState.serial, error: serialState.error, onChanged: serialState.reload }),
@@ -4479,12 +4480,72 @@ window.__ModuleLoader__.load({
             onClear: () => setStateFor(def.key, { clearAt: tails[def.key].length, pauseAt: undefined }),
           }),
         );
-      // 内容直接铺在页面里：导航在左侧，这一层不再需要标题条与折叠按钮（S223）。
+      const sidePage =
+        activity === "files"
+          ? e(FileTree, { key: "tree", files: files.list, error: files.error, current: files.current, onOpen: files.openFile })
+          : activity === "status"
+            ? stack("status", body)
+            : stack("channels", channelBlocks);
+      const sideTitle = activity === "files" ? "工程文件" : activity === "status" ? "状态" : "实时通道";
       return e(
         "div",
-        { className: "d32-body", style: { display: "flex", flexDirection: "column", gap: "14px", minWidth: 0 } },
-        body,
-        channelBlocks,
+        {
+          className: "d32-workbench",
+          style: {
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "stretch",
+            height: "min(78vh, 720px)",
+            minHeight: "460px",
+            border: D32_HAIR,
+            background: "var(--dsw-alias-bg-layer-1)",
+          },
+        },
+        e(ActivityBar, {
+          key: "activity",
+          active: activity,
+          onPick: setActivity,
+          items: [
+            { key: "files", label: "文件", title: "工程文件" },
+            { key: "status", label: "状态", title: "连接、会话、探针、构建" },
+            { key: "channels", label: "通道", title: "串口 / RTT / 监视" },
+          ],
+        }),
+        e(
+          "div",
+          { key: "side", style: { flex: "0 0 300px", minWidth: 0, overflow: "auto", padding: "12px", borderRight: D32_HAIR } },
+          e("div", { key: "head", style: Object.assign({}, D32_LABEL_MONO, { marginBottom: "8px" }) }, sideTitle),
+          sidePage,
+        ),
+        e(
+          "div",
+          { key: "editor", style: { flex: "1 1 auto", minWidth: 0, overflow: "auto", padding: "12px" } },
+          e(
+            "div",
+            { key: "head", style: Object.assign({}, D32_LABEL_MONO, { marginBottom: "8px" }) },
+            files.current === "" ? "代码" : files.current,
+          ),
+          e(CodeView, { key: "code", text: files.text, current: files.current }),
+        ),
+        e(
+          "div",
+          {
+            key: "chat",
+            style: {
+              flex: "0 0 340px",
+              minWidth: 0,
+              overflow: "auto",
+              padding: "12px",
+              borderLeft: D32_HAIR,
+              display: "flex",
+              flexDirection: "column",
+              gap: "10px",
+            },
+          },
+          e("div", { key: "head", style: D32_LABEL_MONO }, "会话"),
+          e("div", { key: "note", style: { opacity: 0.7, fontSize: "12px", lineHeight: 1.7 } }, "宿主会话服务接入中；下面是本轮探到的可用能力。"),
+          e(HostProbe, { key: "probe" }),
+        ),
       );
     }
 
@@ -4896,16 +4957,12 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /**
-     * 三栏工作台（S229）：左侧文件树、中间代码区、右侧会话栏。
-     * 只读：这里看代码与位置，改代码仍然走工具；现有调试卡片仍铺在它下面。
-     */
-    function Workbench(props) {
+    /** 工程文件清单与当前文件（S229）：左栏文件树与中栏代码区共用一份状态。 */
+    function useFiles(projectDir) {
       const [list, setList] = useState(null);
       const [error, setError] = useState("");
       const [current, setCurrent] = useState("");
       const [text, setText] = useState(null);
-      const [openDirs, setOpenDirs] = useState(() => ({}));
       useEffect(() => {
         (async () => {
           const res = await callApi("GET", "files");
@@ -4916,7 +4973,7 @@ window.__ModuleLoader__.load({
           setError("");
           setList(res.value.list);
         })();
-      }, [props.projectDir]);
+      }, [projectDir]);
       const openFile = useCallback(async (path) => {
         setCurrent(path);
         const res = await callApi("GET", "file?file=" + encodeURIComponent(path));
@@ -4928,7 +4985,13 @@ window.__ModuleLoader__.load({
         setError("");
         setText(res.value.file);
       }, []);
-      const files = list === null ? [] : list.files;
+      return { list: list, error: error, current: current, text: text, openFile: openFile };
+    }
+
+    /** 左栏：按目录分组的文件树（S229）。 */
+    function FileTree(props) {
+      const [folded, setFolded] = useState(() => ({}));
+      const files = props.files === null ? [] : props.files.files;
       const groups = [];
       for (const item of files) {
         const slash = item.path.lastIndexOf("/");
@@ -4937,31 +5000,11 @@ window.__ModuleLoader__.load({
         if (last !== undefined && last.dir === dir) last.items.push(item);
         else groups.push({ dir: dir, items: [item] });
       }
-      const column = (key, width, children) =>
-        e(
-          "div",
-          {
-            key: key,
-            style: {
-              flex: width === 0 ? "1 1 auto" : "0 0 " + String(width) + "px",
-              minWidth: 0,
-              display: "flex",
-              flexDirection: "column",
-              gap: "8px",
-              borderLeft: key === "left" ? "none" : D32_HAIR,
-              paddingLeft: key === "left" ? 0 : "12px",
-            },
-          },
-          children,
-        );
-      const tree = e(
+      return e(
         "div",
-        {
-          key: "tree",
-          style: { overflow: "auto", minHeight: 0, display: "flex", flexDirection: "column", gap: "2px" },
-        },
-        error !== "" ? e("div", { style: { color: D32_ERR } }, error) : null,
-        list === null ? e("div", { style: { opacity: 0.6 } }, "读取文件清单…") : null,
+        { style: { display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 } },
+        props.error !== "" ? e("div", { style: { color: D32_ERR, fontSize: "12px" } }, props.error) : null,
+        props.files === null ? e("div", { style: { opacity: 0.6, fontSize: "12px" } }, "读取文件清单…") : null,
         groups.map((group) =>
           e(
             "div",
@@ -4970,7 +5013,7 @@ window.__ModuleLoader__.load({
               "button",
               {
                 type: "button",
-                onClick: () => setOpenDirs((prev) => Object.assign({}, prev, { [group.dir]: !prev[group.dir] })),
+                onClick: () => setFolded((prev) => Object.assign({}, prev, { [group.dir]: !prev[group.dir] })),
                 style: {
                   display: "block",
                   width: "100%",
@@ -4979,14 +5022,16 @@ window.__ModuleLoader__.load({
                   border: "none",
                   color: "inherit",
                   cursor: "pointer",
-                  padding: "2px 0",
+                  padding: "3px 0",
                   font: "inherit",
-                  opacity: 0.75,
+                  fontSize: "11px",
+                  letterSpacing: "0.04em",
+                  opacity: 0.7,
                 },
               },
-              (openDirs[group.dir] === false ? "▸ " : "▾ ") + group.dir,
+              (folded[group.dir] === true ? "▸ " : "▾ ") + group.dir,
             ),
-            openDirs[group.dir] === false
+            folded[group.dir] === true
               ? null
               : group.items.map((item) =>
                   e(
@@ -4994,18 +5039,22 @@ window.__ModuleLoader__.load({
                     {
                       key: item.path,
                       type: "button",
-                      onClick: () => openFile(item.path),
-                      title: item.path + "  " + String(item.bytes) + " 字节",
+                      onClick: () => props.onOpen(item.path),
+                      title: item.path,
                       style: {
                         display: "block",
                         width: "100%",
                         textAlign: "left",
-                        background: item.path === current ? "var(--dsw-alias-interactive-bg-hover)" : "none",
+                        background: item.path === props.current ? "var(--dsw-alias-interactive-bg-hover)" : "none",
                         border: "none",
                         color: "inherit",
                         cursor: "pointer",
-                        padding: "2px 0 2px 10px",
+                        padding: "3px 0 3px 12px",
                         font: "inherit",
+                        fontSize: "12px",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
                       },
                     },
                     item.path.slice(group.dir === "（工程根目录）" ? 0 : group.dir.length + 1),
@@ -5014,48 +5063,91 @@ window.__ModuleLoader__.load({
           ),
         ),
       );
-      const code = e(
-        "div",
-        { key: "code", style: { overflow: "auto", minHeight: 0 } },
-        text === null
-          ? e("div", { style: { opacity: 0.6 } }, current === "" ? "左侧点一个文件" : "读取 " + current + "…")
-          : e(
-              "pre",
-              {
-                style: {
-                  margin: 0,
-                  fontFamily: "var(--ds-font-family-code, ui-monospace, monospace)",
-                  fontSize: "12px",
-                  lineHeight: 1.55,
-                  whiteSpace: "pre",
-                  tabSize: 4,
-                },
-              },
-              text.lines.map((row) =>
-                e(
-                  "div",
-                  { key: row.line },
-                  e("span", { style: { opacity: 0.45, display: "inline-block", width: "44px", textAlign: "right", marginRight: "10px" } }, String(row.line)),
-                  row.text,
-                ),
-              ),
+    }
+
+    /** 中栏：只读代码区，带行号（S229）。 */
+    function CodeView(props) {
+      const text = props.text;
+      if (text === null) {
+        return e(
+          "div",
+          { style: { opacity: 0.6, fontSize: "12px", padding: "8px 0" } },
+          props.current === "" ? "左侧选一个文件" : "读取 " + props.current + "…",
+        );
+      }
+      return e(
+        "pre",
+        {
+          style: {
+            margin: 0,
+            fontFamily: "var(--ds-font-family-code, ui-monospace, monospace)",
+            fontSize: "12px",
+            lineHeight: 1.55,
+            whiteSpace: "pre",
+            tabSize: 4,
+          },
+        },
+        text.lines.map((row) =>
+          e(
+            "div",
+            { key: row.line },
+            e(
+              "span",
+              { style: { opacity: 0.4, display: "inline-block", width: "44px", textAlign: "right", marginRight: "12px" } },
+              String(row.line),
             ),
+            row.text,
+          ),
+        ),
       );
+    }
+
+    /** 活动条（S229）：一列小按钮，点不同的按钮切换左侧栏的页面。 */
+    function ActivityBar(props) {
       return e(
         "div",
         {
-          className: "d32-panel",
-          style: Object.assign({}, debugStyles.panel, { gap: "0", height: "520px", display: "flex", flexDirection: "row" }),
+          style: {
+            flex: "0 0 48px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "2px",
+            borderRight: D32_HAIR,
+            padding: "8px 0",
+          },
         },
-        column("left", 240, [e("div", { key: "h", style: D32_LABEL_MONO }, "工程文件"), tree]),
-        column("mid", 0, [e("div", { key: "h", style: D32_LABEL_MONO }, current === "" ? "代码" : current), code]),
-        column("right", 340, [
-          e("div", { key: "h", style: D32_LABEL_MONO }, "会话"),
-          e("div", { key: "note", style: { opacity: 0.7, lineHeight: 1.7 } }, "宿主会话服务接入中；下面是本次探到的可用能力。"),
-          e(HostProbe, { key: "probe" }),
-        ]),
+        props.items.map((item) =>
+          e(
+            "button",
+            {
+              key: item.key,
+              type: "button",
+              title: item.title,
+              onClick: () => props.onPick(item.key),
+              style: {
+                position: "relative",
+                height: "48px",
+                background: item.key === props.active ? "var(--dsw-alias-bg-layer-2)" : "none",
+                border: "none",
+                borderLeft: item.key === props.active ? "2px solid " + D32_ACCENT : "2px solid transparent",
+                color: "inherit",
+                cursor: "pointer",
+                fontFamily: D32_FONT_CODE,
+                fontSize: "11px",
+                letterSpacing: "0.02em",
+                lineHeight: 1.15,
+                padding: 0,
+              },
+            },
+            item.label.split("").map((ch, index) => e("div", { key: String(index) }, ch)),
+          ),
+        ),
       );
     }
+
+    /** 与宿主一致的竖分隔线：1px，不靠阴影。 */
+    const WORKBENCH_SPLIT = { flex: "0 0 300px", minWidth: 0, overflow: "auto", padding: "12px", borderRight: D32_HAIR };
+
     function DebugConsole(props) {
       const sessionId = props !== null && typeof props === "object" && typeof props.sessionId === "string" ? props.sessionId : "";
       // 面板里所有请求都带上这条会话的 id（S91），服务端据此解析会话工作目录。

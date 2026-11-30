@@ -29,10 +29,16 @@ function stubLocalStorage() {
 
 test("工作台是三栏：左文件树、中代码区、右会话栏（S229）", async () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(source.includes("function Workbench("), "三栏工作台必须有独立组件");
+  assert.ok(source.includes("function ActivityBar("), "活动条要有独立组件，点它切换左栏页面");
+  assert.ok(source.includes("function FileTree("), "左栏文件树要有独立组件");
+  assert.ok(source.includes("function CodeView("), "中栏代码区要有独立组件");
+  assert.ok(source.includes("function useFiles("), "文件清单与当前文件的读取要收在一处");
   assert.ok(source.includes('callApi("GET", "files")'), "左栏的文件树要读 /files");
   assert.ok(source.includes('callApi("GET", "file?file="'), "中栏代码区要读 /file");
   assert.ok(source.includes('"工程文件"'), "左栏标题");
+  assert.ok(source.includes('"状态"'), "状态页要能由活动条切进来");
+  assert.ok(source.includes('"通道"'), "实时通道页要能由活动条切进来");
+  assert.ok(source.includes('className: "d32-workbench"'), "工作台外壳");
   assert.ok(source.includes('"会话"'), "右栏标题");
   assert.ok(source.includes("flexDirection: \"row\""), "三栏是横向排布");
 });
@@ -268,7 +274,7 @@ test("内容区占满主列：不再有右侧停靠的分隔条与固定宽度�
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.equal(source.includes('divider-right'), false, "主列里不该再留 6px 拖宽条（它会占掉 grid 的第一格）");
   assert.equal(source.includes('flex: "0 0 " + String(layout.right)'), false, "内容面板不该再按 layout.right 定宽");
-  assert.ok(source.includes('className: "d32-body"'), "内容区要是自己的 .d32-body 列");
+  assert.ok(source.includes('className: "d32-workbench"'), "内容区是工作台外壳（S229 起）");
   assert.ok(source.includes('flex: "1 1 auto"'), "内容面板要撑满主列");
 });
 

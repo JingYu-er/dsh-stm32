@@ -275,12 +275,16 @@ Non-STM32 parts are fetched once and cached:
 
 ## Debug console (panel)
 
-The in-session debug console shows one timeline for both sides: when each `stm32_*` call starts, succeeds or fails and how long it took, plus serial, RTT, watch and static configuration. It is narrowed to four pages, each answering one question.
+The in-session debug console is a workbench: an activity column on the left switches what the side bar shows, the middle pane shows code, and the right pane is the session. It shows only what a person standing next to the board needs: project files, live output (serial / RTT / watch), and whether work can proceed (session, probe, serial, last build and flash).
 
-| Page | Content | Actions |
+| Area | Content | Actions |
 | --- | --- | --- |
-| Status cards | Connection, event count, in-flight calls; debug session, probe, serial; build and flash (size, elf checksum, whether it is the same file as last time) | Open/close the session, refresh, open the port, build and flash in place |
-| Live channels | Serial, RTT and watch output, each with filter, pause and clear | Send a serial line, resident capture, export the current window |
+| Activity column | Files / Status / Channels; picking one switches the side bar | Click to switch |
+| Files (side bar) | Readable text inside the project (sources, .ioc, CMake, linker scripts, docs), grouped by directory | Click a file to open it in the middle pane |
+| Code (middle pane) | Read-only view with line numbers, restricted to the project | Scroll |
+| Status (side bar) | Connection, event count, in-flight calls; debug session, probe, serial; build and flash (size, elf checksum, whether it is the same file as last time) | Open/close the session, refresh, open the port, build and flash in place |
+| Channels (side bar) | Serial, RTT and watch output, each with filter, pause and clear | Send a serial line, resident capture, export the current window |
+| Session (right pane) | Entry point and host capabilities for this session; chat is being wired up | Pending |
 
 The event timeline, failure attribution, pin and clock tables, artifact list and `.ioc` changes are not in the panel: an AI reads them faster than a person does, and the conversation has already reported every one of them. Ask the AI for a summary when you need it.
 Project directories are resolved by convention, and the locations can be set explicitly: firmware lives in `program/`, `firmware/`, `app/`, `user/`, `fw/`, `code/`, or the project root; when none of them match, `*.ioc` is scanned two levels deep and its parent directory becomes the firmware directory (the name is yours to choose); the KiCad project lives in `hardware/`, `kicad/`, `hw/`, or `pcb/` (otherwise `*.kicad_pro` is scanned); configuration and baselines stay in `.dsh-stm32/` at the project root. Both locations can be written to `dsh-stm32.conf` (`firmware=` / `hardware=`), and an `ioc=` entry wins over all conventions. The workspace index always lives in `<workspace>/.dsh-stm32/workspace.conf` and the project description in the project root; `stm32_layout_fix` moves misplaced files (backing them up first).
