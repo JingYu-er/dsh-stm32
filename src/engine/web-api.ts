@@ -73,6 +73,7 @@ import { datasheetStatus, ensureProjectDatasheets } from "./datasheet/auto.js";
 import { cacheBytes, datasheetCacheDir } from "./datasheet/store.js";
 import { findIocFile } from "./generate.js";
 import type { SubprocessService } from "../types.js";
+import { handleChatApi, type ChatDeps } from "./chat-api.js";
 
 /** 面板能看到的四类能力（与 stm32_doctor 同一口径）。 */
 export interface WebCapabilities {
@@ -90,6 +91,8 @@ export interface WebJson {
 export interface WebApiDeps {
   /** 宿主 subprocess：版本探测与 pacman 执行均依赖该服务。 */
   subprocess: SubprocessService;
+  /** 会话聊天（S242）：右栏与本会话共用一条历史，两个半边都由宿主服务提供。 */
+  chat?: ChatDeps;
   env?: Record<string, string | undefined>;
   signal?: AbortSignal;
 }
@@ -499,6 +502,12 @@ function pluginSelfCheck(): { version: string; libMtimeMs: number; startedAt: nu
   return { version, libMtimeMs, startedAt: PLUGIN_STARTED_AT, routeCount: WEB_API_PATHS.length };
 }
 
+/** 右栏读本会话历史（S242）。 */
+export const CHAT_EVENTS_PATH = WEB_API_PREFIX + "/chat/events";
+
+/** 右栏把消息交给同一条会话（S242）。 */
+export const CHAT_SEND_PATH = WEB_API_PREFIX + "/chat/send";
+
 export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/config",
   WEB_API_PREFIX + "/config/save",
@@ -543,6 +552,8 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/flash",
   WEB_API_PREFIX + "/source",
   WEB_API_PREFIX + "/files",
+  CHAT_EVENTS_PATH,
+  CHAT_SEND_PATH,
   WEB_API_PREFIX + "/file",
   WEB_API_PREFIX + "/probe-info",
   WEB_API_PREFIX + "/serial",
@@ -783,6 +794,18 @@ export async function handleWebApi(input: {
     if (root === "") return "";
     return resolveProjectLayout(root).firmwareDir;
   };
+  // 会话聊天（S242）：GET 读、POST 写，方法语义由 chat-api 自己判，不走下面的单动词规则。
+  const chatRoutes: readonly string[] = [CHAT_EVENTS_PATH, CHAT_SEND_PATH];
+  if (chatRoutes.indexOf(path) >= 0) {
+    const result = await handleChatApi({
+      method,
+      route: path.slice((WEB_API_PREFIX + "/chat").length),
+      query: typeof (input.query ?? {})["sessionId"] === "string" ? "sessionId=" + encodeURIComponent((input.query ?? {})["sessionId"] as string) : "",
+      body: input.body ?? "",
+      deps: input.deps.chat,
+    });
+    return result as WebJson;
+  }
   const query = input.query ?? {};
   const needsBody =
     path !== WEB_API_PREFIX + "/config" &&

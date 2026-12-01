@@ -15,10 +15,101 @@ import {
   WEB_API_PATHS,
   type WebApiDeps,
 } from "./web-api.js";
+import type { ChatDeps } from "./chat-api.js";
 import type { DshContext, SubprocessService, WebServerService } from "../types.js";
 
 /** 请求体上限：面板最大的请求是配置对象，1 MB 已经非常宽松。 */
 const MAX_BODY_BYTES = 1_000_000;
+
+
+/** 会话聊天用到的宿主服务；取不到就是 undefined，右栏据此报「读不到」而不是静默空白。 */
+interface ChatServices {
+  sessions?: { get?: (id: string) => unknown };
+  agents?: { get?: (id: string) => unknown };
+}
+
+interface ChatMessageInput {
+  role: "user";
+  content: { type: "text"; text: string }[];
+  source: { kind: "user" };
+}
+
+const chatServices: ChatServices = {};
+
+function rememberChatServices(scope: unknown): void {
+  if (scope === null || typeof scope !== "object") return;
+  const get = (scope as { get?: (name: string) => unknown }).get;
+  if (typeof get !== "function") return;
+  for (const name of ["sessions", "agents"] as const) {
+    try {
+      const service = get.call(scope, name);
+      if (service !== undefined && service !== null) chatServices[name] = service as ChatServices[typeof name];
+    } catch {
+      // 服务可能还没就绪：下次再试。
+    }
+  }
+}
+
+/** 会话 id 在同一个窗口里有两种写法，两种都试；DOM 读到的那个优先。 */
+function idCandidates(sessionId: string): string[] {
+  return [
+    sessionId,
+    sessionId.startsWith("session-") ? sessionId.slice("session-".length) : "session-" + sessionId,
+  ];
+}
+
+const CHAT_MISS_SESSIONS = "这一版够不到宿主的会话表（没有 sessions 服务）：重启 DSH 后新宿主侧才生效。";
+const CHAT_MISS_AGENTS = "这一版够不到宿主的 agent 表（没有 agents 服务）：重启 DSH 后新宿主侧才生效。";
+
+function chatDeps(): ChatDeps {
+  return {
+    eventsFor: (sessionId) => {
+      const sessions = chatServices.sessions;
+      if (sessions === undefined) return { miss: CHAT_MISS_SESSIONS };
+      for (const id of idCandidates(sessionId)) {
+        try {
+          const live = sessions.get?.(id) as { snapshotEvents?: () => unknown[] } | undefined;
+          if (live === undefined || live === null) continue;
+          if (typeof live.snapshotEvents !== "function") {
+            return { miss: "会话 " + id + " 没有暴露事件日志：重启 DSH 后新宿主侧才生效。" };
+          }
+          return live.snapshotEvents();
+        } catch {
+          // 换个写法再试。
+        }
+      }
+      return { miss: "这个窗口里没有与 " + sessionId + " 对应的活会话：先切过去一次，再发。" };
+    },
+    promptFor: (sessionId) => {
+      const agents = chatServices.agents;
+      if (agents === undefined) return { miss: CHAT_MISS_AGENTS };
+      for (const id of idCandidates(sessionId)) {
+        let found: { followup?: (input: ChatMessageInput) => void } | undefined;
+        try {
+          found = agents.get?.(id) as typeof found;
+        } catch {
+          found = undefined;
+        }
+        if (found === undefined || found === null) continue;
+        const followup = found.followup;
+        if (typeof followup !== "function") continue;
+        const send = followup.bind(found);
+        return {
+          send: async (text: string) => {
+            try {
+              // 一条完整消息：role 必须带上。store 在下次加载时校验 data.role，缺了会让整条会话读不出来。
+              send({ role: "user", content: [{ type: "text", text }], source: { kind: "user" } });
+              return { ok: true };
+            } catch (error) {
+              return { ok: false, error: error instanceof Error ? error.message : String(error) };
+            }
+          },
+        };
+      }
+      return { miss: "这个窗口里没有挂着 " + sessionId + " 的 agent：先把那条会话切过来一次，再发。" };
+    },
+  };
+}
 
 function readBody(request: any): Promise<string> {
   return new Promise((resolve) => {
@@ -78,7 +169,16 @@ export function registerWebRoutes(ctx: DshContext): void {
     const subprocess = scope.get<SubprocessService>("subprocess");
     if (server === undefined || server === null || typeof server.register !== "function") return;
     if (subprocess === undefined || subprocess === null) return;
-    const deps: WebApiDeps = { subprocess };
+    rememberChatServices(scope);
+    try {
+      // 聊天服务不在 inject 列表里（缺了也要能用），这里单独问一次。
+      (scope as { inject?: (names: string[], fn: (child: unknown) => void) => void }).inject?.(["sessions", "agents"], (child) => {
+        rememberChatServices(child);
+      });
+    } catch {
+      // 宿主没有这两个服务：右栏会说明读不到，插件其余部分照常。
+    }
+    const deps: WebApiDeps = { subprocess, chat: chatDeps() };
     for (const path of WEB_API_PATHS) {
       if (path === EVENT_STREAM_PATH) {
         // 事件流是长连接，直接写原始 response；响应头与心跳都在 openEventStream 里。

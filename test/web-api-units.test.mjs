@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { registerWebRoutes } from "../lib/engine/web-routes.js";
-import { capabilitiesOf, configSnapshot, handleWebApi, installStart, installTaskState, resetInstallTasks, saveConfig, summarizeProbe, WEB_API_PATHS, WEB_API_PREFIX, setSessionWorkspaceResolver } from "../lib/engine/web-api.js";
+import { capabilitiesOf, CHAT_EVENTS_PATH, CHAT_SEND_PATH, configSnapshot, handleWebApi, installStart, installTaskState, resetInstallTasks, saveConfig, summarizeProbe, WEB_API_PATHS, WEB_API_PREFIX, setSessionWorkspaceResolver } from "../lib/engine/web-api.js";
 import { resetToolchainConfigCache } from "../lib/data/toolchain-config.js";
 import { resetDebugSessionsForTest } from "../lib/engine/debug-session.js";
 import { emitEvent, eventSnapshot, resetEventBus, setEventSessionKey } from "../lib/engine/event-bus.js";
@@ -227,8 +227,8 @@ test("handleWebApi：探测与安装计划的入参校验在动手之前", async
 });
 
 test("WEB_API_PATHS：五十条路由都在前缀下，且没有重复", () => {
-  assert.equal(WEB_API_PATHS.length, 52);
-  assert.equal(new Set(WEB_API_PATHS).size, 52);
+  assert.equal(WEB_API_PATHS.length, 54);
+  assert.equal(new Set(WEB_API_PATHS).size, 54);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/schematic/review"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/layout"), true);
   for (const route of WEB_API_PATHS) {
@@ -404,6 +404,73 @@ test("GET /projects 同一个工程只列一次，索引里的相对路径与扫
   assert.equal(res.status, 200);
   const dirs = res.body.projects.entries.map((item) => item.dir.toLowerCase().replace(/\\/gu, "/"));
   assert.equal(dirs.filter((item) => item.endsWith("/alpha")).length, 1, "同一个工程只出现一次");
+});
+
+
+test("会话路由：只放用户与助手的消息，读不到日志回 503（S242）", async () => {
+  const deps = {
+    chat: {
+      eventsFor: (sessionId) =>
+        sessionId === "session-a"
+          ? [
+              { seq: 1, type: "user/message", data: { role: "user", source: { kind: "user" }, content: [{ type: "text", text: "看下 PA9" }] } },
+              { seq: 2, type: "user/message", data: { role: "user", source: { kind: "plugin" }, content: [{ type: "text", text: "注入的上下文" }] } },
+              {
+                seq: 3,
+                type: "assistant/message",
+                data: {
+                  message: {
+                    content: [
+                      { type: "reasoning", text: "先看时钟" },
+                      { type: "tool-call", name: "stm32_ioc_inspect", input: { a: 1 } },
+                      { type: "text", text: "USART1 已开" },
+                    ],
+                  },
+                },
+              },
+              { seq: 4, type: "turn/end", data: {} },
+            ]
+          : null,
+      promptFor: (sessionId) =>
+        sessionId === "session-a" ? { send: async () => ({ ok: true }) } : { miss: "这条会话没有挂在这个窗口里。" },
+    },
+  };
+
+  const list = await handleWebApi({ method: "GET", path: CHAT_EVENTS_PATH, query: { sessionId: "session-a" }, deps });
+  assert.equal(list.status, 200);
+  const value = list.body;
+  assert.equal(value.messages.length, 2);
+  assert.equal(value.messages[0].role, "user");
+  assert.equal(value.messages[0].text, "看下 PA9");
+  assert.equal(value.messages[1].role, "assistant");
+  assert.equal(value.messages[1].parts.length, 2);
+  assert.equal(value.messages[1].parts[1].kind, "tool");
+  assert.equal(value.messages[1].text, "USART1 已开");
+
+  const miss = await handleWebApi({ method: "GET", path: CHAT_EVENTS_PATH, query: { sessionId: "session-b" }, deps });
+  assert.equal(miss.status, 503);
+  assert.match(miss.body.error.message, /会话/);
+
+  const empty = await handleWebApi({ method: "GET", path: CHAT_EVENTS_PATH, query: {}, deps });
+  assert.equal(empty.status, 400);
+
+  const sent = await handleWebApi({
+    method: "POST",
+    path: CHAT_SEND_PATH,
+    query: {},
+    deps,
+    body: JSON.stringify({ sessionId: "session-a", text: "把 PA9 改成输出" }),
+  });
+  assert.equal(sent.status, 200);
+
+  const refused = await handleWebApi({
+    method: "POST",
+    path: CHAT_SEND_PATH,
+    query: {},
+    deps,
+    body: JSON.stringify({ sessionId: "session-b", text: "再试一次" }),
+  });
+  assert.equal(refused.status, 503);
 });
 
 test("GET /files 与 /file：文件树剪掉构建产物，代码区只读工程内文本（S229）", async () => {

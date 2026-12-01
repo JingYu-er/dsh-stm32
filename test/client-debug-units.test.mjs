@@ -386,3 +386,33 @@ test("单页铺满一列，内容列不自建滚动（S224 → S228）", () => {
   const mainRule = source.slice(source.indexOf(".d32-main {"), source.indexOf(".d32-main >"));
   assert.equal(mainRule.includes("overflow: auto"), false, "内容列不再自建滚动区，滚动交给宿主");
 });
+
+test("右栏就是本会话的镜像：读宿主会话事件、发送走会话自己那条路（S242）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 视图拿不到会话 id，只能从宿主留在 DOM 上的标记读；读不到就等一帧再读一次。
+  assert.match(CLIENT, /function useChatSessionId\(shellRef\)/u);
+  assert.match(CLIENT, /closest\("\[data-conversation-session\]"\)/u);
+  assert.match(CLIENT, /window\.setTimeout\(read, 400\)/u);
+
+  // 宿主在会话区下面只画一个输入框，所有视图共用：只能藏，不能拿走。
+  assert.match(CLIENT, /function useHostComposerHidden\(shellRef\)/u);
+  assert.match(CLIENT, /closest\("\[data-conversation-content\]"\)/u);
+  assert.match(CLIENT, /querySelector\("\[data-composer-seat\]"\)/u);
+  assert.match(CLIENT, /seat\.style\.display = "none";/u);
+  assert.match(CLIENT, /seat\.style\.display = before;/u);
+
+  assert.match(CLIENT, /callApi\("GET", "chat\/events\?sessionId=" \+ encodeURIComponent\(sessionId\)\)/u);
+  assert.match(CLIENT, /callApi\("POST", "chat\/send", \{ sessionId: sessionId, text: text \}\)/u);
+  assert.match(CLIENT, /window\.setInterval\(pull, CHAT_POLL_MS\)/u);
+
+  // Enter 发送，Shift+Enter 换行；输入法用 Enter 选词时不能当成发送。
+  assert.match(CLIENT, /if \(event\.isComposing === true \|\| event\.keyCode === 229\) return;/u);
+  assert.match(CLIENT, /if \(event\.shiftKey === true \|\| event\.altKey === true/u);
+
+  // 思考与工具调用默认收起，标签说明里面是什么。
+  assert.match(CLIENT, /function DockFold\(props\)/u);
+  assert.match(CLIENT, /思考与工具调用 · /u);
+  assert.match(CLIENT, /function dockBlocks\(parts\)/u);
+
+});
+

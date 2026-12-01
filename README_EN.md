@@ -285,10 +285,12 @@ The in-session debug console is laid out like an editor: a title bar on top (dem
 | Code (middle pane) | File tabs plus an editor with line numbers and C syntax highlighting, restricted to the project | Type immediately, Ctrl+S saves, Tab inserts two spaces; unsaved tabs and the breadcrumb show ● |
 | Bottom panel | Serial / RTT / watch output, each with filter, pause and clear; collapsed by default, toggled from the activity column | Switch tabs, send a serial line, resident capture, export, drag height |
 | Status (side bar page) | Connection, event count, in-flight calls; debug session, probe, serial; build and flash (size, elf checksum, whether it is the same file as last time) | Open/close the session, refresh, open the port, build and flash in place |
-| Session (right pane) | Entry point and host capabilities for this session; chat is being wired up | Drag out from the activity column, resize, pending |
+| Session (right pane) | A mirror of this session's history: user and assistant messages, reasoning and tool calls folded by default | Drag out from the activity column or collapse it, resize; Enter sends, Shift+Enter adds a line |
 | Status strip (bottom) | Connection, project, events, failures, last build, version | Read-only |
 
 Colours, corner radii and button shapes follow the Knowledge Base panel in the sidebar: background `#14161a`, panels `#191d24`, buttons `#232833`, hairlines `#2a2e36`, accent `#9cc7ff`, 6 px radius on buttons and inputs, 8 px on cards, `system-ui` for the UI and `ui-monospace` for code.
+
+The right pane shares one history with the chat tab: it reads the session's event log from the host and sends through the session's own entry point, so a message typed in the panel shows up in the chat tab and vice versa. The host's composer below the conversation area is shared by every view; the workbench brings its own, so it hides that one while a workbench view is active and restores it when the view is left.
 
 Saving only touches text files inside the project (up to 512 KB, original line endings kept) and backs the file up to `~/.dsh-stm32/file-backups/` first. For files carrying `USER CODE` markers (main.c and friends) an edit outside the markers is reported in the breadcrumb — the next CubeMX regeneration will overwrite it — but saving is not blocked.
 
@@ -315,7 +317,7 @@ The reference validation board uses a CH340 (`1A86:7523`, COM5, 115200). The DAP
 - **Flash and debug are separate**: `stm32_flash` never opens a debug session and releases the probe immediately; debugging opens `stm32_debug_session` on demand and closes it when idle, so VS Code is not locked out.
 - **Conclusions carry evidence**: failures return compiler `file:line:col`, probe error class and register values rather than vague prose.
 - **Say what is missing**: when a chip, a clock plan or a debug script is unsupported, the error names the missing piece instead of guessing or silently skipping.
-- **No host takeover**: the panel displays state and performs explicit project actions; it does not edit code or run Git operations.
+- **Project text only**: the panel editor writes text files inside the project (512 KB maximum, backup first, original line endings kept); it does not touch host state and does not run Git operations.
 
 ## Configuration
 
