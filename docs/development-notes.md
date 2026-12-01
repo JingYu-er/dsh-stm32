@@ -5952,9 +5952,10 @@ DSH 0.2.2-rc.1 把工具 JSON Schema 压成固定子集，违规在**注册期**
 S234 把编辑器换成 textarea，能打字了，但颜色全丢——textarea 里的字不能一份一份着色。
 VSCode 的做法是「输入层透明、显示层在下面」：这次照抄。
 
-- 背后铺一层 ，用同一份草稿跑  着色，，滚动由 textarea 的  同步给它；
-- textarea 自己  + ，只留 ；字符位置、行高、Tab 宽度必须与高亮层完全一致（都从同一个  样式对象来）；
-- 行号槽同样跟  同步，三处（行号 / 高亮 / 光标）以 textarea 为准。
+- 背后铺一层 `pre`，用同一份草稿跑 `cTokens()` 着色，`pointer-events: none`，滚动由 textarea 的 `onScroll` 同步给它；
+- textarea 自己 `color: transparent` + `WebkitTextFillColor: transparent`，只留 `caretColor`；
+  字符位置、行高、Tab 宽度必须与高亮层完全一致（都从同一个 `sharedText` 样式对象来）；
+- 行号槽同样跟 `scrollTop` 同步，三处（行号 / 高亮 / 光标）以 textarea 为准。
 
 教训：
 
