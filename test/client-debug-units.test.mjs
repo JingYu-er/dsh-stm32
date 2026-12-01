@@ -199,7 +199,7 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     assert.ok(text.includes("没有打开的文件"), "中栏空态要说明下一步：" + text.slice(0, 400));
     const navSource = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
     assert.equal(navSource.includes("navItem("), false, "左侧导航已撤（单页不需要它）");
-    assert.ok(navSource.includes("grid-template-columns: minmax(0, 1fr) !important"), "整页只有一列，内容铺满");
+    assert.ok(navSource.includes("display: flex !important"), "整页是纵向单列，内容铺满（S239 起不再用 grid 模板）");
     for (const gone of ["overview", "events", "pinout", "clocks", "interrupts", "changes", "faults", "config", "artifacts"]) {
       assert.equal(navSource.includes('navItem("' + gone), false, "旧页签 " + gone + " 不该再出现在导航里");
     }
@@ -369,7 +369,8 @@ test("内容区占满主列：不再有右侧停靠的分隔条与固定宽度�
 test("单页铺满一列，内容列不自建滚动（S224 → S228）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.equal(source.includes(".d32-rail {"), false, "左侧导航样式已撤");
-  assert.ok(source.includes("grid-template-columns: minmax(0, 1fr) !important"), "整页一列，不再给导航留 176px");
+  assert.ok(source.includes("flex: 1 1 auto !important"), "整页撑满父级，不再给导航留 176px");
+  assert.ok(source.includes('".d32-panels { width: 100% !important; min-width: 0 !important; }"'), "面板区跟着整页铺满（S239）");
   const mainRule = source.slice(source.indexOf(".d32-main {"), source.indexOf(".d32-main >"));
   assert.equal(mainRule.includes("overflow: auto"), false, "内容列不再自建滚动区，滚动交给宿主");
 });
