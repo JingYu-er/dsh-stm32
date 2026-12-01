@@ -407,7 +407,7 @@ test("GET /projects 同一个工程只列一次，索引里的相对路径与扫
 });
 
 
-test("会话路由：只放用户与助手的消息，读不到日志回 503（S242）", async () => {
+test("会话路由：按回合合成消息、只放用户与助手的消息，读不到日志回 503（S242）", async () => {
   const deps = {
     chat: {
       eventsFor: (sessionId) =>
@@ -418,17 +418,23 @@ test("会话路由：只放用户与助手的消息，读不到日志回 503（S
               {
                 seq: 3,
                 type: "assistant/message",
+                data: { turn: 1, step: 1, message: { content: [{ type: "reasoning", text: "先看时钟" }] } },
+              },
+              {
+                seq: 4,
+                type: "assistant/message",
                 data: {
+                  turn: 1,
+                  step: 2,
                   message: {
                     content: [
-                      { type: "reasoning", text: "先看时钟" },
                       { type: "tool-call", name: "stm32_ioc_inspect", input: { a: 1 } },
                       { type: "text", text: "USART1 已开" },
                     ],
                   },
                 },
               },
-              { seq: 4, type: "turn/end", data: {} },
+              { seq: 5, type: "turn/end", data: {} },
             ]
           : null,
       promptFor: (sessionId) =>
@@ -443,8 +449,12 @@ test("会话路由：只放用户与助手的消息，读不到日志回 503（S
   assert.equal(value.messages[0].role, "user");
   assert.equal(value.messages[0].text, "看下 PA9");
   assert.equal(value.messages[1].role, "assistant");
-  assert.equal(value.messages[1].parts.length, 2);
-  assert.equal(value.messages[1].parts[1].kind, "tool");
+  // 同一回合跑了好几步，右栏只出一条消息：正文在上，思考与工具调用按步收在折叠里。
+  assert.equal(value.messages[1].steps.length, 2);
+  assert.equal(value.messages[1].steps[0].parts[0].kind, "reasoning");
+  assert.equal(value.messages[1].steps[1].parts[0].kind, "tool");
+  assert.equal(value.messages[1].steps[1].step, 2);
+  assert.equal(value.messages[1].parts, undefined);
   assert.equal(value.messages[1].text, "USART1 已开");
 
   const miss = await handleWebApi({ method: "GET", path: CHAT_EVENTS_PATH, query: { sessionId: "session-b" }, deps });

@@ -30,11 +30,17 @@ export interface ChatPart {
   name?: string;
 }
 
+export interface ChatStep {
+  seq: number;
+  step: number;
+  parts: ChatPart[];
+}
+
 export interface ChatMessage {
   seq: number;
   role: "user" | "assistant";
   text: string;
-  parts?: ChatPart[];
+  steps?: ChatStep[];
 }
 
 /** 宿主 half 读不到时的说明；undefined 表示根本没有这个服务，两者不能混为一谈。 */
@@ -130,40 +136,62 @@ function textOf(content: unknown): string {
  */
 export function projectChatEvents(raw: readonly unknown[]): ChatMessage[] {
   const messages: ChatMessage[] = [];
+  // 一个回合会跑很多 step，每个 step 只有思考与工具调用，正文几乎都在最后一步。
+  // 按回合聚合成一条消息，右栏才不会把同一句话拆成几十行折叠。
+  let open: ChatMessage | undefined;
+  let openTurn: unknown = undefined;
+  const close = (): void => {
+    if (open === undefined) return;
+    const hasText = open.text !== "";
+    const hasSteps = open.steps !== undefined && open.steps.length > 0;
+    if (hasText || hasSteps) messages.push(open);
+    open = undefined;
+    openTurn = undefined;
+  };
+
   for (let index = 0; index < raw.length; index += 1) {
     const event = raw[index] as { type?: unknown; seq?: unknown; data?: unknown } | null;
     if (event === null || typeof event !== "object") continue;
     const seq = typeof event.seq === "number" ? event.seq : index;
-    const data = event.data as { content?: unknown; message?: { content?: unknown } } | undefined;
-    let role: ChatMessage["role"] | undefined;
-    let text = "";
-    let parts: ChatPart[] | undefined;
+    const data = event.data as { content?: unknown; turn?: unknown; step?: unknown; message?: { content?: unknown } } | undefined;
+
     if (event.type === "user/message") {
       if (isInjected(data)) continue;
-      role = "user";
-      text = textOf(data?.content ?? data);
-    } else if (event.type === "assistant/message") {
-      role = "assistant";
-      const content = data?.message?.content;
-      text = textOf(content);
-      if (Array.isArray(content)) {
-        const folded: ChatPart[] = [];
-        for (const block of content) {
-          const part = partOf(block);
-          if (part !== undefined) folded.push(part);
-        }
-        // 正文已经在 text 里，parts 只留思考与工具调用，右栏才不会把同一段话画两遍。
-        if (folded.some((part) => part.kind !== "text")) parts = folded.filter((part) => part.kind !== "text");
+      close();
+      const text = clip(textOf(data?.content ?? data).trim(), MAX_EVENT_TEXT);
+      if (text !== "") messages.push({ seq, role: "user", text });
+      continue;
+    }
+    if (event.type !== "assistant/message") continue;
+
+    const turn = data?.turn ?? null;
+    if (open !== undefined && turn !== openTurn) close();
+    if (open === undefined) {
+      open = { seq, role: "assistant", text: "" };
+      openTurn = turn;
+    }
+
+    const content = data?.message?.content;
+    const body = textOf(content).trim();
+    if (body !== "") open.text = open.text === "" ? clip(body, MAX_EVENT_TEXT) : open.text + "\n\n" + clip(body, MAX_EVENT_TEXT);
+
+    if (Array.isArray(content)) {
+      const parts: ChatPart[] = [];
+      for (const block of content) {
+        const part = partOf(block);
+        // 正文已经进 text，parts 只留思考与工具调用，否则同一段话会画两遍。
+        if (part !== undefined && part.kind !== "text") parts.push(part);
+      }
+      if (parts.length > 0) {
+        const step = typeof data?.step === "number" ? data.step : (open.steps?.length ?? 0) + 1;
+        if (open.steps === undefined) open.steps = [];
+        open.steps.push({ seq, step, parts });
       }
     }
-    if (role === undefined) continue;
-    const trimmed = text.trim();
-    // 只有思考与工具调用的助手消息没有正文，但它仍是这一回合的形状：parts 有东西就留着。
-    if (trimmed === "" && (parts === undefined || parts.length === 0)) continue;
-    const message: ChatMessage = { seq, role, text: clip(trimmed, MAX_EVENT_TEXT) };
-    if (parts !== undefined) message.parts = parts;
-    messages.push(message);
   }
+  close();
+
+  // 太长就只留最近的：右栏是看最新进展的地方，不是归档。
   return messages.length > MAX_EVENTS ? messages.slice(messages.length - MAX_EVENTS) : messages;
 }
 

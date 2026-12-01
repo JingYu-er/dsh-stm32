@@ -409,10 +409,14 @@ test("右栏就是本会话的镜像：读宿主会话事件、发送走会话�
   assert.match(CLIENT, /if \(event\.isComposing === true \|\| event\.keyCode === 229\) return;/u);
   assert.match(CLIENT, /if \(event\.shiftKey === true \|\| event\.altKey === true/u);
 
-  // 思考与工具调用默认收起，标签说明里面是什么。
+  // 思考与工具调用默认收起：一条消息只一个外层折叠，展开后每步再一个，都能单独展开。
   assert.match(CLIENT, /function DockFold\(props\)/u);
   assert.match(CLIENT, /思考与工具调用 · /u);
-  assert.match(CLIENT, /function dockBlocks\(parts\)/u);
+  assert.match(CLIENT, /function dockStepsLabel\(steps\)/u);
+  assert.match(CLIENT, /function dockStepLabel\(step, index\)/u);
+  assert.match(CLIENT, /props\.children \?\? props\.items\.map\(\(item, index\) =>/u);
+  assert.match(CLIENT, /const steps = mine === true \|\| !Array\.isArray\(message\.steps\) \? \[\] : message\.steps;/u);
+  assert.match(CLIENT, /children: steps\.map\(\(step, stepIndex\) =>/u);
 
 });
 
