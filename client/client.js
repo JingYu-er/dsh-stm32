@@ -309,7 +309,7 @@ window.__ModuleLoader__.load({
     /* ------------------------------ 面板主体 ------------------------------ */
 
     /**
-     * 设置页里的「STM32 工具链」一节。
+     * 设置页里的「DSH-STM32 设置」一节（S238）：工具链 + 调试台。
      * 组件自己取数据：注册时不传 locale、不传 inject，宿主只负责把这块内容
      * 摆进设置面板的内容列（settings.section 的所有者只保证一个 close 回调）。
      */
@@ -324,6 +324,9 @@ window.__ModuleLoader__.load({
       const [saving, setSaving] = useState(false);
       const [saveNote, setSaveNote] = useState(null);
 
+      /* 调试台设置（S238）：快捷键清单是只读展示，可改的只有 Tab 宽度与布局复位。 */
+      const [wbKeys, setWbKeys] = useState(readWbKeys);
+      const [layoutNote, setLayoutNote] = useState("");
       const [probing, setProbing] = useState(false);
       const [probe, setProbe] = useState(null);
       const [probeError, setProbeError] = useState("");
@@ -639,10 +642,99 @@ window.__ModuleLoader__.load({
             ),
       );
 
+      /* 调试台设置（S238）：快捷键一览 + Tab 宽度 + 布局复位。 */
+      const shortcutRow = (item) =>
+        e(
+          "div",
+          {
+            key: item.keys,
+            style: {
+              display: "grid",
+              gridTemplateColumns: "0 0 190px minmax(0, 1fr) 0 0 96px",
+              alignItems: "baseline",
+              gap: "10px",
+              padding: "5px 0",
+              borderBottom: D32_HAIR,
+            },
+          },
+          e(
+            "span",
+            {
+              style: {
+                fontFamily: D32_FONT_CODE,
+                fontSize: "11.5px",
+                color: "#cfe3ff",
+                border: "1px solid #333a45",
+                borderRadius: "4px",
+                padding: "1px 6px",
+                justifySelf: "start",
+              },
+            },
+            item.keys,
+          ),
+          e("span", { style: { fontSize: "12px", color: "#c3ccda" } }, item.action),
+          e(
+            "span",
+            { style: { fontSize: "11px", color: item.source === "ours" ? "#9cc7ff" : "#8b96a8" } },
+            item.source === "ours" ? "本插件实现" : "浏览器原生",
+          ),
+        );
+
+      const debugCard = e(
+        "section",
+        { style: styles.card },
+        e("h3", { style: styles.cardTitle }, "调试台"),
+        e(
+          "p",
+          { style: styles.lead },
+          "调试台的代码区是可编辑的，快捷键沿用 VSCode 的习惯；下面列出当前生效的全部按键。",
+        ),
+        e(
+          "div",
+          { style: { marginTop: "4px" } },
+          e("div", { style: styles.cardTitle }, "快捷键"),
+          WB_SHORTCUTS.map(shortcutRow),
+        ),
+        e(
+          "div",
+          { style: { marginTop: "14px", display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
+          e("span", { style: styles.muted }, "Tab 缩进宽度"),
+          e(
+            "select",
+            {
+              value: String(wbKeys.tabSize),
+              onChange: (event) => {
+                const next = Object.assign({}, wbKeys, { tabSize: Number(event.target.value) });
+                setWbKeys(next);
+                writeWbKeys(next);
+              },
+            },
+            WB_TAB_SIZES.map((size) => e("option", { key: String(size), value: String(size) }, String(size) + " 空格")),
+          ),
+          e(
+            "button",
+            {
+              type: "button",
+              title: "侧栏、底部面板与会话栏的宽度存不住时，用这个回到默认值",
+              onClick: () => {
+                try {
+                  window.localStorage.removeItem(WB_LAYOUT_KEY);
+                  setLayoutNote("布局已重置：重新打开调试台后生效");
+                } catch {
+                  setLayoutNote("清不掉浏览器存档：检查是否禁用了 localStorage");
+                }
+              },
+            },
+            "重置调试台布局",
+          ),
+        ),
+        layoutNote === "" ? null : e("p", { style: styles.note }, layoutNote),
+      );
+
       return e(
         "div",
         { style: styles.root },
-        e("h2", { style: styles.title }, "STM32 工具链"),
+        e("h2", { style: styles.title }, "DSH-STM32 设置"),
         e(
           "p",
           { style: styles.lead },
@@ -651,6 +743,7 @@ window.__ModuleLoader__.load({
         configCard,
         probeCard,
         installCard,
+        debugCard,
       );
     }
 
@@ -4741,8 +4834,17 @@ window.__ModuleLoader__.load({
             ),
             e(CodeView, {
               key: "code",
+              loading: files.list === null,
               text: files.text,
               current: files.current,
+              onCloseTab: () => files.closeFile(files.current),
+              onNextTab: () => {
+                const opened = files.open;
+                if (opened.length < 2) return;
+                const at = opened.indexOf(files.current);
+                const next = opened[(at + 1) % opened.length];
+                files.pickFile(next);
+              },
               editing: files.editing,
               draft: files.draft,
               onChange: files.changeDraft,
@@ -5246,16 +5348,24 @@ window.__ModuleLoader__.load({
     /** 拖动改栅格尺寸（S230）：侧栏与底部面板都能拖，松手写回 localStorage。 */
     const WB_LAYOUT_KEY = "dsh-stm32:workbench:v1";
 
+    /** 夹到区间里；不是有限数字就用默认值（S238：存档里的脏值会让侧栏只有几十像素）。 */
+    function clampNumber(value, min, max, fallback) {
+      const number = Number(value);
+      if (!Number.isFinite(number)) return fallback;
+      return Math.max(min, Math.min(max, Math.round(number)));
+    }
+
     function readWbLayout() {
-      const base = { sidebar: 280, dock: 240, right: 320, rightOpen: false, dockOpen: false };
+      const base = { sidebar: 300, dock: 240, right: 320, rightOpen: false, dockOpen: false };
       try {
         const raw = window.localStorage.getItem(WB_LAYOUT_KEY);
         if (raw === null) return base;
         const parsed = JSON.parse(raw);
+        if (parsed === null || typeof parsed !== "object") return base;
         return {
-          sidebar: Math.max(180, Math.min(560, Number(parsed.sidebar) || base.sidebar)),
-          dock: Math.max(120, Math.min(560, Number(parsed.dock) || base.dock)),
-          right: Math.max(220, Math.min(640, Number(parsed.right) || base.right)),
+          sidebar: clampNumber(parsed.sidebar, 240, 520, base.sidebar),
+          dock: clampNumber(parsed.dock, 120, 480, base.dock),
+          right: clampNumber(parsed.right, 240, 560, base.right),
           rightOpen: parsed.rightOpen === true,
           dockOpen: parsed.dockOpen === true,
         };
@@ -5263,6 +5373,43 @@ window.__ModuleLoader__.load({
         return base;
       }
     }
+
+    /** 调试台设置里存的键（S238）：目前只有 Tab 宽度，其余快捷键是固定的。 */
+    const WB_KEYS_KEY = "dsh-stm32:workbench:keys:v1";
+    const WB_TAB_SIZES = [2, 4];
+    function readWbKeys() {
+      try {
+        const raw = window.localStorage.getItem(WB_KEYS_KEY);
+        const parsed = raw === null ? null : JSON.parse(raw);
+        const tabSize = parsed !== null && typeof parsed === "object" ? Number(parsed.tabSize) : 2;
+        return { tabSize: WB_TAB_SIZES.indexOf(tabSize) >= 0 ? tabSize : 2 };
+      } catch {
+        return { tabSize: 2 };
+      }
+    }
+    function writeWbKeys(next) {
+      try {
+        window.localStorage.setItem(WB_KEYS_KEY, JSON.stringify(next));
+      } catch {
+        /* 存不了就只影响下次打开，不改当前行为 */
+      }
+    }
+
+    /**
+     * 快捷键清单（S238）：设置页原样显示这一份，处理逻辑在 CodeView 里。
+     * source: ours = 我们自己实现；native = 浏览器原生，不用写代码。
+     */
+    const WB_SHORTCUTS = [
+      { keys: "Ctrl+S", action: "保存当前文件", source: "ours" },
+      { keys: "Ctrl+W", action: "关闭当前页签", source: "ours" },
+      { keys: "Ctrl+Tab", action: "切到下一个页签", source: "ours" },
+      { keys: "Tab", action: "插入缩进（宽度可设）", source: "ours" },
+      { keys: "Shift+Tab", action: "反缩进", source: "ours" },
+      { keys: "Ctrl+Z / Ctrl+Shift+Z", action: "撤销 / 重做", source: "native" },
+      { keys: "Ctrl+A / Ctrl+C / Ctrl+V / Ctrl+X", action: "全选与剪贴板", source: "native" },
+      { keys: "Ctrl+Home / Ctrl+End", action: "跳到文件首 / 尾", source: "native" },
+      { keys: "Ctrl+F", action: "查找（浏览器原生查找）", source: "native" },
+    ];
 
     function useWbLayout() {
       const [layout, setLayout] = useState(readWbLayout);
@@ -5905,6 +6052,8 @@ window.__ModuleLoader__.load({
       /* 这个 ref 必须在所有分支之前创建：hook 不能写在条件里（S236）。 */
       const hlRef = React.useRef(null);
       const gutterRef = React.useRef(null);
+      const keys = readWbKeys();
+      const tabPad = " ".repeat(keys.tabSize);
       const rows = React.useMemo(() => {
         if (text === null) return [];
         let inComment = false;
@@ -5929,7 +6078,7 @@ window.__ModuleLoader__.load({
           fontFamily: D32_FONT_CODE,
           fontSize: "12px",
           lineHeight: "19px",
-          tabSize: 2,
+          tabSize: keys.tabSize,
           whiteSpace: "pre",
           overflowWrap: "normal",
         };
@@ -6005,12 +6154,38 @@ window.__ModuleLoader__.load({
                   const target = event.target;
                   const startAt = target.selectionStart;
                   const endAt = target.selectionEnd;
-                  const next = target.value.slice(0, startAt) + "  " + target.value.slice(endAt);
+                  if (event.shiftKey === true) {
+                    /* 反缩进：删掉光标前最多 tabSize 个空格（S238）。 */
+                    const before = target.value.slice(0, startAt);
+                    let width = 0;
+                    while (width < keys.tabSize && before[before.length - 1 - width] === " ") width += 1;
+                    if (width > 0) {
+                      const next = before.slice(0, startAt - width) + target.value.slice(startAt);
+                      if (onChange !== null) onChange(next);
+                      window.setTimeout(() => {
+                        target.selectionStart = startAt - width;
+                        target.selectionEnd = startAt - width;
+                      }, 0);
+                    }
+                    return;
+                  }
+                  const next = target.value.slice(0, startAt) + tabPad + target.value.slice(endAt);
                   if (onChange !== null) onChange(next);
                   window.setTimeout(() => {
-                    target.selectionStart = startAt + 2;
-                    target.selectionEnd = startAt + 2;
+                    target.selectionStart = startAt + tabPad.length;
+                    target.selectionEnd = startAt + tabPad.length;
                   }, 0);
+                  return;
+                }
+                if ((event.ctrlKey || event.metaKey) && event.key === "w") {
+                  event.preventDefault();
+                  if (props.onCloseTab !== undefined) props.onCloseTab();
+                  return;
+                }
+                if (event.ctrlKey === true && event.key === "Tab") {
+                  event.preventDefault();
+                  if (props.onNextTab !== undefined) props.onNextTab();
+                  return;
                 }
               },
               style: Object.assign({}, sharedText, {
@@ -6050,7 +6225,13 @@ window.__ModuleLoader__.load({
               background: "#14161a",
             },
           },
-          e("div", { style: { fontSize: "15px", color: "#c3ccda" } }, props.current === "" ? "从左侧打开文件" : "读取 " + props.current + "…"),
+          e(
+            "div",
+            { style: { fontSize: "15px", color: "#c3ccda" } },
+            props.current === ""
+              ? (props.loading === true ? "正在读取工程文件…" : "从左侧打开文件")
+              : "读取 " + props.current + "…",
+          ),
           props.current === ""
             ? e(
                 "div",
@@ -6519,7 +6700,7 @@ window.__ModuleLoader__.load({
                 name: "settings.section",
                 id: "stm32",
                 order: 40,
-                label: () => "STM32 工具链",
+                label: () => "DSH-STM32 设置",
               },
               Stm32Section,
             ),

@@ -68,6 +68,22 @@ test("切工程以后文件树跟着换：列表与正文都带 projectDir（S23
   assert.ok(source.includes("}, [projectDir]);"), "取正文的依赖里有 projectDir，切工程要重取");
 });
 
+test("调试台按 VSCode 的习惯给了快捷键，设置页能显示与调整（S238）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes("const WB_SHORTCUTS = ["), "快捷键清单是一份数据，设置页与实现共用");
+  assert.ok(source.includes('{ keys: "Ctrl+S"'), "Ctrl+S 保存");
+  assert.ok(source.includes('{ keys: "Ctrl+W"'), "Ctrl+W 关页签");
+  assert.ok(source.includes('{ keys: "Ctrl+Tab"'), "Ctrl+Tab 切页签");
+  assert.ok(source.includes('{ keys: "Shift+Tab"'), "Shift+Tab 反缩进");
+  assert.ok(source.includes('event.key === "w"'), "Ctrl+W 真接了处理");
+  assert.ok(source.includes('event.ctrlKey === true && event.key === "Tab"'), "Ctrl+Tab 真接了处理");
+  assert.ok(source.includes("props.onCloseTab !== undefined"), "关页签走回调，不自己算");
+  assert.ok(source.includes("const WB_KEYS_KEY ="), "Tab 宽度单独存一份");
+  assert.ok(source.includes("dsh-stm32: settings section"), "设置节仍然注册");
+  assert.ok(source.includes('label: () => "DSH-STM32 设置"'), "设置页改名为 DSH-STM32 设置");
+  assert.ok(source.includes('"重置调试台布局"'), "布局存坏了要能一键复位");
+});
+
 test("CodeView 的 hook 都在分支之前，切换空态不会改钩子数量（S236）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   const start = source.indexOf("function CodeView(props)");
@@ -150,7 +166,7 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     const debug = registered.find((item) => item.definition.name === "conversation.view");
     assert.ok(settings !== undefined, "设置面板槽位不能丢");
     assert.equal(settings.definition.id, "stm32");
-    assert.equal(settings.definition.label(), "STM32 工具链");
+    assert.equal(settings.definition.label(), "DSH-STM32 设置");
     assert.ok(debug !== undefined, "调试台槽位必须注册");
     assert.equal(debug.definition.id, "stm32-debug");
     assert.equal(debug.definition.label(), "调试台");
@@ -172,7 +188,10 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     const text = renderText(debug.component({}));
     assert.ok(text.includes("调试台"), text.slice(0, 200));
     // S230：整页改成 VSCode 式工作台——顶部标题条 + 底部状态条，中间三栏。
-    assert.ok(text.includes("从左侧打开文件"), "中栏空态给下一步：" + text.slice(0, 400));
+    assert.ok(
+      text.includes("从左侧打开文件") || text.includes("正在读取工程文件"),
+      "中栏空态给下一步：" + text.slice(0, 400),
+    );
     assert.equal(text.includes("串口"), false, "底栏默认收起，串口 / RTT / 监视不占主区（S232）：" + text.slice(0, 400));
     assert.ok(text.includes("通道"), "活动条要给底栏留入口（S232）：" + text.slice(0, 400));
     assert.ok(text.includes("工程文件"), "左栏默认是工程文件：" + text.slice(0, 400));
