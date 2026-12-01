@@ -82,6 +82,7 @@ test("调试台按 VSCode 的习惯给了快捷键，设置页能显示与调整
   assert.ok(source.includes("dsh-stm32: settings section"), "设置节仍然注册");
   assert.ok(source.includes('label: () => "DSH-STM32 设置"'), "设置页改名为 DSH-STM32 设置");
   assert.ok(source.includes('"重置调试台布局"'), "布局存坏了要能一键复位");
+  assert.ok(source.includes('gridTemplateColumns: "190px minmax(0, 1fr) 96px"'), "快捷键表三列，键位与说明不能竖排（S238）");
 });
 
 test("CodeView 的 hook 都在分支之前，切换空态不会改钩子数量（S236）", () => {

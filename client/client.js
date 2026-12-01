@@ -650,7 +650,7 @@ window.__ModuleLoader__.load({
             key: item.keys,
             style: {
               display: "grid",
-              gridTemplateColumns: "0 0 190px minmax(0, 1fr) 0 0 96px",
+              gridTemplateColumns: "190px minmax(0, 1fr) 96px",
               alignItems: "baseline",
               gap: "10px",
               padding: "5px 0",
@@ -663,6 +663,7 @@ window.__ModuleLoader__.load({
               style: {
                 fontFamily: D32_FONT_CODE,
                 fontSize: "11.5px",
+                whiteSpace: "nowrap",
                 color: "#cfe3ff",
                 border: "1px solid #333a45",
                 borderRadius: "4px",
@@ -672,10 +673,10 @@ window.__ModuleLoader__.load({
             },
             item.keys,
           ),
-          e("span", { style: { fontSize: "12px", color: "#c3ccda" } }, item.action),
+          e("span", { style: { fontSize: "12px", color: "#c3ccda", minWidth: 0, lineHeight: "1.6" } }, item.action),
           e(
             "span",
-            { style: { fontSize: "11px", color: item.source === "ours" ? "#9cc7ff" : "#8b96a8" } },
+            { style: { fontSize: "11px", whiteSpace: "nowrap", color: item.source === "ours" ? "#9cc7ff" : "#8b96a8" } },
             item.source === "ours" ? "本插件实现" : "浏览器原生",
           ),
         );
