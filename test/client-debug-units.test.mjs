@@ -416,3 +416,11 @@ test("右栏就是本会话的镜像：读宿主会话事件、发送走会话�
 
 });
 
+test("调试台一打开右侧会话栏就在，活动条能收起再拉出（S243）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 默认展开：右栏是这一页的主体之一，不该等用户先找到活动条上的按钮。
+  assert.match(CLIENT, /const base = \{ sidebar: 300, dock: 240, right: 340, rightOpen: true, dockOpen: false \};/u);
+  assert.match(CLIENT, /wb\.update\(\{ rightOpen: wb\.layout\.rightOpen !== true \}\)/u);
+  assert.match(CLIENT, /onClose: \(\) => wb\.update\(\{ rightOpen: false \}\)/u);
+  assert.match(CLIENT, /title: "本会话的对话（与对话页同一条历史）"/u);
+});
