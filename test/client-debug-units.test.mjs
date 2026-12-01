@@ -425,13 +425,33 @@ test("右栏就是本会话的镜像：读宿主会话事件、发送走会话�
 
 });
 
+test("编辑区的快捷键：撤回回到改动发生的地方，不跳到文件开头（S247）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+
+  // 历史栈存「文字 + 落点」，撤回时把落点一起还原。
+  assert.match(CLIENT, /const historyRef = React\.useRef\(\{ stack: \[\{ text: draft, caret: null \}\], index: 0 \}\);/u);
+  assert.match(CLIENT, /const rememberHistory = \(text, caret\) => \{/u);
+  assert.match(CLIENT, /const entry = \{ text: text, caret: caret === undefined \? null : caret \};/u);
+  assert.match(CLIENT, /caretRef\.current = entry\.caret === null \? \{ line: 0, column: 0 \} : entry\.caret;/u);
+  assert.ok(CLIENT.includes("props.onChange(entry.text)"), "撤回/重做都要把文字交回草稿");
+
+  // 浏览器回车会插自己的 div，读文本不能只认 [data-line]；结构被改过就重画出标准形状。
+  assert.match(CLIENT, /const readLines = \(\) => \{/u);
+  assert.match(CLIENT, /for \(let index = 0; index < root\.childNodes\.length; index \+= 1\) \{/u);
+  assert.match(CLIENT, /const domCanonical = \(\) => \{/u);
+  assert.match(CLIENT, /if \(readLines\(\) !== draft \|\| !domCanonical\(\)\) paintEditor\(root, draft\);/u);
+
+  // 输入法组字时的回车归输入法。
+  assert.match(CLIENT, /if \(event\.isComposing === true \|\| event\.keyCode === 229\) return;/u);
+});
+
 test("编辑区不让 React 去和浏览器抢同一棵子树（S246）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
 
   // 打字后浏览器改的是 contentEditable 里的 DOM；React 若同时 reconcile 同一批节点会抛错、整块视图被卸掉。
   assert.match(CLIENT, /function paintEditor\(root, text\)/u, "内容由 paintEditor 直接写进 DOM");
   assert.match(CLIENT, /root\.innerHTML = html\.join\(""\);/u);
-  assert.match(CLIENT, /if \(readLines\(\) !== draft \|\| root\.childNodes\.length === 0\) paintEditor\(root, draft\);/u);
+  assert.match(CLIENT, /if \(readLines\(\) !== draft \|\| !domCanonical\(\)\) paintEditor\(root, draft\);/u);
   assert.match(CLIENT, /子节点由 paintEditor 直接写，React 不参与/u);
   assert.match(CLIENT, /function editLineHtml\(text, tokens\)/u, "行内着色用 HTML 字符串拼，不再用 tokenSpans");
   assert.match(CLIENT, /class="' \+ name \+ '">' \+ escaped/u);
