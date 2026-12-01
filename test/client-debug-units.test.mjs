@@ -72,7 +72,9 @@ test("代码区能编辑：草稿、脏标记、Ctrl+S 保存与取消（S233）
   assert.ok(source.includes("event.key === \"s\""), "Ctrl+S 要能保存");
   assert.ok(source.includes("if (text !== null) {"), "打开文件就能直接编辑，不需要先点「编辑」");
   assert.ok(source.includes("className: \"d32-gutter\""), "编辑态也要有行号槽");
-  assert.ok(source.includes("gutterRef.current.scrollTop = event.target.scrollTop"), "行号跟正文一起滚");
+  assert.ok(source.includes("gutterRef.current.scrollTop = target.scrollTop"), "行号跟正文一起滚");
+  assert.ok(source.includes('className: "d32-edit-hl"'), "高亮层铺在输入框背后");
+  assert.ok(source.includes('WebkitTextFillColor: "transparent"'), "输入框只留光标，文字由高亮层显示");
   assert.ok(source.includes("className: \"d32-code-edit\""), "编辑态用 textarea");
   assert.ok(source.includes("props.dirty.indexOf(path) >= 0 ? \" ●\" : \"\""), "未保存的页签要打点");
   assert.ok(source.includes("files.dirtyFiles.indexOf(files.current) >= 0"), "面包屑也要显示未保存");

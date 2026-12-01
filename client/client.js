@@ -1010,6 +1010,7 @@ window.__ModuleLoader__.load({
       ".d32-titlebar [data-tab] { color: #8b96a8 !important; border: 1px solid transparent !important; border-radius: 6px !important; margin: 5px 2px !important; padding: 0 10px !important; font-family: system-ui, \"Segoe UI\", sans-serif !important; font-size: 12px !important; letter-spacing: 0 !important; }",
       ".d32-titlebar [data-tab]:hover { color: #cfe3ff !important; background: #1d222b !important; }",
       ".d32-activity { background: #191d24 !important; border-right: 1px solid #2a2e36 !important; }",
+      ".d32-activity { width: 64px !important; flex: 0 0 64px !important; }",
       ".d32-activity button { width: 36px !important; height: 36px !important; margin: 4px 6px !important; padding: 0 !important; border: 0 !important; border-radius: 6px !important; background: transparent !important; color: #8b96a8 !important; font-size: 12px !important; letter-spacing: 0 !important; }",
       ".d32-activity button:hover { background: #232833 !important; color: #cfe3ff !important; }",
       ".d32-activity button[aria-pressed=\"true\"] { background: #263041 !important; color: #cfe3ff !important; }",
@@ -5903,87 +5904,123 @@ window.__ModuleLoader__.load({
         });
       }, [text]);
       if (text !== null) {
-        const gutterRef = props.gutterRef === undefined ? null : props.gutterRef;
+        /* 可编辑 + 高亮（S235）：textarea 自己不能上色，就在它背后铺一层同样字体度量的 pre，
+           正文用透明字色、只留光标；两边滚动位置由 onScroll 同步。 */
         const draftText = props.draft === undefined ? "" : props.draft;
-        const gutterLines = draftText.split("\n").map((_, index) => String(index + 1)).join("\n");
+        const gutterRef = props.gutterRef === undefined ? null : props.gutterRef;
+        const hlRef = React.useRef(null);
+        let inComment = false;
+        const lines = draftText.split("\n");
+        const highlighted = lines.map((line, index) => {
+          const result = cTokens(line, inComment);
+          inComment = result.inComment;
+          return { key: index, tokens: result.tokens, empty: line === "" };
+        });
+        const sharedText = {
+          fontFamily: D32_FONT_CODE,
+          fontSize: "12px",
+          lineHeight: "19px",
+          tabSize: 2,
+          whiteSpace: "pre",
+          overflowWrap: "normal",
+        };
+        const sync = (event) => {
+          const target = event.target;
+          if (hlRef.current !== null) {
+            hlRef.current.scrollTop = target.scrollTop;
+            hlRef.current.scrollLeft = target.scrollLeft;
+          }
+          if (gutterRef !== null) gutterRef.current.scrollTop = target.scrollTop;
+        };
         return e(
           "div",
           {
-            className: "d32-code-editwrap",
-            style: {
-              flex: "1 1 auto",
-              minHeight: 0,
-              display: "flex",
-              alignItems: "stretch",
-              background: "#14161a",
-              overflow: "hidden",
-            },
+            className: "d32-edit-wrap",
+            style: { flex: "1 1 auto", minHeight: 0, minWidth: 0, display: "flex", background: "#14161a" },
           },
           e("pre", {
             ref: gutterRef,
             className: "d32-gutter",
             "aria-hidden": "true",
-            style: {
+            style: Object.assign({}, sharedText, {
               flex: "0 0 52px",
               margin: 0,
               padding: "8px 12px 24px 0",
               textAlign: "right",
               overflow: "hidden",
-              fontFamily: D32_FONT_CODE,
-              fontSize: "12px",
-              lineHeight: "19px",
               color: "#8b96a8",
               opacity: 0.55,
               userSelect: "none",
-            },
-          }, gutterLines),
-          e("textarea", {
-          className: "d32-code-edit",
-          value: props.draft === undefined ? "" : props.draft,
-          spellCheck: false,
-          onChange: (event) => {
-            if (onChange !== null) onChange(event.target.value);
-          },
-          onKeyDown: (event) => {
-            if ((event.ctrlKey || event.metaKey) && event.key === "s") {
-              event.preventDefault();
-              if (props.onSave !== undefined) props.onSave();
-              return;
-            }
-            if (event.key === "Tab") {
-              event.preventDefault();
-              const target = event.target;
-              const start = target.selectionStart;
-              const end = target.selectionEnd;
-              const value = target.value;
-              const next = value.slice(0, start) + "  " + value.slice(end);
-              if (onChange !== null) onChange(next);
-              window.setTimeout(() => {
-                target.selectionStart = start + 2;
-                target.selectionEnd = start + 2;
-              }, 0);
-            }
-          },
-          onScroll: (event) => {
-            if (gutterRef !== null) gutterRef.current.scrollTop = event.target.scrollTop;
-          },
-          style: {
-            flex: "1 1 auto",
-            minWidth: 0,
-            minHeight: 0,
-            resize: "none",
-            border: "0",
-            outline: "none",
-            padding: "8px 12px 24px 0",
-            background: "#14161a",
-            color: "#e6e6e6",
-            caretColor: "#9cc7ff",
-            fontFamily: D32_FONT_CODE,
-            fontSize: "12px",
-            lineHeight: "19px",
-            tabSize: 2,
-          },
-          }),
+            }),
+          }, highlighted.map((row) => String(row.key + 1)).join("\n")),
+          e(
+            "div",
+            { className: "d32-edit-slot", style: { position: "relative", flex: "1 1 auto", minWidth: 0, minHeight: 0, overflow: "hidden" } },
+            e(
+              "pre",
+              {
+                ref: hlRef,
+                className: "d32-edit-hl",
+                "aria-hidden": "true",
+                style: Object.assign({}, sharedText, {
+                  position: "absolute",
+                  inset: 0,
+                  margin: 0,
+                  padding: "8px 12px 24px 0",
+                  overflow: "hidden",
+                  color: "#e6e6e6",
+                  pointerEvents: "none",
+                }),
+              },
+              highlighted.map((row) =>
+                e("div", { key: row.key, style: { height: "19px" } }, row.empty ? " " : tokenSpans(row.tokens, "h" + String(row.key))),
+              ),
+            ),
+            e("textarea", {
+              className: "d32-code-edit",
+              value: draftText,
+              spellCheck: false,
+              onChange: (event) => {
+                if (onChange !== null) onChange(event.target.value);
+                sync(event);
+              },
+              onScroll: sync,
+              onKeyDown: (event) => {
+                if ((event.ctrlKey || event.metaKey) && event.key === "s") {
+                  event.preventDefault();
+                  if (props.onSave !== undefined) props.onSave();
+                  return;
+                }
+                if (event.key === "Tab") {
+                  event.preventDefault();
+                  const target = event.target;
+                  const startAt = target.selectionStart;
+                  const endAt = target.selectionEnd;
+                  const next = target.value.slice(0, startAt) + "  " + target.value.slice(endAt);
+                  if (onChange !== null) onChange(next);
+                  window.setTimeout(() => {
+                    target.selectionStart = startAt + 2;
+                    target.selectionEnd = startAt + 2;
+                  }, 0);
+                }
+              },
+              style: Object.assign({}, sharedText, {
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                margin: 0,
+                padding: "8px 12px 24px 0",
+                resize: "none",
+                border: "0",
+                outline: "none",
+                background: "transparent",
+                color: "transparent",
+                caretColor: "#9cc7ff",
+                WebkitTextFillColor: "transparent",
+              }),
+            }),
+          ),
         );
       }
       if (text === null) {
