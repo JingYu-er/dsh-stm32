@@ -61,6 +61,20 @@ test("页签能同时开多个文件，关掉激活的那个才换正文（S232�
   assert.ok(source.includes("rest[index] ?? rest[index - 1] ?? \"\""), "关掉激活页签后优先接右邻居");
 });
 
+test("CodeView 的 hook 都在分支之前，切换空态不会改钩子数量（S236）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = source.indexOf("function CodeView(props)");
+  const end = source.indexOf("function BottomDock(");
+  assert.ok(start > 0 && end > start, "CodeView 与 BottomDock 都在");
+  const body = source.slice(start, end);
+  const refAt = body.indexOf("const hlRef = React.useRef(null);");
+  const branchAt = body.indexOf("if (text === null) {");
+  assert.ok(refAt > 0, "高亮层的 ref 还在");
+  assert.ok(refAt < branchAt, "ref 必须在空态分支之前创建");
+  assert.equal(body.split("const hlRef = React.useRef(null);").length, 2, "只创建一次");
+  assert.ok(body.includes("const gutterRef = React.useRef(null);"), "行号槽的 ref 也是自己的");
+});
+
 test("代码区能编辑：草稿、脏标记、Ctrl+S 保存与取消（S233）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(source.includes("const [drafts, setDrafts] = useState({});"), "草稿按文件存");

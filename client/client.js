@@ -5894,6 +5894,9 @@ window.__ModuleLoader__.load({
     function CodeView(props) {
       const text = props.text;
       const onChange = props.onChange === undefined ? null : props.onChange;
+      /* 这个 ref 必须在所有分支之前创建：hook 不能写在条件里（S236）。 */
+      const hlRef = React.useRef(null);
+      const gutterRef = React.useRef(null);
       const rows = React.useMemo(() => {
         if (text === null) return [];
         let inComment = false;
@@ -5907,8 +5910,6 @@ window.__ModuleLoader__.load({
         /* 可编辑 + 高亮（S235）：textarea 自己不能上色，就在它背后铺一层同样字体度量的 pre，
            正文用透明字色、只留光标；两边滚动位置由 onScroll 同步。 */
         const draftText = props.draft === undefined ? "" : props.draft;
-        const gutterRef = props.gutterRef === undefined ? null : props.gutterRef;
-        const hlRef = React.useRef(null);
         let inComment = false;
         const lines = draftText.split("\n");
         const highlighted = lines.map((line, index) => {
@@ -5930,7 +5931,7 @@ window.__ModuleLoader__.load({
             hlRef.current.scrollTop = target.scrollTop;
             hlRef.current.scrollLeft = target.scrollLeft;
           }
-          if (gutterRef !== null) gutterRef.current.scrollTop = target.scrollTop;
+          gutterRef.current.scrollTop = target.scrollTop;
         };
         return e(
           "div",
