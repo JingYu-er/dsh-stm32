@@ -10,12 +10,14 @@
 
 import {
   EVENT_STREAM_PATH,
+  STATIC_PATH,
   handleWebApi,
   openEventStream,
   WEB_API_PATHS,
   type WebApiDeps,
 } from "./web-api.js";
 import type { ChatDeps } from "./chat-api.js";
+import { readStaticFile, staticMissAnswer } from "./static-files.js";
 import type { DshContext, SubprocessService, WebServerService } from "../types.js";
 
 /** 请求体上限：面板最大的请求是配置对象，1 MB 已经非常宽松。 */
@@ -150,6 +152,19 @@ function parseUrl(rawUrl: unknown): { path: string; query: Record<string, string
   }
 }
 
+/** 静态文件（S249）：二进制走自己的头，别让 JSON 那条路掺进来。 */
+function sendBytes(response: any, status: number, body: Buffer, contentType: string): void {
+  if (typeof response.writeHead === "function") {
+    response.writeHead(status, {
+      "content-type": contentType,
+      /* 插件升级后文件名不变、内容变，缓存住就是老代码，所以不让长缓存。 */
+      "cache-control": "no-cache",
+      "content-length": body.length,
+    });
+  }
+  if (typeof response.end === "function") response.end(body);
+}
+
 function send(response: any, status: number, body: unknown): void {
   const text = JSON.stringify(body);
   if (typeof response.writeHead === "function") {
@@ -180,6 +195,24 @@ export function registerWebRoutes(ctx: DshContext): void {
     }
     const deps: WebApiDeps = { subprocess, chat: chatDeps() };
     for (const path of WEB_API_PATHS) {
+      if (path === STATIC_PATH) {
+        /* 静态文件是一条 exact 路由 + query 带路径：不依赖 prefix 路由的宿主支持（S249）。 */
+        server.register({
+          kind: "exact",
+          path,
+          handler: (request: any, response: any) => {
+            const url = parseUrl(request?.url);
+            const file = readStaticFile(String(url.query.path ?? ""));
+            if ("miss" in file) {
+              const answer = staticMissAnswer(file.miss);
+              send(response, answer.status, { ok: false, error: answer.message });
+              return;
+            }
+            sendBytes(response, 200, file.body, file.contentType);
+          },
+        });
+        continue;
+      }
       if (path === EVENT_STREAM_PATH) {
         // 事件流是长连接，直接写原始 response；响应头与心跳都在 openEventStream 里。
         server.register({

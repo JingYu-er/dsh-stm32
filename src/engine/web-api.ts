@@ -508,6 +508,9 @@ export const CHAT_EVENTS_PATH = WEB_API_PREFIX + "/chat/events";
 /** 右栏把消息交给同一条会话（S242）。 */
 export const CHAT_SEND_PATH = WEB_API_PREFIX + "/chat/send";
 
+/** 面板要的静态文件（S249）：CodeMirror 6 的打包产物从这里取。 */
+export const STATIC_PATH = WEB_API_PREFIX + "/static";
+
 export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/config",
   WEB_API_PREFIX + "/config/save",
@@ -555,6 +558,8 @@ export const WEB_API_PATHS: readonly string[] = [
   CHAT_EVENTS_PATH,
   CHAT_SEND_PATH,
   WEB_API_PREFIX + "/file",
+  /* 代码区的编辑器内核（S249）：exact 路由 + ?path=，不依赖 host 的 prefix 路由。 */
+  STATIC_PATH,
   WEB_API_PREFIX + "/probe-info",
   WEB_API_PREFIX + "/serial",
   WEB_API_PREFIX + "/serial/ports",

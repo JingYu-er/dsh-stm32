@@ -65,6 +65,7 @@ const suites = [
     "probe-info-units.test.mjs",
     "ioc-sync-units.test.mjs",
     "source-slice-units.test.mjs",
+  "static-files-units.test.mjs",
   "client-debug-units.test.mjs",
   "cache-gc-units.test.mjs",
   "assets-units.test.mjs",

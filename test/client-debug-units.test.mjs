@@ -27,7 +27,7 @@ function stubLocalStorage() {
   };
 }
 
-test("工作台是三栏：左文件树、中代码区、右会话栏（S229）", async () => {
+test("工作台是三栏：左文件树、中代码区、右会话栏（S229 → S249）", async () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(source.includes("function ActivityBar("), "活动条要有独立组件，点它切换左栏页面");
   assert.ok(source.includes("function FileTree("), "左栏文件树要有独立组件");
@@ -40,15 +40,19 @@ test("工作台是三栏：左文件树、中代码区、右会话栏（S229）"
   assert.ok(source.includes('className: "d32-workbench"'), "工作台外壳");
   assert.ok(source.includes('"会话"'), "右栏标题");
   assert.ok(source.includes("flexDirection: \"row\""), "三栏是横向排布");
-  // S230：照 VSCode 补的几件——可拖宽、顶部占位页签、底部面板、语法高亮。
+  // S230：照 VSCode 补的几件——可拖宽、顶部占位页签、底部面板、状态条。
   assert.ok(source.includes("function WbResizer("), "栏宽要能鼠标拖拽");
   assert.ok(source.includes("function useWbLayout("), "栏宽要记住，不能每次重开都回默认");
   assert.ok(source.includes('"demo1"') && source.includes('"demo2"'), "顶部先留两个占位页签");
   assert.ok(source.includes("function BottomDock("), "串口/RTT/监视收进底部面板");
   assert.ok(source.includes("function StatusStrip("), "状态改成底部一条，不再占页面顶部");
   assert.ok(source.includes("function EditorTabs("), "打开的代码要像编辑器一样有页签");
-  assert.ok(source.includes("cTokens("), "代码要有语法高亮");
-  assert.ok(source.includes("C_KEYWORDS"), "高亮词表要单独一处，便于以后加语言");
+  // S249：编辑内核换成 CodeMirror 6（MIT），我们只接线。
+  assert.ok(source.includes("function Cm6Editor("), "代码区用 CodeMirror 6 内核");
+  assert.ok(source.includes("window.__DSH_STM32_CM6__"), "内核产物挂在 window 上，只加载一次");
+  assert.ok(source.includes('apiUrl("static?path=cm6/cm6.min.js")'), "内核走插件自己的静态路由");
+  assert.ok(source.includes("api.highlightActiveLineGutter()"), "行号与当前行由内核画");
+  assert.ok(source.includes("api.cpp()"), "C/C++ 语法由内核的 lang-cpp 提供");
 });
 
 test("页签能同时开多个文件，关掉激活的那个才换正文（S232）", () => {
@@ -68,16 +72,18 @@ test("切工程以后文件树跟着换：列表与正文都带 projectDir（S23
   assert.ok(source.includes("}, [projectDir]);"), "取正文的依赖里有 projectDir，切工程要重取");
 });
 
-test("调试台按 VSCode 的习惯给了快捷键，设置页能显示与调整（S238）", () => {
+test("调试台按 VSCode 的习惯给了快捷键，设置页能显示与调整（S238 → S249）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(source.includes("const WB_SHORTCUTS = ["), "快捷键清单是一份数据，设置页与实现共用");
   assert.ok(source.includes('{ keys: "Ctrl+S"'), "Ctrl+S 保存");
   assert.ok(source.includes('{ keys: "Ctrl+W"'), "Ctrl+W 关页签");
   assert.ok(source.includes('{ keys: "Ctrl+Tab"'), "Ctrl+Tab 切页签");
   assert.ok(source.includes('{ keys: "Shift+Tab"'), "Shift+Tab 反缩进");
-  assert.ok(source.includes('key === "w"'), "Ctrl+W 真接了处理");
-  assert.ok(source.includes('event.ctrlKey && event.key === "Tab"'), "Ctrl+Tab 真接了处理");
-  assert.ok(source.includes("props.onCloseTab !== undefined"), "关页签走回调，不自己算");
+  assert.ok(source.includes('{ key: "Mod-s", preventDefault: true'), "Ctrl+S 真接了处理");
+  assert.ok(source.includes('{ key: "Mod-w", preventDefault: true'), "Ctrl+W 真接了处理");
+  assert.ok(source.includes('{ key: "Mod-Tab", preventDefault: true'), "Ctrl+Tab 真接了处理");
+  assert.ok(source.includes("handler.onCloseTab()"), "关页签走回调，不自己算");
+  assert.ok(source.includes("api.indentWithTab"), "Tab 缩进交给内核，不再手写插空格");
   assert.ok(source.includes("const WB_KEYS_KEY ="), "Tab 宽度单独存一份");
   assert.ok(source.includes("dsh-stm32: settings section"), "设置节仍然注册");
   assert.ok(source.includes('label: () => "DSH-STM32 设置"'), "设置页改名为 DSH-STM32 设置");
@@ -95,40 +101,36 @@ test("右栏能拖到很窄，侧栏窄到放不下文件名时能左右滑（S2
   assert.ok(source.includes('overflowX: "auto"'), "窄了出现横向滚动条");
   assert.ok(!source.includes('textOverflow: "ellipsis",\n                      },'), "文件名不再用省略号");
 });
-test("CodeView 的 hook 都在分支之前，切换空态不会改钩子数量（S236）", () => {
+test("内核起不来时在页面上说明原因，而不是整块视图消失（S236 → S249）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  const start = source.indexOf("function CodeView(props)");
-  const end = source.indexOf("function BottomDock(");
-  assert.ok(start > 0 && end > start, "CodeView 与 BottomDock 都在");
-  const body = source.slice(start, end);
-  const refAt = body.indexOf("const hlRef = React.useRef(null);");
-  const branchAt = body.indexOf("if (text === null) {");
-  assert.ok(refAt > 0, "高亮层的 ref 还在");
-  assert.ok(refAt < branchAt, "ref 必须在空态分支之前创建");
-  assert.equal(body.split("const hlRef = React.useRef(null);").length, 2, "只创建一次");
-  assert.ok(body.includes("const gutterRef = React.useRef(null);"), "行号槽的 ref 也是自己的");
+  const cmStart = source.indexOf("function Cm6Editor(props)");
+  const cmEnd = source.indexOf("function CodeView(props)");
+  assert.ok(cmStart > 0 && cmEnd > cmStart, "Cm6Editor 与 CodeView 都在");
+  const body = source.slice(cmStart, cmEnd);
+  assert.ok(body.indexOf("const hostRef = React.useRef(null);") > 0, "编辑器挂载点要留 ref");
+  assert.ok(
+    body.indexOf("const [failure, setFailure] = React.useState(\"\");") < body.indexOf("return e("),
+    "状态与 ref 都在返回之前创建，切空态不会改钩子数量",
+  );
+  assert.ok(body.includes("catch((error) => {"), "内核加载失败要兜住");
+  assert.ok(body.includes('"编辑器内核没起来：" + failure'), "失败要在页面上写清楚，不能静默");
+  assert.ok(source.includes("loadCm6()"), "加载器只在一处，重复调用复用同一个 Promise");
+  assert.ok(source.includes("if (cm6Pending !== null) return cm6Pending;"), "并发调用不会重复插 script");
 });
 
-test("代码区能编辑：草稿、脏标记、Ctrl+S 保存与取消（S233）", () => {
+test("代码区能编辑：草稿、脏标记、Ctrl+S 保存（S233 → S249）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(source.includes("const [drafts, setDrafts] = useState({});"), "草稿按文件存");
   assert.ok(source.includes("dirty: editing && draft !== savedText"), "没保存过才算脏");
   assert.ok(source.includes('callApi("POST", "file?projectDir="'), "保存走 POST /file（带工程目录）");
-  assert.ok(source.includes('{ file: current, text: draft }'), "保存要带文件名与草稿");
+  assert.ok(source.includes("{ file: current, text: draft }"), "保存要带文件名与草稿");
   assert.ok(source.includes("dirtyFiles: Object.keys(drafts)"), "每个文件各自记脏");
   assert.ok(source.includes("delete next[path];"), "关页签要把那份草稿一起丢掉");
-  assert.ok(source.includes("function EditSurface(props)"), "编辑区是一个自带的单层编辑器（S240）");
-  assert.ok(source.includes("contentEditable: true"), "编辑靠 contentEditable，不再用透明 textarea 两层叠");
-  assert.ok(source.includes("const onInput = () => {"), "输入从 DOM 读回来再写进草稿");
-  assert.ok(source.includes("readLines()"), "逐行读回文本，换行按行拼");
-  assert.ok(source.includes('replace(/\\u00a0/gu, " ")'), "contentEditable 会写进不换行空格，读回时要还原成普通空格");
-  assert.ok(source.includes('key === "s"'), "Ctrl+S 要能保存");
-  assert.ok(source.includes('key === "z"'), "Ctrl+Z 走自己的历史栈（S240）");
-  assert.ok(source.includes("function editCaretFromDom(root)"), "重绘前先记住光标在第几行第几列");
-  assert.ok(source.includes("function editRestoreCaret(root, caret)"), "重绘后把光标放回去");
-  assert.ok(source.includes("React.useLayoutEffect(() => {"), "光标还原必须在上屏之前");
-  assert.ok(source.includes("if (text !== null) {"), "打开文件就能直接编辑，不需要先点「编辑」");
-  assert.ok(source.includes('.d32-edit-line::before'), "行号用 CSS 计数器画，不出现在文本里");
+  assert.ok(source.includes("if (props.text !== null) {"), "打开文件就能直接编辑，不需要先点「编辑」");
+  assert.ok(source.includes("api.EditorView.updateListener.of((update) => {"), "输入从内核的文档变动里读回来");
+  assert.ok(source.includes("if (update.docChanged === true && next !== lastSentRef.current)"), "只有真改了才写回草稿");
+  assert.ok(source.includes("propsRef.current.onChange(next);"), "写回的是当前文件的那份草稿");
+  assert.ok(source.includes('{ key: "Mod-s", preventDefault: true, run: () => { handler.onSave(); return true; } }'), "Ctrl+S 直接保存");
   assert.ok(source.includes("props.dirty.indexOf(path) >= 0 ? \" ●\" : \"\""), "未保存的页签要打点");
   assert.ok(source.includes("files.dirtyFiles.indexOf(files.current) >= 0"), "面包屑也要显示未保存");
 });
@@ -425,55 +427,33 @@ test("右栏就是本会话的镜像：读宿主会话事件、发送走会话�
 
 });
 
-test("只输一个字再撤回，也回到刚改的那一行（S248）", () => {
-  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  // 历史基准那条本身没有落点，得靠"输入前的落点"补上，否则第一次撤回还是回 0,0。
-  assert.match(CLIENT, /const beforeRef = React\.useRef\(null\);/u);
-  assert.match(CLIENT, /if \(current\.caret === null && beforeRef\.current !== null\) current\.caret = beforeRef\.current;/u);
-  assert.match(CLIENT, /const noteCaret = \(\) => \{/u);
-  assert.match(CLIENT, /onSelect: noteCaret,/u);
-  assert.match(CLIENT, /if \(meta === false \|\| meta === undefined\) noteCaret\(\);/u);
-  assert.match(CLIENT, /beforeRef\.current = null;/u);
+test("撤回与重做交给内核的 history，不再自己重放整份文本（S247 → S249）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes("api.history()"), "撤销栈由内核维护");
+  assert.ok(source.includes("...api.historyKeymap"), "撤销键位（含平台差异）由内核给");
+  assert.equal(source.includes("const historyRef = React.useRef"), false, "自己那套历史栈已经下线");
+  assert.equal(source.includes("function editCaretFromDom("), false, "自己算光标位置的那套也下线了");
+  assert.ok(source.includes("const lastSentRef = React.useRef("), "外部换正文时才回灌，避免把光标冲掉");
+  assert.ok(source.includes("if (text === lastSentRef.current) return;"), "自己刚发出去的那份不再灌回去");
 });
 
-test("编辑区的快捷键：撤回回到改动发生的地方，不跳到文件开头（S247）", () => {
-  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-
-  // 历史栈存「文字 + 落点」，撤回时把落点一起还原。
-  assert.match(CLIENT, /const historyRef = React\.useRef\(\{ stack: \[\{ text: draft, caret: null \}\], index: 0 \}\);/u);
-  assert.match(CLIENT, /const rememberHistory = \(text, caret\) => \{/u);
-  assert.match(CLIENT, /const entry = \{ text: text, caret: caret === undefined \? null : caret \};/u);
-  assert.match(CLIENT, /caretRef\.current = entry\.caret === null \? \{ line: 0, column: 0 \} : entry\.caret;/u);
-  assert.ok(CLIENT.includes("props.onChange(entry.text)"), "撤回/重做都要把文字交回草稿");
-
-  // 浏览器回车会插自己的 div，读文本不能只认 [data-line]；结构被改过就重画出标准形状。
-  assert.match(CLIENT, /const readLines = \(\) => \{/u);
-  assert.match(CLIENT, /for \(let index = 0; index < root\.childNodes\.length; index \+= 1\) \{/u);
-  assert.match(CLIENT, /const domCanonical = \(\) => \{/u);
-  assert.match(CLIENT, /if \(readLines\(\) !== draft \|\| !domCanonical\(\)\) paintEditor\(root, draft\);/u);
-
-  // 输入法组字时的回车归输入法。
-  assert.match(CLIENT, /if \(event\.isComposing === true \|\| event\.keyCode === 229\) return;/u);
+test("换文件或重新读取时把正文灌回内核，光标不再被冲掉（S248 → S249）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes("view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });"), "外部改动才替换文档");
+  assert.ok(source.includes("}, [props.text]);"), "只在正文 prop 变化时回灌");
+  assert.ok(source.includes("}, [props.current]);"), "换文件要重建文档，历史与光标跟着重置");
+  assert.ok(source.includes("view.destroy()"), "换文件时销毁旧视图，不留监听器");
+  assert.ok(source.includes("propsRef.current.onCursor(line.number, head - line.from + 1);"), "光标位置报给状态条");
 });
 
-test("编辑区不让 React 去和浏览器抢同一棵子树（S246）", () => {
-  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-
-  // 打字后浏览器改的是 contentEditable 里的 DOM；React 若同时 reconcile 同一批节点会抛错、整块视图被卸掉。
-  assert.match(CLIENT, /function paintEditor\(root, text\)/u, "内容由 paintEditor 直接写进 DOM");
-  assert.match(CLIENT, /root\.innerHTML = html\.join\(""\);/u);
-  assert.match(CLIENT, /if \(readLines\(\) !== draft \|\| !domCanonical\(\)\) paintEditor\(root, draft\);/u);
-  assert.match(CLIENT, /子节点由 paintEditor 直接写，React 不参与/u);
-  assert.match(CLIENT, /function editLineHtml\(text, tokens\)/u, "行内着色用 HTML 字符串拼，不再用 tokenSpans");
-  assert.match(CLIENT, /class="' \+ name \+ '">' \+ escaped/u);
-  // 着色走类名，颜色在注入的样式表里。
-  assert.match(CLIENT, /\.d32-edit-line \.t-keyword \{ color: #9cc7ff !important; font-weight: 600; \}/u);
-
-  // 一处渲染出错只该显示原因，不该把整页拆掉。
-  assert.match(CLIENT, /class ViewBoundary extends ViewBoundaryBase/u);
-  assert.match(CLIENT, /static getDerivedStateFromError\(error\)/u);
-  assert.match(CLIENT, /调试台渲染出错：/u);
-  assert.match(CLIENT, /e\(ViewBoundary, \{ key: "boundary" \}, e\(Channels, \{/u);
+test("编辑器的 DOM 归内核管，React 只留一个空容器（S246 → S249）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes('e("div", { ref: hostRef, style: { height: "100%", minHeight: 0 } })'), "挂载点是个空 div，React 不往里塞子节点");
+  assert.ok(source.includes("new api.EditorView({ state, parent: host })"), "文档由 EditorView 自己接管");
+  assert.equal(source.includes("function paintEditor("), false, "手写的 DOM 重绘已经下线");
+  assert.equal(source.includes("EDIT_TOKEN_CLASS"), false, "手写着色词表也下线了");
+  assert.ok(source.includes("class ViewBoundary extends ViewBoundaryBase"), "错误边界仍然兜底");
+  assert.ok(source.includes("调试台渲染出错："), "真出错时页面上能看到原因");
 });
 
 test("调试台一打开右侧会话栏就在，活动条能收起再拉出（S243）", () => {

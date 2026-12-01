@@ -282,7 +282,7 @@ The in-session debug console is laid out like an editor: a title bar on top (dem
 | Title bar (top) | `[ 调试台 ]`, placeholder tabs demo1 / demo2, project picker | Click a tab (empty for now), switch projects |
 | Activity column | Files / Status / Channels / Session: the first three switch the side bar, Channels toggles the bottom panel | Click to switch, click again to hide |
 | Files (side bar) | Readable text inside the project (sources, .ioc, CMake, linker scripts, docs), grouped by directory | Click a file to open it; drag to resize |
-| Code (middle pane) | File tabs plus an editor with line numbers and C syntax highlighting, restricted to the project | Type immediately, Ctrl+S saves, Tab inserts two spaces; unsaved tabs and the breadcrumb show ● |
+| Code (middle pane) | File tabs plus an editor built on CodeMirror 6 (C/C++ highlighting, line numbers, active line, bracket matching), restricted to the project | Type immediately, Ctrl+S saves, Ctrl+Z undoes, Ctrl+F finds, Tab indents; unsaved tabs and the breadcrumb show ● |
 | Bottom panel | Serial / RTT / watch output, each with filter, pause and clear; collapsed by default, toggled from the activity column | Switch tabs, send a serial line, resident capture, export, drag height |
 | Status (side bar page) | Connection, event count, in-flight calls; debug session, probe, serial; build and flash (size, elf checksum, whether it is the same file as last time) | Open/close the session, refresh, open the port, build and flash in place |
 | Session (right pane) | A mirror of this session's history: user and assistant messages, reasoning and tool calls folded by default | Drag out from the activity column or collapse it, resize; Enter sends, Shift+Enter adds a line |
@@ -318,6 +318,7 @@ The reference validation board uses a CH340 (`1A86:7523`, COM5, 115200). The DAP
 - **Conclusions carry evidence**: failures return compiler `file:line:col`, probe error class and register values rather than vague prose.
 - **Say what is missing**: when a chip, a clock plan or a debug script is unsupported, the error names the missing piece instead of guessing or silently skipping.
 - **Project text only**: the panel editor writes text files inside the project (512 KB maximum, backup first, original line endings kept); it does not touch host state and does not run Git operations.
+- **The editor core is CodeMirror 6** (MIT): it ships with the plugin under `client/vendor/cm6/` and is served by the plugin's own static route — no network, no CDN.
 
 ## Configuration
 

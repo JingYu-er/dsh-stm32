@@ -26,6 +26,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/copy-client.mjs && node scripts/copy-data.mjs",
+    "build:vendor": "node scripts/build-vendor.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node test/run-units.mjs",
     "prepublishOnly": "npm run build",
@@ -70,7 +71,16 @@
     }
   },
   "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-cpp": "^6.0.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@lezer/highlight": "^1.2.5",
     "@types/node": "^26.6.5",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.2"
   }
 }

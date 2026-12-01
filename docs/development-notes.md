@@ -5955,6 +5955,22 @@ S247 之后仍有一个洞：只打一个字就 Ctrl+Z，光标照样回开头�
 
 教训：撤销栈要存的是**状态 + 该状态下的落点**，两侧都得齐全；只在"新状态"记落点，第一次撤回必然没处可回。
 
+### 二百二十三、编辑器内核换成 CodeMirror 6，我们只负责接线（S249）
+
+手写的 contentEditable 编辑器在 S240–S248 里补了五轮补丁：透明输入层、DOM 重绘、光标按行列还原、历史栈、第一次撤回落点。每一轮都修对了一个症状，但根子没动——"把文本摆在屏幕上、维护光标、维护撤销栈"这三件事本来就该由一个成熟的编辑器做。这一轮换成 CodeMirror 6（MIT），自己那块全部删掉。
+
+- 产物：`client/vendor/cm6/cm6.min.js`，单文件 IIFE，**447,136 字节**（436.7 KB），esbuild 打出来、两次构建字节一致；入口 `client-src/cm6-entry.js` 只导出实际用到的 19 个符号，`window.__DSH_STM32_CM6__` 由它自己挂，`package.json` 里 `scripts.build:vendor` 单独一步（`scripts.build` 没动）。
+- 分发：`GET /dsh-stm32/api/static?path=cm6/cm6.min.js`。新增 `src/engine/static-files.ts`（`vendorRoot()` 指 `<包根>/client/vendor/`、扩展名白名单 js/css/map、8 MB 上限、越界按 `static.path` 拒、缺文件 `static.missing`），路由 54 → 55；`scripts/copy-client.mjs` 只复制 `client/client.js`，vendor 由静态路由直接读包内目录，不复制。
+- 数据只朝一个方向走：文档变了 → `onChange` → 草稿；草稿变了（换文件、重新读取）→ 才 `view.dispatch` 替换文档，而且先比 `lastSentRef`，自己刚发出去的那份不回灌。S240–S248 的光标 bug 全部来自双向回灌。
+- 键位照 VSCode 的习惯，走内核的 `keymap`：`Mod-s` 保存、`Mod-w` 关页签、`Mod-Tab` 切页签，其余叠 `indentWithTab`/`closeBracketsKeymap`/`defaultKeymap`/`searchKeymap`/`historyKeymap`——撤销、查找、括号、缩进不再由我们实现。
+- 样式用 `EditorView.theme` + `HighlightStyle`，色值取知识库那一套（`#14161a` 底、`#9cc7ff` 关键字、`#9fd0a8` 字符串、`#c9b48a` 数字与预处理、`#8b96a8` 注释）。
+
+三条教训：
+
+1. **编辑器是内核，不是界面**。自己写一套"能打字的高亮框"要补的东西是光标、撤销、选区、搜索、括号、缩进……补不完；把内核换成 CodeMirror 6 之后，删掉的代码比新增的多。
+2. **宿主的面板样式表会打到内核内部的元素上**。旧的 `.d32-page input, .d32-page textarea { … !important }` 把 CodeMirror 的隐藏输入框也刷成了不透明底、系统字体——正是 S240「框选才看得见」的同源问题。改成 `:not([class*="cm-"])` 之后，内核自己的样式才说了算。
+3. **静态资源走 exact 路由 + query**。没有去赌 `kind: "prefix"` 这类未验证的分发能力；`readStaticFile()` 自己做白名单、体积上限和越界判定，测试里连 `../outside.js` 和 `/etc/passwd` 都钉住了。
+
 ### 二百二十二、撤回不是"把字换回去"，是把人放回改动的地方（S247）
 
 用户报了很具体的一条：在下面几行打完字按 Ctrl+Z，字确实撤回去了，但光标跳到了文件最上面。原因写在代码里——撤回分支把落点硬写成 `{ line: 0, column: 0 }`，重画后按这个位置还原光标，人就被拎回开头。
