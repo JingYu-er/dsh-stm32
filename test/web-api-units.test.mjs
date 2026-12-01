@@ -383,6 +383,29 @@ test("GET /source：读工程内源码的上下文；越界路径 400", async ()
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("GET /projects 同一个工程只列一次，索引里的相对路径与扫描结果合并（S237）", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-web-proj-"));
+  fs.mkdirSync(path.join(dir, "alpha"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "alpha", "alpha.ioc"), "Mcu.Name=STM32F103C8T6\n", "utf8");
+  fs.mkdirSync(path.join(dir, ".dsh-stm32"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, ".dsh-stm32", "workspace.conf"),
+    "version=1\nproject=alpha\nproject=./alpha\n",
+    "utf8",
+  );
+  const deps = { subprocess: fakeSubprocess, env: {} };
+
+  const res = await handleWebApi({
+    method: "GET",
+    path: WEB_API_PREFIX + "/projects",
+    query: { root: dir },
+    deps,
+  });
+  assert.equal(res.status, 200);
+  const dirs = res.body.projects.entries.map((item) => item.dir.toLowerCase().replace(/\\/gu, "/"));
+  assert.equal(dirs.filter((item) => item.endsWith("/alpha")).length, 1, "同一个工程只出现一次");
+});
+
 test("GET /files 与 /file：文件树剪掉构建产物，代码区只读工程内文本（S229）", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-web-tree-"));
   fs.mkdirSync(path.join(dir, "Core", "Src"), { recursive: true });

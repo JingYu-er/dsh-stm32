@@ -33,8 +33,8 @@ test("工作台是三栏：左文件树、中代码区、右会话栏（S229）"
   assert.ok(source.includes("function FileTree("), "左栏文件树要有独立组件");
   assert.ok(source.includes("function CodeView("), "中栏代码区要有独立组件");
   assert.ok(source.includes("function useFiles("), "文件清单与当前文件的读取要收在一处");
-  assert.ok(source.includes('callApi("GET", "files")'), "左栏的文件树要读 /files");
-  assert.ok(source.includes('callApi("GET", "file?file="'), "中栏代码区要读 /file");
+  assert.ok(source.includes('callApi("GET", "files?projectDir="'), "左栏的文件树要读 /files（带工程目录）");
+  assert.ok(source.includes('"file?file=" + encodeURIComponent(path)'), "中栏代码区要读 /file");
   assert.ok(source.includes('"工程文件"'), "左栏标题");
   assert.ok(source.includes('"状态"'), "状态页要能由活动条切进来");
   assert.ok(source.includes('className: "d32-workbench"'), "工作台外壳");
@@ -61,6 +61,13 @@ test("页签能同时开多个文件，关掉激活的那个才换正文（S232�
   assert.ok(source.includes("rest[index] ?? rest[index - 1] ?? \"\""), "关掉激活页签后优先接右邻居");
 });
 
+test("切工程以后文件树跟着换：列表与正文都带 projectDir（S237）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes('"files?projectDir=" + encodeURIComponent(projectDir)'), "文件列表带工程目录");
+  assert.ok(source.includes('"&projectDir=" + encodeURIComponent(projectDir)'), "正文也带工程目录");
+  assert.ok(source.includes("}, [projectDir]);"), "取正文的依赖里有 projectDir，切工程要重取");
+});
+
 test("CodeView 的 hook 都在分支之前，切换空态不会改钩子数量（S236）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   const start = source.indexOf("function CodeView(props)");
@@ -79,7 +86,8 @@ test("代码区能编辑：草稿、脏标记、Ctrl+S 保存与取消（S233）
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(source.includes("const [drafts, setDrafts] = useState({});"), "草稿按文件存");
   assert.ok(source.includes("dirty: editing && draft !== savedText"), "没保存过才算脏");
-  assert.ok(source.includes("callApi(\"POST\", \"file\", { file: current, text: draft })"), "保存走 POST /file");
+  assert.ok(source.includes('callApi("POST", "file?projectDir="'), "保存走 POST /file（带工程目录）");
+  assert.ok(source.includes('{ file: current, text: draft }'), "保存要带文件名与草稿");
   assert.ok(source.includes("dirtyFiles: Object.keys(drafts)"), "每个文件各自记脏");
   assert.ok(source.includes("delete next[path];"), "关页签要把那份草稿一起丢掉");
   assert.ok(source.includes("onChange(event.target.value)"), "输入框要把内容写回草稿");
