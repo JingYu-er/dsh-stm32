@@ -1128,6 +1128,13 @@ window.__ModuleLoader__.load({
       ".d32-crumb { color: #8b96a8 !important; border-bottom: 1px solid #2a2e36 !important; background: #14161a !important; opacity: 1 !important; font-family: ui-monospace, Consolas, monospace !important; font-size: 11.5px !important; }",
       ".d32-code { background: #14161a !important; color: #dbe3ef !important; }",
       ".d32-edit { counter-reset: d32-line; }",
+      ".d32-edit-line .t-comment { color: color-mix(in srgb, currentColor 52%, transparent) !important; font-style: italic; }",
+      ".d32-edit-line .t-preproc { color: #c9b48a !important; }",
+      ".d32-edit-line .t-string { color: #9fd0a8 !important; }",
+      ".d32-edit-line .t-number { color: #c9b48a !important; }",
+      ".d32-edit-line .t-keyword { color: #9cc7ff !important; font-weight: 600; }",
+      ".d32-edit-line .t-type { color: #9cc7ff !important; }",
+      ".d32-edit-line .t-literal { color: #9cc7ff !important; font-style: italic; }",
       ".d32-edit-line::before { counter-increment: d32-line; content: counter(d32-line); display: inline-block; width: 52px; padding-right: 12px; text-align: right; color: #8b96a8; opacity: 0.55; user-select: none; pointer-events: none; }",
       ".d32-dock { background: #14161a !important; border-top: 1px solid #2a2e36 !important; }",
       ".d32-dock [data-tab] { background: transparent !important; border: 1px solid transparent !important; border-radius: 6px !important; margin: 4px 2px !important; padding: 0 10px !important; color: #8b96a8 !important; font-family: system-ui, \"Segoe UI\", sans-serif !important; font-size: 12px !important; letter-spacing: 0 !important; }",
@@ -5672,6 +5679,49 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /** 渲染出错时留在页面上说明原因，而不是让宿主把整块视图卸掉（S246）。 */
+    /* 真 React 里错误边界必须是 class 组件；测试用的最小 React 桩没有 Component，这里降级成普通 class 不至于整块挂掉。 */
+    const ViewBoundaryBase =
+      React.Component === undefined || React.Component === null
+        ? class {
+            constructor(props) {
+              this.props = props;
+            }
+          }
+        : React.Component;
+
+    class ViewBoundary extends ViewBoundaryBase {
+      constructor(props) {
+        super(props);
+        this.state = { message: "" };
+      }
+
+      static getDerivedStateFromError(error) {
+        const message = error !== null && error !== undefined && typeof error.message === "string" ? error.message : String(error);
+        return { message: message };
+      }
+
+      render() {
+        if (this.state.message !== "") {
+          return e(
+            "div",
+            {
+              style: {
+                padding: "12px 14px",
+                color: D32_ERR,
+                fontFamily: D32_FONT_CODE,
+                fontSize: "12px",
+                lineHeight: "1.7",
+                whiteSpace: "pre-wrap",
+              },
+            },
+            "调试台渲染出错：" + this.state.message,
+          );
+        }
+        return this.props.children === undefined ? null : this.props.children;
+      }
+    }
+
     /** 工程文件清单与当前文件（S229）：左栏文件树与中栏代码区共用一份状态。 */
     function useFiles(projectDir) {
       const [list, setList] = useState(null);
@@ -6629,6 +6679,44 @@ window.__ModuleLoader__.load({
       );
     }
 
+    const EDIT_TOKEN_CLASS = {
+      comment: "t-comment",
+      preproc: "t-preproc",
+      string: "t-string",
+      number: "t-number",
+      keyword: "t-keyword",
+      type: "t-type",
+      literal: "t-literal",
+    };
+
+    function editEscape(text) {
+      return text.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
+    }
+
+    /** 一行代码 → 一段 HTML（S246）：浏览器改 DOM、我们只负责画，不让 React 去和浏览器抢同一棵子树。 */
+    function editLineHtml(text, tokens) {
+      if (text === "") return "<br>";
+      return tokens
+        .map((token) => {
+          const escaped = editEscape(token.text);
+          const name = EDIT_TOKEN_CLASS[token.kind];
+          return name === undefined ? escaped : '<span class="' + name + '">' + escaped + "</span>";
+        })
+        .join("");
+    }
+
+    /** 把整份草稿画进编辑区：只在 DOM 里的文本和草稿不一致时调（选文件、撤销、Tab 缩进之后）。 */
+    function paintEditor(root, text) {
+      if (root === null || root === undefined) return;
+      let inComment = false;
+      const html = text.split("\n").map((line, index) => {
+        const result = cTokens(line, inComment);
+        inComment = result.inComment;
+        return '<div class="d32-edit-line" data-line="' + String(index) + '">' + editLineHtml(line, result.tokens) + "</div>";
+      });
+      root.innerHTML = html.join("");
+    }
+
     /**
      * 单层可编辑代码区（S240）：contentEditable 里一行一个 div，行内是着色 span。
      * 没有透明输入层，所以不会被样式表刷成看不见；撤销用自带历史栈，浏览器原生撤销在重绘后不可靠。
@@ -6639,15 +6727,6 @@ window.__ModuleLoader__.load({
       const rootRef = React.useRef(null);
       const caretRef = React.useRef(null);
       const historyRef = React.useRef({ stack: [draft], index: 0 });
-      const rows = React.useMemo(() => {
-        let inComment = false;
-        return draft.split("\n").map((text, index) => {
-          const result = cTokens(text, inComment);
-          inComment = result.inComment;
-          return { key: index, text: text, tokens: result.tokens };
-        });
-      }, [draft]);
-
       const readLines = () => {
         const root = rootRef.current;
         if (root === null) return null;
@@ -6671,7 +6750,11 @@ window.__ModuleLoader__.load({
       };
 
       React.useLayoutEffect(() => {
-        editRestoreCaret(rootRef.current, caretRef.current);
+        const root = rootRef.current;
+        if (root === null) return;
+        /* 浏览器自己改过的 DOM 不要去 reconcile（S246）：文本一致就不重画，只在外部换了内容时整份重刷。 */
+        if (readLines() !== draft || root.childNodes.length === 0) paintEditor(root, draft);
+        editRestoreCaret(root, caretRef.current);
       }, [draft]);
 
       const onInput = () => {
@@ -6774,13 +6857,7 @@ window.__ModuleLoader__.load({
             caretColor: "#9cc7ff",
           },
         },
-        rows.map((row) =>
-          e(
-            "div",
-            { key: row.key, "data-line": row.key, className: "d32-edit-line", style: { minHeight: "19px" } },
-            row.text === "" ? e("br", { key: "br" }) : tokenSpans(row.tokens, "e" + String(row.key)),
-          ),
-        ),
+        /* 子节点由 paintEditor 直接写，React 不参与：contentEditable 里的 DOM 归浏览器改（S246）。 */
       );
     }
     function CodeView(props) {
@@ -7181,7 +7258,7 @@ window.__ModuleLoader__.load({
       const panels = [];
       if (collapsed.channels !== true) {
         panels.push(
-          e(Channels, {
+          e(ViewBoundary, { key: "boundary" }, e(Channels, {
             key: "channels",
             tab: tab,
             setTab: setTab,
@@ -7214,7 +7291,7 @@ window.__ModuleLoader__.load({
             },
             onCollapse: () => updateLayout({ collapsed: Object.assign({}, collapsed, { channels: true }) }),
             flex: "1 1 auto",
-          }),
+          }))
         );
       }
 

@@ -195,7 +195,12 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
       if (Array.isArray(node)) return node.map(renderText).join(" ");
       // 真 React 会把 children 塞进 props.children；桩把它留在 node.children，
       // 展开组件时补回去，否则面板正文（DebugPanel 的 props.children）会被吞掉。
-      if (typeof node.type === "function") return renderText(node.type(Object.assign({}, node.props, { children: node.children })));
+      const props = Object.assign({}, node.props, { children: node.children });
+      // class 组件（错误边界）不能直接当函数调：先实例化再取 render() 的结果。
+      if (typeof node.type === "function" && typeof node.type.prototype?.render === "function") {
+        return renderText(new node.type(props).render());
+      }
+      if (typeof node.type === "function") return renderText(node.type(props));
       return renderText(node.children);
     };
     const text = renderText(debug.component({}));
@@ -418,6 +423,26 @@ test("右栏就是本会话的镜像：读宿主会话事件、发送走会话�
   assert.match(CLIENT, /const steps = mine === true \|\| !Array\.isArray\(message\.steps\) \? \[\] : message\.steps;/u);
   assert.match(CLIENT, /children: steps\.map\(\(step, stepIndex\) =>/u);
 
+});
+
+test("编辑区不让 React 去和浏览器抢同一棵子树（S246）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+
+  // 打字后浏览器改的是 contentEditable 里的 DOM；React 若同时 reconcile 同一批节点会抛错、整块视图被卸掉。
+  assert.match(CLIENT, /function paintEditor\(root, text\)/u, "内容由 paintEditor 直接写进 DOM");
+  assert.match(CLIENT, /root\.innerHTML = html\.join\(""\);/u);
+  assert.match(CLIENT, /if \(readLines\(\) !== draft \|\| root\.childNodes\.length === 0\) paintEditor\(root, draft\);/u);
+  assert.match(CLIENT, /子节点由 paintEditor 直接写，React 不参与/u);
+  assert.match(CLIENT, /function editLineHtml\(text, tokens\)/u, "行内着色用 HTML 字符串拼，不再用 tokenSpans");
+  assert.match(CLIENT, /class="' \+ name \+ '">' \+ escaped/u);
+  // 着色走类名，颜色在注入的样式表里。
+  assert.match(CLIENT, /\.d32-edit-line \.t-keyword \{ color: #9cc7ff !important; font-weight: 600; \}/u);
+
+  // 一处渲染出错只该显示原因，不该把整页拆掉。
+  assert.match(CLIENT, /class ViewBoundary extends ViewBoundaryBase/u);
+  assert.match(CLIENT, /static getDerivedStateFromError\(error\)/u);
+  assert.match(CLIENT, /调试台渲染出错：/u);
+  assert.match(CLIENT, /e\(ViewBoundary, \{ key: "boundary" \}, e\(Channels, \{/u);
 });
 
 test("调试台一打开右侧会话栏就在，活动条能收起再拉出（S243）", () => {

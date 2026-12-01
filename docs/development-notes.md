@@ -5947,6 +5947,22 @@ DSH 0.2.2-rc.1 把工具 JSON Schema 压成固定子集，违规在**注册期**
 - 又一次踩到的坑：README 是 **CRLF**，脚本里用 `\n` 拼表去 `includes` 永远不命中（`Error: zh table`）。跨工具改 Markdown 一律先读首行判 EOL，再用同一个行尾拼接。
 
 数字：`client/client.js` 5203 → **5508 行**；87 套件 / **1180 pass / 0 fail**；包体 **2258.9 KB / 386 文件**（解包 16,818.5 KB）。
+### 二百二十一、contentEditable 里别让 React 和浏览器抢同一棵子树（S246）
+
+在调试台的代码区打一个空格，整块视图消失、宿主会话区的聊天框反而冒出来。这是 React 渲染崩溃把整棵子树卸掉的典型症状：编辑区是 `contentEditable`，打字改的是浏览器自己生成的 DOM 节点；我们每次 `onInput` 都把文本写回 state，React 在下一次 render 里按自己的旧树去移除/插入同一批节点，遇到"节点已不是这个父节点的孩子"就抛错。
+
+修法不是加 `key` 或 `shouldComponentUpdate`，而是**让 React 不管这棵子树**：
+
+- 编辑区渲染成一个空容器（没有 children），内容由 `paintEditor(root, draft)` 直接写 `innerHTML`；
+- 只在「DOM 里的文本和草稿不一致」时重画（换文件、撤销、Tab 缩进之后），一致就一个字节都不动，光标与撤销都交给浏览器；
+- 行内着色因此改成 HTML 字符串（`editLineHtml` + `.t-keyword` 这类类名），不再返回 React 元素——`tokenSpans` 只留给只读视图用。
+- 顺手加了 `ViewBoundary`（class 组件的错误边界）：真渲染出错时在页面上写出原因，而不是让宿主把整块视图换掉、留下一片空白和宿主的输入框。
+
+两条教训：
+
+1. 手写 bundle 里的最小 React 桩没有 `Component`，错误边界要写成「`React.Component` 缺失时降级成普通 class」，否则所有渲染测试都会 `Class extends value undefined`；测试的 `renderText` 也要能实例化 class 组件。
+2. 「视图莫名消失 + 出现宿主输入框」不是布局问题，先按渲染崩溃查；`contentEditable`、`dangerouslySetInnerHTML`、第三方 widget 三处最容易踩。
+
 ### 二百二十、一条助手消息是一个回合，不是一个 step（S245）
 
 右栏只显示「思考与工具调用 · 2 步」、正文几乎不出现，最初以为是渲染把正文吞了。实测一份真实会话日志（1,911 条事件、157 条 `assistant/message`）后结论相反：**157 条里只有 4 条带 `text` 块**，其余全是 `reasoning` + `tool-call`，正文只落在每个回合的最后一步。按「一条事件一条消息」投影，一屏就全是折叠、正文被埋在最后一个折叠之后。
