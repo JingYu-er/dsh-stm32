@@ -423,4 +423,9 @@ test("调试台一打开右侧会话栏就在，活动条能收起再拉出（S2
   assert.match(CLIENT, /wb\.update\(\{ rightOpen: wb\.layout\.rightOpen !== true \}\)/u);
   assert.match(CLIENT, /onClose: \(\) => wb\.update\(\{ rightOpen: false \}\)/u);
   assert.match(CLIENT, /title: "本会话的对话（与对话页同一条历史）"/u);
+  // 存档键换代 + 标题条上的开关（S244）：老存档里存过 rightOpen:false，换键后新默认值才生效；
+  // 活动条不可见或没找到时，标题条也有一个能开合右栏的按钮。
+  assert.match(CLIENT, /const WB_LAYOUT_KEY = "dsh-stm32:workbench:v2";/u);
+  assert.match(CLIENT, /className: "d32-chat-toggle"/u);
+  assert.match(CLIENT, /onToggleChat: \(\) => wb\.update\(\{ rightOpen: wb\.layout\.rightOpen !== true \}\)/u);
 });
