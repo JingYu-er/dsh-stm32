@@ -837,7 +837,7 @@ const fake = {
 | `src/tools/` | 29 个文件 / 37 个注册工具 / 10,700 行 |
 | `src/engine/` | 114 个 `.ts` / 42,003 行 |
 | `src/data/` | 18 个 `.ts` / 9,291 行 |
-| `client/client.js` | 6,544 行（手写浏览器 bundle） |
+| `client/client.js` | 6,548 行（手写浏览器 bundle） |
 | HTTP 路由 | 52 条（`WEB_API_PATHS`） |
 | 单测 | 87 个套件 / 1180 pass / 0 fail |
 | 包体 | 2,279.9 KB / 386 文件（解包 16,901.2 KB，护栏 3,906.3 KB） |
