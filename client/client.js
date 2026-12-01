@@ -4752,7 +4752,7 @@ window.__ModuleLoader__.load({
               className: "d32-sidebar",
               style: {
                 flex: "0 0 " + String(wb.layout.sidebar) + "px",
-                minWidth: "240px",
+                minWidth: "120px",
                 display: "flex",
                 flexDirection: "column",
                 overflow: "hidden",
@@ -4774,12 +4774,20 @@ window.__ModuleLoader__.load({
               },
               sideTitle,
             ),
-            e("div", { key: "content", style: { flex: "1 1 auto", minHeight: 0, overflow: "auto", padding: "10px 12px" } }, sideContent),
+            e(
+              "div",
+              {
+                key: "content",
+                className: "d32-sidebar-body",
+                style: { flex: "1 1 auto", minHeight: 0, overflow: "auto", overflowX: "auto", padding: "10px 12px" },
+              },
+              sideContent,
+            ),
           ),
           e(WbResizer, {
             key: "resize-side",
             title: "拖动改侧栏宽度",
-            onPointerDown: wb.startDrag("sidebar", "x", 180, 560),
+            onPointerDown: wb.startDrag("sidebar", "x", 120, 560),
           }),
           e(
             "div",
@@ -4890,7 +4898,7 @@ window.__ModuleLoader__.load({
                 e(WbResizer, {
                   key: "resize-right",
                   title: "拖动改会话栏宽度",
-                  onPointerDown: wb.startDrag("right", "x", 220, 640),
+                  onPointerDown: wb.startDrag("right", "x", 120, 640),
                 }),
                 e(
                   "div",
@@ -5373,7 +5381,7 @@ window.__ModuleLoader__.load({
         return {
           sidebar: clampNumber(parsed.sidebar, 240, 520, base.sidebar),
           dock: clampNumber(parsed.dock, 120, 480, base.dock),
-          right: clampNumber(parsed.right, 240, 560, base.right),
+          right: clampNumber(parsed.right, 120, 560, base.right),
           rightOpen: parsed.rightOpen === true,
           dockOpen: parsed.dockOpen === true,
         };
@@ -5815,7 +5823,7 @@ window.__ModuleLoader__.load({
       }
       return e(
         "div",
-        { style: { display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 } },
+        { style: { display: "flex", flexDirection: "column", gap: "2px", minWidth: "max-content" } },
         props.error !== "" ? e("div", { style: { color: D32_ERR, fontSize: "12px" } }, props.error) : null,
         props.files === null ? e("div", { style: { opacity: 0.6, fontSize: "12px" } }, "读取文件清单…") : null,
         groups.map((group) =>
@@ -5830,13 +5838,14 @@ window.__ModuleLoader__.load({
                 onClick: () => setFolded((prev) => Object.assign({}, prev, { [group.dir]: !prev[group.dir] })),
                 style: {
                   display: "block",
-                  width: "100%",
+                  minWidth: "100%",
                   textAlign: "left",
                   background: "none",
                   border: "none",
                   color: "inherit",
                   cursor: "pointer",
                   padding: "3px 0",
+                  whiteSpace: "nowrap",
                   font: "inherit",
                   fontSize: "11px",
                   letterSpacing: "0.04em",
@@ -5859,7 +5868,7 @@ window.__ModuleLoader__.load({
                       title: item.path,
                       style: {
                         display: "block",
-                        width: "100%",
+                        minWidth: "100%",
                         textAlign: "left",
                         background: item.path === props.current ? "var(--dsw-alias-interactive-bg-hover)" : "none",
                         border: "none",
@@ -5869,8 +5878,6 @@ window.__ModuleLoader__.load({
                         font: "inherit",
                         fontSize: "12px",
                         whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
                       },
                     },
                     item.path.slice(group.dir === "（工程根目录）" ? 0 : group.dir.length + 1),

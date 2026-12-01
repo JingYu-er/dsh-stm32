@@ -85,6 +85,16 @@ test("调试台按 VSCode 的习惯给了快捷键，设置页能显示与调整
   assert.ok(source.includes('gridTemplateColumns: "190px minmax(0, 1fr) 96px"'), "快捷键表三列，键位与说明不能竖排（S238）");
 });
 
+test("右栏能拖到很窄，侧栏窄到放不下文件名时能左右滑（S241）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes("right: clampNumber(parsed.right, 120, 560, base.right),"), "右栏下限减到 120");
+  assert.ok(source.includes('wb.startDrag("right", "x", 120, 640)'), "拖拽也允许到 120");
+  assert.ok(source.includes('onPointerDown: wb.startDrag("sidebar", "x", 120, 560)'), "侧栏下限同步到 120");
+  assert.ok(source.includes('minWidth: "max-content"'), "文件树按内容宽度排，长文件名不被省略号截断");
+  assert.ok(source.includes('className: "d32-sidebar-body"'), "侧栏正文有自己的滚动容器");
+  assert.ok(source.includes('overflowX: "auto"'), "窄了出现横向滚动条");
+  assert.ok(!source.includes('textOverflow: "ellipsis",\n                      },'), "文件名不再用省略号");
+});
 test("CodeView 的 hook 都在分支之前，切换空态不会改钩子数量（S236）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   const start = source.indexOf("function CodeView(props)");
