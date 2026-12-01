@@ -5947,6 +5947,19 @@ DSH 0.2.2-rc.1 把工具 JSON Schema 压成固定子集，违规在**注册期**
 - 又一次踩到的坑：README 是 **CRLF**，脚本里用 `\n` 拼表去 `includes` 永远不命中（`Error: zh table`）。跨工具改 Markdown 一律先读首行判 EOL，再用同一个行尾拼接。
 
 数字：`client/client.js` 5203 → **5508 行**；87 套件 / **1180 pass / 0 fail**；包体 **2258.9 KB / 386 文件**（解包 16,818.5 KB）。
+### 二百一十五、代码区改成单层 contentEditable：两层叠的方案在宿主里站不住（S240）
+
+现象：调试台的代码区平时看不见字，**只有拖选出来的部分才显示**；`Ctrl+Z` 也撤不回来。
+
+- 根因一（看不见）：编辑区是「透明 textarea 叠在高亮 `<pre>` 上」，文字由下层 `<pre>` 显示。但注入样式的通用规则 `.d32-page input, .d32-page select, .d32-page textarea { … font-family: system-ui … !important }` 把 textarea 的字体换成了系统字体——实测 `getComputedStyle` 里是 `system-ui, "Segoe UI", sans-serif`，而 `<pre>` 是等宽字体。两层度量不同，行高与字符宽全错开；透明 textarea 的选区是浏览器自己画的，所以「框选能看见、平时看不见」。
+- 根因二（撤不回）：`Ctrl+Z` 原来指望浏览器原生撤销，但每次 `onChange` 都让 React 重绘、把 `value` 重新灌回 textarea，原生撤销栈被清空。
+- 修法：改成**单层 `contentEditable`**。一行一个 `div[data-line]`，行内是着色 `span`（`cTokens` 照旧），文字直接可见；行号用 CSS 计数器画在 `::before` 里（`counter-increment`），不进 DOM 文本，光标落不到号码上；撤销自带历史栈（`historyRef` 最多 200 条），`Ctrl+Z`/`Ctrl+Y` 走自己的栈，不再依赖浏览器。
+- 光标还原是这套写法的命门：`contentEditable` 每次重绘都会丢光标，所以 `onInput` 先用 `editCaretFromDom(root)` 记住「第几行第几列」，`useLayoutEffect` 里再用 `editRestoreCaret(root, caret)` 放回去——必须在上屏之前（`useLayoutEffect` 而不是 `useEffect`），否则会看到光标跳一下。
+- 两个 contentEditable 的坑：①浏览器会往文本里塞不换行空格（`&nbsp;`），读回时要 `replace(/\u00a0/gu, " ")`，否则保存出去的源码带 NBSP；②粘贴是异步的，`onPaste` 里直接读 DOM 拿不到新内容，要 `setTimeout(onInput, 0)`。
+- 取证方法也值得记：先在 `node` 里直接跑 `cTokens` 排除解析层，再用 `ego-browser` 打开一个手写探针页（把 `DEBUG_CSS` 从源码里 `eval` 出来、拼进 `<style>`），逐项比对 `getComputedStyle` 与 `elementsFromPoint`。探针的 DOM 必须和真实结构逐层对齐——第一版探针漏了 `.d32-edit-wrap { display: flex }`，于是「槽位跑到行号下面」，结论差点跑偏。
+
+数字：`client/client.js` 6,740 → **6,825 行**；87 套件 / **1187 pass / 0 fail**；包体 **2,287.8 KB / 386 文件**（解包 16,926.8 KB）。
+
 ### 二百一十四、整页被压成一条，是因为页面还在用 grid 模板（S239）
 
 现象：调试台时不时整块缩成 200 px 宽的一条——标题条只剩版本号、活动条被压到每字一行、侧栏文字在右边缘被硬裁，右边一大片是空的。

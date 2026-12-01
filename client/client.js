@@ -1105,7 +1105,8 @@ window.__ModuleLoader__.load({
       ".d32-page input, .d32-page select, .d32-page textarea { background: #1b1f26 !important; border: 1px solid #333a45 !important; border-radius: 6px !important; color: #e6e6e6 !important; font-family: system-ui, \"Segoe UI\", sans-serif !important; font-size: 12px !important; padding: 4px 8px !important; }",
       ".d32-page input:focus, .d32-page select:focus, .d32-page textarea:focus { outline: none !important; border-color: #9cc7ff !important; }",
       /* 代码区的输入层必须完全透明，否则会盖住背后的高亮层（S236）。 */
-      ".d32-page textarea.d32-code-edit { background: transparent !important; border: 0 !important; border-radius: 0 !important; color: transparent !important; -webkit-text-fill-color: transparent !important; padding: 8px 12px 24px 0 !important; }",
+      /* 两层必须同字体：通用 input/textarea 规则把字体钉成系统字体，内联 monospace 会被 !important 盖掉（S240）。 */
+      ".d32-page textarea.d32-code-edit { background: transparent !important; border: 0 !important; border-radius: 0 !important; color: transparent !important; -webkit-text-fill-color: transparent !important; padding: 8px 12px 24px 0 !important; font-family: ui-monospace, Consolas, monospace !important; font-size: 12px !important; line-height: 19px !important; letter-spacing: 0 !important; tab-size: 2 !important; white-space: pre !important; overflow-wrap: normal !important; word-break: normal !important; }",
       ".d32-page textarea.d32-code-edit:focus { border: 0 !important; outline: none !important; }",
       ".d32-page textarea.d32-code-edit::selection { background: #263041 !important; color: transparent !important; }",
       ".d32-titlebar { background: #14161a !important; border-bottom: 1px solid #2a2e36 !important; }",
@@ -1125,6 +1126,8 @@ window.__ModuleLoader__.load({
       ".d32-editor-tabs button { background: transparent !important; border: 0 !important; color: #8b96a8 !important; padding: 0 6px !important; }",
       ".d32-crumb { color: #8b96a8 !important; border-bottom: 1px solid #2a2e36 !important; background: #14161a !important; opacity: 1 !important; font-family: ui-monospace, Consolas, monospace !important; font-size: 11.5px !important; }",
       ".d32-code { background: #14161a !important; color: #dbe3ef !important; }",
+      ".d32-edit { counter-reset: d32-line; }",
+      ".d32-edit-line::before { counter-increment: d32-line; content: counter(d32-line); display: inline-block; width: 52px; padding-right: 12px; text-align: right; color: #8b96a8; opacity: 0.55; user-select: none; pointer-events: none; }",
       ".d32-dock { background: #14161a !important; border-top: 1px solid #2a2e36 !important; }",
       ".d32-dock [data-tab] { background: transparent !important; border: 1px solid transparent !important; border-radius: 6px !important; margin: 4px 2px !important; padding: 0 10px !important; color: #8b96a8 !important; font-family: system-ui, \"Segoe UI\", sans-serif !important; font-size: 12px !important; letter-spacing: 0 !important; }",
       ".d32-dock [data-tab]:hover { color: #cfe3ff !important; background: #1d222b !important; }",
@@ -6053,6 +6056,220 @@ window.__ModuleLoader__.load({
     }
 
     /** 中栏：只读代码区，带行号与 C 语法高亮（S229 → S230）。 */
+    /** 从 DOM 选区读出「第几行、第几列」（S240）：单层编辑靠它把光标还原到原处。 */
+    function editCaretFromDom(root) {
+      if (root === null || typeof window === "undefined" || window.getSelection === undefined) return null;
+      const selection = window.getSelection();
+      if (selection === null || selection.rangeCount === 0) return null;
+      const range = selection.getRangeAt(0);
+      let host = range.startContainer;
+      while (host !== null && host !== root && (host.nodeType !== 1 || host.getAttribute("data-line") === null)) host = host.parentNode;
+      if (host === null || host === root) return null;
+      const line = Number(host.getAttribute("data-line"));
+      let column = 0;
+      const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT, null);
+      let node = walker.nextNode();
+      while (node !== null) {
+        if (node === range.startContainer) {
+          column += range.startOffset;
+          return { line: line, column: column };
+        }
+        column += node.textContent.length;
+        node = walker.nextNode();
+      }
+      return { line: line, column: host.textContent.length };
+    }
+
+    /** 把光标放回第 line 行的第 column 个字符（S240）。 */
+    function editRestoreCaret(root, caret) {
+      if (root === null || caret === null || typeof window === "undefined" || window.getSelection === undefined) return;
+      const rows = root.querySelectorAll("[data-line]");
+      if (rows.length === 0) return;
+      const host = rows[Math.min(caret.line, rows.length - 1)];
+      const range = document.createRange();
+      const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT, null);
+      const nodes = [];
+      let node = walker.nextNode();
+      while (node !== null) {
+        nodes.push(node);
+        node = walker.nextNode();
+      }
+      let left = caret.column;
+      let placed = false;
+      for (const item of nodes) {
+        const length = item.textContent.length;
+        if (left <= length) {
+          range.setStart(item, left);
+          placed = true;
+          break;
+        }
+        left -= length;
+      }
+      if (placed === false) {
+        range.selectNodeContents(host);
+        range.collapse(false);
+      } else {
+        range.collapse(true);
+      }
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+
+    /**
+     * 单层可编辑代码区（S240）：contentEditable 里一行一个 div，行内是着色 span。
+     * 没有透明输入层，所以不会被样式表刷成看不见；撤销用自带历史栈，浏览器原生撤销在重绘后不可靠。
+     */
+    function EditSurface(props) {
+      const draft = props.draft === undefined ? "" : props.draft;
+      const tabSize = props.tabSize === undefined ? 4 : props.tabSize;
+      const rootRef = React.useRef(null);
+      const caretRef = React.useRef(null);
+      const historyRef = React.useRef({ stack: [draft], index: 0 });
+      const rows = React.useMemo(() => {
+        let inComment = false;
+        return draft.split("\n").map((text, index) => {
+          const result = cTokens(text, inComment);
+          inComment = result.inComment;
+          return { key: index, text: text, tokens: result.tokens };
+        });
+      }, [draft]);
+
+      const readLines = () => {
+        const root = rootRef.current;
+        if (root === null) return null;
+        const lines = [];
+        const nodes = root.querySelectorAll("[data-line]");
+        for (let index = 0; index < nodes.length; index += 1) lines.push(nodes[index].textContent.replace(/\u00a0/gu, " "));
+        return lines.join("\n");
+      };
+
+      const rememberHistory = (text) => {
+        const history = historyRef.current;
+        if (history.stack[history.index] === text) return;
+        history.stack = history.stack.slice(0, history.index + 1).concat([text]).slice(-200);
+        history.index = history.stack.length - 1;
+      };
+
+      const applyText = (text, caret) => {
+        caretRef.current = caret;
+        rememberHistory(text);
+        if (props.onChange !== undefined) props.onChange(text);
+      };
+
+      React.useLayoutEffect(() => {
+        editRestoreCaret(rootRef.current, caretRef.current);
+      }, [draft]);
+
+      const onInput = () => {
+        const root = rootRef.current;
+        const text = readLines();
+        if (root === null || text === null) return;
+        caretRef.current = editCaretFromDom(root);
+        if (text === draft) return;
+        rememberHistory(text);
+        if (props.onChange !== undefined) props.onChange(text);
+      };
+
+      const offsetOf = (caret) => {
+        if (caret === null) return draft.length;
+        const lines = draft.split("\n");
+        let offset = 0;
+        for (let index = 0; index < caret.line && index < lines.length; index += 1) offset += lines[index].length + 1;
+        return Math.min(draft.length, offset + Math.min(caret.column, (lines[caret.line] ?? "").length));
+      };
+
+      const onKeyDown = (event) => {
+        const meta = event.ctrlKey || event.metaKey;
+        const key = event.key.toLowerCase();
+        if (meta && key === "s") {
+          event.preventDefault();
+          if (props.onSave !== undefined) props.onSave();
+          return;
+        }
+        if (meta && key === "w") {
+          event.preventDefault();
+          if (props.onCloseTab !== undefined) props.onCloseTab();
+          return;
+        }
+        if (event.ctrlKey && event.key === "Tab") {
+          event.preventDefault();
+          if (props.onNextTab !== undefined) props.onNextTab();
+          return;
+        }
+        if (meta && (key === "z" || key === "y")) {
+          event.preventDefault();
+          const history = historyRef.current;
+          const back = key === "y" || event.shiftKey === true;
+          const next = back ? Math.min(history.stack.length - 1, history.index + 1) : Math.max(0, history.index - 1);
+          if (next === history.index) return;
+          history.index = next;
+          const text = history.stack[next];
+          caretRef.current = { line: 0, column: 0 };
+          if (props.onChange !== undefined) props.onChange(text);
+          return;
+        }
+        if (event.key === "Tab") {
+          event.preventDefault();
+          const caret = editCaretFromDom(rootRef.current);
+          const at = offsetOf(caret);
+          const pad = " ".repeat(tabSize);
+          if (event.shiftKey === true) {
+            let back = 0;
+            while (back < tabSize && draft[at - 1 - back] === " ") back += 1;
+            if (back === 0) return;
+            const next = draft.slice(0, at - back) + draft.slice(at);
+            applyText(next, { line: caret === null ? 0 : caret.line, column: Math.max(0, (caret === null ? 0 : caret.column) - back) });
+            return;
+          }
+          const next = draft.slice(0, at) + pad + draft.slice(at);
+          applyText(next, { line: caret === null ? 0 : caret.line, column: (caret === null ? 0 : caret.column) + pad.length });
+          return;
+        }
+      };
+
+      return e(
+        "div",
+        {
+          className: "d32-edit",
+          ref: rootRef,
+          contentEditable: true,
+          suppressContentEditableWarning: true,
+          spellCheck: false,
+          role: "textbox",
+          "aria-multiline": "true",
+          "aria-label": "代码编辑区",
+          onInput: onInput,
+          onKeyDown: onKeyDown,
+          onPaste: () => {
+            window.setTimeout(onInput, 0);
+          },
+          style: {
+            flex: "1 1 auto",
+            minHeight: 0,
+            minWidth: 0,
+            overflow: "auto",
+            padding: "8px 12px 24px 0",
+            background: "#14161a",
+            color: "#e6e6e6",
+            fontFamily: D32_FONT_CODE,
+            fontSize: "12px",
+            lineHeight: "19px",
+            whiteSpace: "pre",
+            tabSize: tabSize,
+            outline: "none",
+            caretColor: "#9cc7ff",
+          },
+        },
+        rows.map((row) =>
+          e(
+            "div",
+            { key: row.key, "data-line": row.key, className: "d32-edit-line", style: { minHeight: "19px" } },
+            row.text === "" ? e("br", { key: "br" }) : tokenSpans(row.tokens, "e" + String(row.key)),
+          ),
+        ),
+      );
+    }
     function CodeView(props) {
       const text = props.text;
       const onChange = props.onChange === undefined ? null : props.onChange;
@@ -6071,148 +6288,16 @@ window.__ModuleLoader__.load({
         });
       }, [text]);
       if (text !== null) {
-        /* 可编辑 + 高亮（S235）：textarea 自己不能上色，就在它背后铺一层同样字体度量的 pre，
-           正文用透明字色、只留光标；两边滚动位置由 onScroll 同步。 */
-        const draftText = props.draft === undefined ? "" : props.draft;
-        let inComment = false;
-        const lines = draftText.split("\n");
-        const highlighted = lines.map((line, index) => {
-          const result = cTokens(line, inComment);
-          inComment = result.inComment;
-          return { key: index, tokens: result.tokens, empty: line === "" };
-        });
-        const sharedText = {
-          fontFamily: D32_FONT_CODE,
-          fontSize: "12px",
-          lineHeight: "19px",
+        /* 单层编辑（S240）：改一行就把整段重新渲染会丢光标，所以每行一个块、
+           只重绘改过的那几行；撤销由 EditSurface 自己的历史栈负责，不再指望浏览器的。 */
+        return e(EditSurface, {
+          draft: props.draft === undefined ? "" : props.draft,
+          onChange: onChange,
+          onSave: props.onSave,
+          onCloseTab: props.onCloseTab,
+          onNextTab: props.onNextTab,
           tabSize: keys.tabSize,
-          whiteSpace: "pre",
-          overflowWrap: "normal",
-        };
-        const sync = (event) => {
-          const target = event.target;
-          if (hlRef.current !== null) {
-            hlRef.current.scrollTop = target.scrollTop;
-            hlRef.current.scrollLeft = target.scrollLeft;
-          }
-          gutterRef.current.scrollTop = target.scrollTop;
-        };
-        return e(
-          "div",
-          {
-            className: "d32-edit-wrap",
-            style: { flex: "1 1 auto", minHeight: 0, minWidth: 0, display: "flex", background: "#14161a" },
-          },
-          e("pre", {
-            ref: gutterRef,
-            className: "d32-gutter",
-            "aria-hidden": "true",
-            style: Object.assign({}, sharedText, {
-              flex: "0 0 52px",
-              margin: 0,
-              padding: "8px 12px 24px 0",
-              textAlign: "right",
-              overflow: "hidden",
-              color: "#8b96a8",
-              opacity: 0.55,
-              userSelect: "none",
-            }),
-          }, highlighted.map((row) => String(row.key + 1)).join("\n")),
-          e(
-            "div",
-            { className: "d32-edit-slot", style: { position: "relative", flex: "1 1 auto", minWidth: 0, minHeight: 0, overflow: "hidden" } },
-            e(
-              "pre",
-              {
-                ref: hlRef,
-                className: "d32-edit-hl",
-                "aria-hidden": "true",
-                style: Object.assign({}, sharedText, {
-                  position: "absolute",
-                  inset: 0,
-                  margin: 0,
-                  padding: "8px 12px 24px 0",
-                  overflow: "hidden",
-                  color: "#e6e6e6",
-                  pointerEvents: "none",
-                }),
-              },
-              highlighted.map((row) =>
-                e("div", { key: row.key, style: { height: "19px" } }, row.empty ? " " : tokenSpans(row.tokens, "h" + String(row.key))),
-              ),
-            ),
-            e("textarea", {
-              className: "d32-code-edit",
-              value: draftText,
-              spellCheck: false,
-              onChange: (event) => {
-                if (onChange !== null) onChange(event.target.value);
-                sync(event);
-              },
-              onScroll: sync,
-              onKeyDown: (event) => {
-                if ((event.ctrlKey || event.metaKey) && event.key === "s") {
-                  event.preventDefault();
-                  if (props.onSave !== undefined) props.onSave();
-                  return;
-                }
-                if (event.key === "Tab") {
-                  event.preventDefault();
-                  const target = event.target;
-                  const startAt = target.selectionStart;
-                  const endAt = target.selectionEnd;
-                  if (event.shiftKey === true) {
-                    /* 反缩进：删掉光标前最多 tabSize 个空格（S238）。 */
-                    const before = target.value.slice(0, startAt);
-                    let width = 0;
-                    while (width < keys.tabSize && before[before.length - 1 - width] === " ") width += 1;
-                    if (width > 0) {
-                      const next = before.slice(0, startAt - width) + target.value.slice(startAt);
-                      if (onChange !== null) onChange(next);
-                      window.setTimeout(() => {
-                        target.selectionStart = startAt - width;
-                        target.selectionEnd = startAt - width;
-                      }, 0);
-                    }
-                    return;
-                  }
-                  const next = target.value.slice(0, startAt) + tabPad + target.value.slice(endAt);
-                  if (onChange !== null) onChange(next);
-                  window.setTimeout(() => {
-                    target.selectionStart = startAt + tabPad.length;
-                    target.selectionEnd = startAt + tabPad.length;
-                  }, 0);
-                  return;
-                }
-                if ((event.ctrlKey || event.metaKey) && event.key === "w") {
-                  event.preventDefault();
-                  if (props.onCloseTab !== undefined) props.onCloseTab();
-                  return;
-                }
-                if (event.ctrlKey === true && event.key === "Tab") {
-                  event.preventDefault();
-                  if (props.onNextTab !== undefined) props.onNextTab();
-                  return;
-                }
-              },
-              style: Object.assign({}, sharedText, {
-                position: "absolute",
-                inset: 0,
-                width: "100%",
-                height: "100%",
-                margin: 0,
-                padding: "8px 12px 24px 0",
-                resize: "none",
-                border: "0",
-                outline: "none",
-                background: "transparent",
-                color: "transparent",
-                caretColor: "#9cc7ff",
-                WebkitTextFillColor: "transparent",
-              }),
-            }),
-          ),
-        );
+        });
       }
       if (text === null) {
         return e(
