@@ -425,6 +425,17 @@ test("右栏就是本会话的镜像：读宿主会话事件、发送走会话�
 
 });
 
+test("只输一个字再撤回，也回到刚改的那一行（S248）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 历史基准那条本身没有落点，得靠"输入前的落点"补上，否则第一次撤回还是回 0,0。
+  assert.match(CLIENT, /const beforeRef = React\.useRef\(null\);/u);
+  assert.match(CLIENT, /if \(current\.caret === null && beforeRef\.current !== null\) current\.caret = beforeRef\.current;/u);
+  assert.match(CLIENT, /const noteCaret = \(\) => \{/u);
+  assert.match(CLIENT, /onSelect: noteCaret,/u);
+  assert.match(CLIENT, /if \(meta === false \|\| meta === undefined\) noteCaret\(\);/u);
+  assert.match(CLIENT, /beforeRef\.current = null;/u);
+});
+
 test("编辑区的快捷键：撤回回到改动发生的地方，不跳到文件开头（S247）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
 

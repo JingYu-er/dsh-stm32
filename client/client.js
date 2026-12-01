@@ -6728,6 +6728,8 @@ window.__ModuleLoader__.load({
       const caretRef = React.useRef(null);
       /* 每一步都记住当时的落点（S247）：撤回只改文字不改光标，用户会以为"跳到文件开头"了。 */
       const historyRef = React.useRef({ stack: [{ text: draft, caret: null }], index: 0 });
+      /* 输入发生前的落点（S248）：没有它，撤回第一次输入就只能回开头。 */
+      const beforeRef = React.useRef(null);
       const READ_LINE_CLASS = "d32-edit-line";
 
       /* 浏览器回车会插新 div、行尾会留一个 br：按 childNodes 读，别只认自己画的 [data-line]。 */
@@ -6766,7 +6768,10 @@ window.__ModuleLoader__.load({
 
       const rememberHistory = (text, caret) => {
         const history = historyRef.current;
-        if (history.stack[history.index].text === text) return;
+        const current = history.stack[history.index];
+        if (current.text === text) return;
+        /* 补上"上一条状态"的落点：撤回之后站在这条状态当时站的地方。 */
+        if (current.caret === null && beforeRef.current !== null) current.caret = beforeRef.current;
         const entry = { text: text, caret: caret === undefined ? null : caret };
         history.stack = history.stack.slice(0, history.index + 1).concat([entry]).slice(-200);
         history.index = history.stack.length - 1;
@@ -6794,6 +6799,7 @@ window.__ModuleLoader__.load({
         caretRef.current = caret;
         if (text === draft) return;
         rememberHistory(text, caret);
+        beforeRef.current = null;
         if (props.onChange !== undefined) props.onChange(text);
       };
 
@@ -6805,10 +6811,19 @@ window.__ModuleLoader__.load({
         return Math.min(draft.length, offset + Math.min(caret.column, (lines[caret.line] ?? "").length));
       };
 
+      /* 记下"现在光标在哪"，供下一次输入用作上一条状态的落点（S248）。 */
+      const noteCaret = () => {
+        const root = rootRef.current;
+        if (root === null) return;
+        const caret = editCaretFromDom(root);
+        if (caret !== null) beforeRef.current = caret;
+      };
+
       const onKeyDown = (event) => {
         /* 输入法组字时的回车、方向键都归输入法（S247）。 */
         if (event.isComposing === true || event.keyCode === 229) return;
         const meta = event.ctrlKey || event.metaKey;
+        if (meta === false || meta === undefined) noteCaret();
         const key = event.key.toLowerCase();
         if (meta && key === "s") {
           event.preventDefault();
@@ -6842,6 +6857,8 @@ window.__ModuleLoader__.load({
           event.preventDefault();
           const caret = editCaretFromDom(rootRef.current);
           const at = offsetOf(caret);
+          /* 缩进也是一次改动：撤回时要回到缩进前的落点（S248）。 */
+          beforeRef.current = caret;
           const pad = " ".repeat(tabSize);
           if (event.shiftKey === true) {
             let back = 0;
@@ -6871,7 +6888,15 @@ window.__ModuleLoader__.load({
           onInput: onInput,
           onKeyDown: onKeyDown,
           onPaste: () => {
+            noteCaret();
             window.setTimeout(onInput, 0);
+          },
+          onSelect: noteCaret,
+          onClick: noteCaret,
+          onKeyUp: (event) => {
+            /* 方向键、Home/End 之后落点变了，下一次输入要记住新位置。 */
+            if (event.isComposing === true) return;
+            noteCaret();
           },
           style: {
             flex: "1 1 auto",
