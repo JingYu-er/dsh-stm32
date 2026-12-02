@@ -1004,6 +1004,11 @@ window.__ModuleLoader__.load({
   ".d32-titlebar [data-on=\"1\"] { color: var(--d32-text); background: var(--d32-bg); }",
   ".d32-page .d32-chat-toggle[data-on=\"1\"] { background: var(--d32-accent); border-color: var(--d32-accent); color: #ffffff; }",
   /* 活动条 */
+  ".d32-editor-tabs .d32-tab-close { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 2px; background: transparent; color: inherit; opacity: 0; }",
+  ".d32-editor-tabs [data-on=\"1\"] .d32-tab-close { opacity: 0.78; }",
+  ".d32-editor-tabs [data-tab=\"1\"]:hover .d32-tab-close { opacity: 0.78; }",
+  ".d32-editor-tabs .d32-tab-close:hover { background: var(--d32-hover); opacity: 1; }",
+  ".d32-editor-tabs .d32-tab-close .codicon { font-size: 14px; }",
   ".d32-activity { display: flex; flex-direction: column; align-items: stretch; border-right: 1px solid var(--d32-line); background: var(--d32-bg); padding: 2px 0 6px; }",
   ".d32-activity button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 54px; padding: 0 2px; border: 0; border-left: 2px solid transparent; border-radius: 0; background: transparent; color: var(--d32-text-3); font-family: var(--d32-font); cursor: pointer; }",
   ".d32-activity button span { font-family: var(--d32-font); font-size: 10.5px; line-height: 1.15; letter-spacing: 0; white-space: nowrap; }",
@@ -5929,11 +5934,11 @@ function ensureDebugStyleTag() {
                     type: "button",
                     title: "关闭这个文件",
                     "aria-label": "关闭文件",
+                    className: "d32-tab-close",
                     onClick: (event) => {
                       event.stopPropagation();
                       props.onClose(path);
                     },
-                    style: { padding: "0 4px", fontSize: "12px", lineHeight: "16px", display: "flex", alignItems: "center" },
                   },
                   icon("close"),
                 ),
