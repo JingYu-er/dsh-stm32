@@ -6823,7 +6823,8 @@ window.__ModuleLoader__.load({
     /** 与面板其它地方同一套色值（知识库那一套，S231）。 */
     function cm6ThemeOf(api) {
       // 取 Dark+ / Light+ 的实际取值（S256），随 data-scheme 切换。
-      const highlight = api.HighlightStyle.define([
+      const tagOk = (tag) => tag !== undefined && tag !== null;
+      const rules = [
         { tag: api.tags.comment, color: "var(--d32-syn-comment)", fontStyle: "italic" },
         { tag: [api.tags.keyword, api.tags.controlKeyword, api.tags.operatorKeyword], color: "var(--d32-syn-keyword)" },
         { tag: [api.tags.typeName, api.tags.standard(api.tags.typeName)], color: "var(--d32-syn-type)" },
@@ -6832,8 +6833,11 @@ window.__ModuleLoader__.load({
         { tag: [api.tags.meta, api.tags.processingInstruction], color: "var(--d32-syn-preproc)" },
         { tag: api.tags.function(api.tags.variableName), color: "var(--d32-syn-function)" },
         { tag: [api.tags.definition(api.tags.variableName), api.tags.propertyName], color: "var(--d32-syn-variable)" },
-        { tag: [api.tags.constant(api.tags.variableName), api.tags.enum], color: "var(--d32-syn-constant)" },
-      ]);
+        /* @lezer/highlight 没有 enum / selfName 这两个标签；写错一个名字就会让标签表里
+           混进 undefined，HighlightStyle 构建时读 tag.id 直接抛错（S257）。 */
+        { tag: [api.tags.constant(api.tags.variableName), api.tags.macroName], color: "var(--d32-syn-constant)" },
+      ].filter((rule) => (Array.isArray(rule.tag) === true ? rule.tag.every(tagOk) : tagOk(rule.tag)));
+      const highlight = api.HighlightStyle.define(rules);
       const theme = api.EditorView.theme({
         "&": { height: "100%", backgroundColor: "var(--d32-bg)", color: "var(--d32-text)", fontSize: "12px" },
         ".cm-scroller": { fontFamily: D32_FONT_CODE, lineHeight: "19px", overflow: "auto" },

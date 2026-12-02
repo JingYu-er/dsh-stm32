@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { tags as lezerTags } from "@lezer/highlight";
 
 /** 最小 React 桩：只实现 client/client.js 用到的 API。 */
 const React = {
@@ -611,4 +612,17 @@ test("外观照 VS Code 2026 的 Dark/Light Modern：语义色、语法色、尺
   assert.equal(CLIENT.includes('icon("close")'), true, "页签关闭图标");
   assert.equal(CLIENT.includes('icon(folded[group.dir] === true ? "chevron-right" : "chevron-down")'), true, "目录展开图标");
   assert.equal(CLIENT.includes('"data-scheme": scheme'), true, "页面挂 data-scheme");
+});
+
+test("高亮用的标签名必须真的存在，写错一个就会把编辑器带崩（S257）", () => {
+  // @lezer/highlight 里没有 enum / selfName 这类标签；写错时标签表里会混进 undefined，
+  // HighlightStyle 构建时读 tag.id 抛 "Cannot read properties of undefined (reading 'id')"，
+  // 表现是整块编辑器显示"编辑器内核没起来"。
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const used = new Set([...CLIENT.matchAll(/api\.tags\.([A-Za-z]+)/gu)].map((match) => match[1]));
+  assert.equal(used.size > 5, true, "应当能从源码里抽到标签名");
+  const missing = [...used].filter((name) => typeof lezerTags[name] === "undefined");
+  assert.deepEqual(missing, [], "这些标签在 @lezer/highlight 里不存在");
+  // 运行时也要兜住：构建 HighlightStyle 前先滤掉取不到的标签。
+  assert.equal(CLIENT.includes(".filter((rule) => (Array.isArray(rule.tag) === true ? rule.tag.every(tagOk) : tagOk(rule.tag)))"), true, "滤掉缺失的标签");
 });
