@@ -5955,6 +5955,24 @@ S247 之后仍有一个洞：只打一个字就 Ctrl+Z，光标照样回开头�
 
 教训：撤销栈要存的是**状态 + 该状态下的落点**，两侧都得齐全；只在"新状态"记落点，第一次撤回必然没处可回。
 
+### 二百四十、铺满宿主那块矩形，不等于铺满屏幕（S258）
+
+上一版量出宿主会话区的矩形，按它的宽高铺上去。宿主那块地方**比可视区域更大**（右边还有侧栏、下面还有输入框，页面本身还能横向溢出），照它铺的结果就是我们自己的右栏被切在窗口外面、状态条掉到屏幕下方，看起来像"还是旧版"。
+
+改成只借一个值：宿主的**上边界**。右、下都贴视口：
+
+```js
+const topEdge = Math.max(0, Math.round(hostRect.top));
+const width = Math.max(0, Math.round(window.innerWidth));
+const height = Math.max(0, Math.round(window.innerHeight - topEdge));
+```
+
+坐标系仍然走"归零量一次再补差值"（S255.1），否则带 `transform` 的祖先会让 `fixed` 相对它定位。
+
+验证方式：写一个探针页，给容器加 `transform: translateZ(0)` 并做成 1600×2000（比视口大），把同一段算法跑一遍，读最终矩形——`[0,49,1256,759]`，右边、下边都贴合视口，且没有盖住宿主的标签栏。
+
+顺带一个坑：探针里写了 `var top = …`，而 `window.top` 是只读的，赋值在非严格模式下静默失败，于是 `innerHeight - top` 算成 `NaN`，`"NaNpx"` 被样式忽略、高度退回 auto。**变量名别叫 `top`**，改写 `topEdge`。
+
 ### 二百四十、标签名写错一个，报错发生在库里（S257）
 
 打开文件时编辑器整块变成"编辑器内核没起来：Cannot read properties of undefined (reading 'id')"。看一眼就知道不是我们的逻辑：`id` 是 `@lezer/highlight` 里 `Tag` 的字段，读它的地方在 `HighlightStyle` 构建里。

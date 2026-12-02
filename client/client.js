@@ -4678,16 +4678,22 @@ window.__ModuleLoader__.load({
         put("position", "fixed");
         put("z-index", "7");
         put("margin", "0");
-        put("width", Math.round(hostRect.width) + "px");
-        put("height", Math.round(hostRect.height) + "px");
         put("max-height", "none");
         put("min-height", "0");
+        put("overflow", "hidden");
+        // 尺寸按视口收口：宿主的会话区可能比可视区域更宽更高（右边有侧栏、下面有输入框），
+        // 照着它的矩形铺会有一部分跑到屏幕外面（S258）。只借它的上边界，右/下都贴视口边。
+        const topEdge = Math.max(0, Math.round(hostRect.top));
+        const width = Math.max(0, Math.round(window.innerWidth));
+        const height = Math.max(0, Math.round(window.innerHeight - topEdge));
         // fixed 的坐标原点是最近的带 transform 的祖先，不是视口：先归零量一次，再补差值（S255.1）。
         put("left", "0px");
         put("top", "0px");
         const box = node.getBoundingClientRect();
-        put("left", Math.round(hostRect.left - box.left) + "px");
-        put("top", Math.round(hostRect.top - box.top) + "px");
+        put("left", Math.round(0 - box.left) + "px");
+        put("top", Math.round(topEdge - box.top) + "px");
+        put("width", width + "px");
+        put("height", height + "px");
       }, [hostRect]);
       const fitHeight = useFitHeight(shellRef);
       const chatSessionId = useChatSessionId(shellRef);
