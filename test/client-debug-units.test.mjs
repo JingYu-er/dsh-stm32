@@ -450,6 +450,17 @@ test("量高度不去动宿主那个滚动容器，切回对话页不会跳回�
   assert.match(CLIENT, /window\.addEventListener\("resize", measure\);/u);
 });
 
+test("活动条那三个按钮只切左栏，不再顺手把右栏收起来（S252.4）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = CLIENT.indexOf("e(ActivityBar, {");
+  if (start < 0) throw new Error("ActivityBar");
+  const block = CLIENT.slice(start, start + 700);
+  assert.equal(block.includes("rightOpen: false"), false, "点按钮不再收起右栏");
+  assert.equal(block.includes('key === "chat"'), false, "活动条不再有会话那一项");
+  assert.match(block, /if \(key === "channels"\)/u);
+  assert.match(block, /setActivity\(key\);/u);
+});
+
 test("右栏的草稿按会话存下来，离开视图时交给宿主输入框（S252）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   // 草稿归上层所有：ChatDock 不再自己 useState("")，输入内容通过 props 进来。
