@@ -451,10 +451,11 @@ test("右栏的草稿按会话存下来，离开视图时交给宿主输入框�
   assert.match(CLIENT, /window\.localStorage\.setItem\(chatDraftKey\(sessionId\), text\);/u);
   assert.match(CLIENT, /const stored = readChatDraft\(chatSessionId\);/u);
   // 离开视图时写回宿主受控输入框：绕过 React 的 value setter，再补一个 input 事件。
-  assert.match(CLIENT, /function handOffComposer\(seat, text\)/u);
+  assert.match(CLIENT, /function handOffComposer\(area, text\)/u);
+  assert.match(CLIENT, /for \(const delay of \[0, 80, 240\]\)/u);
   assert.match(CLIENT, /getOwnPropertyDescriptor\(window\.HTMLTextAreaElement\.prototype, "value"\)/u);
   assert.match(CLIENT, /area\.dispatchEvent\(new window\.Event\("input", \{ bubbles: true \}\)\);/u);
-  assert.match(CLIENT, /handOffComposer\(seat, draft\);/u);
+  assert.equal(CLIENT.includes('handOffComposer(seat.querySelector("textarea"), draft);'), true, "卸载时把草稿写进宿主输入框");
 });
 
 test("框选代码后浮出「引用到对话」，点一下变成对话里的引用（S252）", () => {
