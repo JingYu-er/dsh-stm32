@@ -5955,6 +5955,23 @@ S247 之后仍有一个洞：只打一个字就 Ctrl+Z，光标照样回开头�
 
 教训：撤销栈要存的是**状态 + 该状态下的落点**，两侧都得齐全；只在"新状态"记落点，第一次撤回必然没处可回。
 
+### 二百三十八、改了半天没效果，因为被自己的 !important 压着（S255.2）
+
+连着两轮"改成固定定位"都没生效，界面跟改之前一模一样。原因不在定位，在尺寸：我们自己注入的样式表里有一行
+
+```css
+.d32-app { width: 100% !important; min-width: 0 !important; flex: 1 1 auto !important; align-self: stretch !important; }
+```
+
+**样式表里的 !important 会压过普通的内联样式**。于是 `position: fixed` 生效了、`top/left` 生效了，但 `width` 仍是父容器的 100%，盒子被拉成祖先的宽度——看起来就像"什么都没改"。
+
+改法两层：
+
+1. 那一行只留 `min-width: 0` 与 `overflow: hidden`，不再抢尺寸；
+2. 尺寸与坐标统一用 `style.setProperty(name, value, "important")` 写，以后即使再有样式表规则也不会被压回去。
+
+教训：**改样式没效果时，先查是不是被 !important 覆盖**（DevTools 里能直接看到被划掉的行）；另外，自己写的 `!important` 越多，后面每一处内联样式就越可能静默失效——这是自己给自己埋的坑。
+
 ### 二百三十七、fixed 的坐标原点是最近那个带 transform 的祖先（S255.1）
 
 上一版量到矩形、直接写 `top/left`，面板整块跑到屏幕外面去了。原因是 `position: fixed` 的参照系并不永远是视口：**只要祖先里有 `transform` / `filter` / `will-change`，它就是相对那个祖先的 padding box 定位**。宿主面板恰恰有这种祖先，于是我们按视口算出来的坐标又被叠了一次偏移。

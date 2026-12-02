@@ -493,15 +493,18 @@ test("工作台按宿主给的那块矩形铺满，不再跟着祖先一起被�
   assert.equal(CLIENT.includes("const left = Math.max(0, box.left);"), true, "矩形夹在视口里");
   assert.equal(CLIENT.includes("width: Math.max(0, Math.min(box.width, window.innerWidth - left)),"), true, "宽度不超过视口");
   // 祖先带 transform 时 fixed 相对它定位：归零量一次再补差值（S255.1）。
-  assert.equal(CLIENT.includes('node.style.left = "0px";'), true, "归零量一次");
-  assert.equal(CLIENT.includes("node.style.left = String(Math.round(hostRect.left - box.left)) + \"px\";"), true, "补上横向差值");
-  assert.equal(CLIENT.includes("node.style.top = String(Math.round(hostRect.top - box.top)) + \"px\";"), true, "补上纵向差值");
+  // 尺寸与坐标都带 important：样式表里的 !important 会压过普通内联样式（S255.2）。
+  assert.equal(CLIENT.includes('node.style.setProperty(name, value, "important");'), true, "用 important 写尺寸");
+  assert.equal(CLIENT.includes('put("left", "0px");'), true, "归零量一次");
+  assert.equal(CLIENT.includes('put("left", Math.round(hostRect.left - box.left) + "px");'), true, "补上横向差值");
+  assert.equal(CLIENT.includes('put("top", Math.round(hostRect.top - box.top) + "px");'), true, "补上纵向差值");
+  assert.equal(CLIENT.includes('put("width", Math.round(hostRect.width) + "px");'), true, "宽度按矩形给");
+  assert.equal(CLIENT.includes(".d32-app { min-width: 0 !important; overflow: hidden; }"), true, "样式表不再抢尺寸");
   assert.match(CLIENT, /new window\.ResizeObserver\(measure\)/u);
   assert.equal(CLIENT.includes("if (!(box.width > 0) || !(box.height > 0)) {"), true, "量不到尺寸就退回自适应高度");
   // 量到之后，根节点用固定定位顶上去。
   assert.match(CLIENT, /const hostRect = useHostRect\(shellRef\);/u);
-  assert.match(CLIENT, /position: "fixed",/u);
-  assert.equal(CLIENT.includes('width: String(Math.round(hostRect.width)) + "px",'), true, "宽度按矩形给");
+  assert.equal(CLIENT.includes('put("position", "fixed");'), true, "固定定位由效果写");
 });
 test("框选代码后浮出「引用到对话」，点一下变成对话里的引用（S252）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
