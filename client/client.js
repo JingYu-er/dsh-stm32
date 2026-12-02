@@ -4840,7 +4840,8 @@ window.__ModuleLoader__.load({
             e(CodeView, {
               key: "code",
               loading: files.list === null,
-              text: files.text,
+              /* /file 回的是 { lines, totalLines } 结构，内核要的是整段文本；草稿是这里唯一可编辑的那份（S249）。 */
+              text: files.text === null ? null : files.draft,
               current: files.current,
               onCloseTab: () => files.closeFile(files.current),
               onNextTab: () => {
@@ -6581,8 +6582,11 @@ window.__ModuleLoader__.load({
             if (host === null) return;
             apiRef.current = api;
             const handler = Object.assign({}, propsRef.current);
+            /* 建视图时就用当前正文：切页签后先按旧文档建、再等 effect 换，会闪一下上一个文件的内容（S249.1）。 */
+            const initial = typeof propsRef.current.text === "string" ? propsRef.current.text : lastSentRef.current;
+            lastSentRef.current = initial;
             const state = api.EditorState.create({
-              doc: lastSentRef.current,
+              doc: initial,
               extensions: [
                 api.lineNumbers(),
                 api.highlightActiveLine(),

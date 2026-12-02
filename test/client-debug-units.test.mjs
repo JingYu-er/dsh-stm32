@@ -53,6 +53,7 @@ test("工作台是三栏：左文件树、中代码区、右会话栏（S229 →
   assert.ok(source.includes('apiUrl("static?path=cm6/cm6.min.js")'), "内核走插件自己的静态路由");
   assert.ok(source.includes("api.highlightActiveLineGutter()"), "行号与当前行由内核画");
   assert.ok(source.includes("api.cpp()"), "C/C++ 语法由内核的 lang-cpp 提供");
+  assert.ok(source.includes("text: files.text === null ? null : files.draft,"), "交给内核的是整段文本，不是 /file 的 lines 结构（S249.1）");
 });
 
 test("页签能同时开多个文件，关掉激活的那个才换正文（S232）", () => {
