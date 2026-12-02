@@ -9258,3 +9258,12 @@ v0.1.7（2026-11-12）之后仓库里积了 100 个提交、S1–S89 一整条�
 - 改法：页签内的叉号改用 `.d32-editor-tabs .d32-tab-close`（`0,2,0`）覆盖，16×16、无边框无底色、只在悬停时给 2px 圆角的淡底；非当前页签默认不显示叉号（VS Code 行为），悬停该页签时才出现。
 - 验证：harness 截图里 `main.c` 未选中无叉号、`CMakeLists.txt` 选中时只有一个裸叉号；全量 1204 pass。
 - 教训：这个坑今天已经踩了第二次（前一次是文件树行）。**只要用单类名去覆盖 `.d32-page button`，就一定压不过它**，统一写成 `.d32-page .xxx` 或 `.d32-父级 .xxx`。
+
+### 二百四十九、左栏被文件名撑宽，页签切走就没了（S267）
+
+- 现象两条（用户实测）：①点开某些文件，左栏自己变宽；②调试台开着几个文件，切到别的页签再回来，文件全关了。
+- 根因一：侧栏是 flex 项，`flex: 0 0 <宽>px` 只管基准尺寸，而 flex 项默认 `min-width: auto` —— 它的最小宽度是内容的 min-content，长文件名撑出来时就会突破基准，宽度随内容走。改法：`min-width: 0` 并同时给 `width` 与 `max-width` 同一个值，宽度只剩拖拽能改。
+- 根因二：`conversation.view` 切走时宿主把整个视图卸载，`useState` 里的页签列表自然消失。改法：按工程把 `{ open, current }` 存进 `localStorage`（键 `dsh-stm32:open-tabs:<工程目录>`），挂载时恢复并重新取当前文件正文。
+- 恢复与回写在同一个 commit 里会互相打架：恢复的 `setState` 还没生效，回写的 effect 已经拿空数组把存档覆盖了。用一个 `tabsReady` 闸门，恢复完成后才允许回写。
+- 验证：harness 里开 `main.c` + `CMakeLists.txt`，读 `localStorage` 得到 `{"open":[2 项],"current":"CMakeLists.txt"}`；整页重载（等价卸载重建）后两个页签原样恢复、激活项仍是 CMakeLists.txt；侧栏 `getBoundingClientRect().width` 恒为 300。
+- 附带发现：`serial-units` 的「turn/end 清理」在并行跑全量时偶发失败，单独跑与连续两次全量都通过，属桥进程时序抖动，与本次改动无关。

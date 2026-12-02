@@ -4745,7 +4745,9 @@ function ensureDebugStyleTag() {
               className: "d32-sidebar",
               style: {
                 flex: "0 0 " + String(wb.layout.sidebar) + "px",
-                minWidth: "120px",
+                width: String(wb.layout.sidebar) + "px",
+                minWidth: 0,
+                maxWidth: String(wb.layout.sidebar) + "px",
                 display: "flex",
                 flexDirection: "column",
                 overflow: "hidden",
@@ -5641,6 +5643,38 @@ function ensureDebugStyleTag() {
       const [drafts, setDrafts] = useState({});
       const [saving, setSaving] = useState(false);
       const [note, setNote] = useState("");
+      /* 页签持久化（S267）：conversation.view 切走时组件会被卸载，useState 跟着没了；
+         所以把「开了哪些、正在看哪个」按工程存进 localStorage，回来时原样恢复。 */
+      const tabsKey = "dsh-stm32:open-tabs:" + projectDir;
+      const [tabsReady, setTabsReady] = useState(false);
+      useEffect(() => {
+        let stored = null;
+        try {
+          stored = JSON.parse(window.localStorage.getItem(tabsKey) ?? "null");
+        } catch {
+          stored = null;
+        }
+        const saved = stored !== null && Array.isArray(stored.open) ? stored.open.filter((item) => typeof item === "string") : [];
+        setOpen(saved);
+        const pick =
+          stored !== null && typeof stored.current === "string" && saved.indexOf(stored.current) >= 0
+            ? stored.current
+            : saved.length > 0
+              ? saved[saved.length - 1]
+              : "";
+        setCurrent(pick);
+        setTabsReady(true);
+        if (pick !== "") load(pick);
+        else setText(null);
+      }, [tabsKey]);
+      useEffect(() => {
+        if (!tabsReady) return;
+        try {
+          window.localStorage.setItem(tabsKey, JSON.stringify({ open: open, current: current }));
+        } catch {
+          /* 存不进去（配额或隐私模式）不影响使用，只是下次回来要重开。 */
+        }
+      }, [tabsKey, tabsReady, open, current]);
       useEffect(() => {
         (async () => {
           /* 工程切换后必须带上工程目录，否则服务端一直返回会话默认工程的文件（S237）。 */
