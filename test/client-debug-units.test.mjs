@@ -415,7 +415,7 @@ test("右栏就是本会话的镜像：读宿主会话事件、发送走会话�
   assert.match(CLIENT, /window\.setTimeout\(read, 400\)/u);
 
   // 宿主在会话区下面只画一个输入框，所有视图共用：只能藏，不能拿走。
-  assert.match(CLIENT, /function useHostComposerHidden\(shellRef, draftRef\)/u);
+  assert.match(CLIENT, /function useHostComposerSync\(shellRef, draft, onAdopt\)/u);
   assert.match(CLIENT, /closest\("\[data-conversation-content\]"\)/u);
   assert.match(CLIENT, /querySelector\("\[data-composer-seat\]"\)/u);
   assert.match(CLIENT, /seat\.style\.display = "none";/u);
@@ -461,7 +461,7 @@ test("活动条那三个按钮只切左栏，不再顺手把右栏收起来（S2
   assert.match(block, /setActivity\(key\);/u);
 });
 
-test("右栏的草稿按会话存下来，离开视图时交给宿主输入框（S252）", () => {
+test("右栏的草稿按会话存下来，并与宿主输入框双向同步（S252 / S254）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   // 草稿归上层所有：ChatDock 不再自己 useState("")，输入内容通过 props 进来。
   assert.match(CLIENT, /draft: chatDraft,/u);
@@ -471,20 +471,19 @@ test("右栏的草稿按会话存下来，离开视图时交给宿主输入框�
   assert.match(CLIENT, /const chatDraftKey = \(sessionId\) => "dsh-stm32:chat-draft:" \+ sessionId;/u);
   assert.match(CLIENT, /window\.localStorage\.setItem\(chatDraftKey\(sessionId\), text\);/u);
   assert.match(CLIENT, /const stored = readChatDraft\(chatSessionId\);/u);
-  // 离开视图时写回宿主受控输入框：绕过 React 的 value setter，再补一个 input 事件。
-  assert.match(CLIENT, /function handOffComposer\(area, text\)/u);
-  assert.match(CLIENT, /for \(const delay of \[0, 160\]\)/u);
-  // 宿主的输入框是 Lexical 的 contenteditable，只能靠 paste 事件写进它的模型（S253）。
-  assert.match(CLIENT, /area\.querySelector\("\[data-composer-input\]"\) : null;/u);
-  assert.match(CLIENT, /editor\.dispatchEvent\(new window\.ClipboardEvent\("paste", \{ clipboardData: data, bubbles: true, cancelable: true \}\)\);/u);
-  assert.match(CLIENT, /const current = String\(editor\.textContent \?\? ""\)\.trim\(\);/u);
+  // 宿主的输入框是 Lexical 的 contenteditable：先全选，再派发 paste，整篇替换才能连删字一起同步。
+  assert.match(CLIENT, /function readComposerText\(seat\)/u);
+  assert.match(CLIENT, /function writeComposer\(seat, text\)/u);
+  assert.match(CLIENT, /if \(readComposerText\(seat\) === value\) return;/u);
   assert.match(CLIENT, /range\.selectNodeContents\(editor\);/u);
-  assert.match(CLIENT, /getOwnPropertyDescriptor\(window\.HTMLTextAreaElement\.prototype, "value"\)/u);
-  assert.match(CLIENT, /area\.dispatchEvent\(new window\.Event\("input", \{ bubbles: true \}\)\);/u);
-  assert.equal(CLIENT.includes('handOffComposer(seat, draft);'), true, "卸载时把草稿写进宿主输入框");
-  assert.equal(CLIENT.includes('window.setTimeout(() => handOffComposer(composerSeatOf(shellRef), draft), delay);'), true, "宿主重挂输入框后再补写");
+  assert.match(CLIENT, /editor\.dispatchEvent\(new window\.ClipboardEvent\("paste", \{ clipboardData: data, bubbles: true, cancelable: true \}\)\);/u);
+  // 进视图先接管宿主已有的字，之后每次改动都推过去。
+  assert.match(CLIENT, /function useHostComposerSync\(shellRef, draft, onAdopt\)/u);
+  assert.match(CLIENT, /const inherited = readComposerText\(seat\);/u);
+  assert.match(CLIENT, /if \(inherited !== ""\) adoptRef\.current\(inherited\);/u);
+  assert.match(CLIENT, /writeComposer\(composerSeatOf\(shellRef\), draft\);/u);
+  assert.equal(CLIENT.includes("useHostComposerSync(shellRef, chatDraft, (inherited) => {"), true, "视图里接上双向同步");
 });
-
 test("框选代码后浮出「引用到对话」，点一下变成对话里的引用（S252）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   // 选区一落下就取原文与坐标；选区清空就撤掉按钮。

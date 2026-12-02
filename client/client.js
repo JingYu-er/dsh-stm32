@@ -4646,7 +4646,10 @@ window.__ModuleLoader__.load({
         chatDraftRef.current = stored;
       }, [chatSessionId]);
       // 调试台自带输入框，宿主那个会重复一份；只隐藏、不搬运。
-      useHostComposerHidden(shellRef, chatDraftRef);
+      useHostComposerSync(shellRef, chatDraft, (inherited) => {
+      setChatDraft(inherited);
+      writeChatDraft(chatSessionId, inherited);
+    });
       React.useEffect(() => {
         // 边打字边同步：宿主那个输入框虽然被藏起来，内容要一直是当前草稿（S252.1）。
         if (chatDraft === "") return undefined;
@@ -6090,18 +6093,28 @@ window.__ModuleLoader__.load({
         /* 存档不可用就只留在内存里 */
       }
     }
+    /** 读宿主输入框现在的文字（Lexical 的 contenteditable 用 textContent；旧宿主的 textarea 用 value）。 */
+    function readComposerText(seat) {
+      if (seat === null || seat === undefined) return "";
+      const editor = typeof seat.querySelector === "function" ? seat.querySelector("[data-composer-input]") : null;
+      if (editor !== null && editor !== undefined) return String(editor.textContent ?? "");
+      const area = typeof seat.querySelector === "function" ? seat.querySelector("textarea") : null;
+      if (area !== null && area !== undefined) return String(area.value ?? "");
+      return "";
+    }
     /**
-     * 把文本写进宿主输入框（S253）。
+     * 把文本整篇写进宿主输入框（S253 / S254）。
      *
      * 宿主的输入框是 Lexical 的 contenteditable（`[data-composer-input]`），在 DOM 上直接改文字会被它的模型覆盖，
-     * 唯一能让它认的入口是 paste 事件；textarea 形态的旧宿主仍然走原生 setter + input 事件。
+     * 唯一能让它认的入口是 paste 事件；先全选再粘贴，等于「用这段文字替换整篇」，删字也能同步过去。
+     * textarea 形态的旧宿主仍然走原生 setter + input 事件。
      */
-    function handOffComposer(area, text) {
-      if (area === null || area === undefined || text === "") return;
-      const editor = typeof area.querySelector === "function" ? area.querySelector("[data-composer-input]") : null;
+    function writeComposer(seat, text) {
+      if (seat === null || seat === undefined) return;
+      const value = String(text ?? "");
+      if (readComposerText(seat) === value) return;
+      const editor = typeof seat.querySelector === "function" ? seat.querySelector("[data-composer-input]") : null;
       if (editor !== null && editor !== undefined) {
-        const current = String(editor.textContent ?? "").trim();
-        if (current !== "") return;
         if (typeof editor.focus === "function") editor.focus();
         const selection = window.getSelection();
         if (selection !== null) {
@@ -6110,17 +6123,21 @@ window.__ModuleLoader__.load({
           selection.removeAllRanges();
           selection.addRange(range);
         }
+        if (value === "") {
+          editor.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }));
+          return;
+        }
         const data = new window.DataTransfer();
-        data.setData("text/plain", text);
+        data.setData("text/plain", value);
         editor.dispatchEvent(new window.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
         return;
       }
-      if (typeof window.HTMLTextAreaElement === "function" && area instanceof window.HTMLTextAreaElement) {
-        const descriptor = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value");
-        if (descriptor !== undefined && typeof descriptor.set === "function") descriptor.set.call(area, text);
-        else area.value = text;
-        area.dispatchEvent(new window.Event("input", { bubbles: true }));
-      }
+      const area = typeof seat.querySelector === "function" ? seat.querySelector("textarea") : null;
+      if (area === null || area === undefined) return;
+      const descriptor = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value");
+      if (descriptor !== undefined && typeof descriptor.set === "function") descriptor.set.call(area, value);
+      else area.value = value;
+      area.dispatchEvent(new window.Event("input", { bubbles: true }));
     }
     /** 宿主把输入框放在 [data-conversation-scroll] 里的 [data-composer-seat] 下（S252.6），找不到就退回整个文档。 */
     function composerSeatOf(shellRef) {
@@ -6132,22 +6149,32 @@ window.__ModuleLoader__.load({
       }
       return document.querySelector("[data-composer-seat]");
     }
-    function useHostComposerHidden(shellRef, draftRef) {
+    /**
+     * 和宿主的输入框双向同步（S254）。
+     *
+     * 进视图时先把宿主已有的字接过来（用户在对话页打过的内容不能丢），之后本视图每改一次就整篇推过去，
+     * 离开时再推一次——两边同增同减，靠的都是「全选 + 粘贴」这一条通路。
+     */
+    function useHostComposerSync(shellRef, draft, onAdopt) {
+      const adoptRef = React.useRef(onAdopt);
+      adoptRef.current = onAdopt;
       useEffect(() => {
         const seat = composerSeatOf(shellRef);
         if (seat === null || seat === undefined) return undefined;
+        const inherited = readComposerText(seat);
+        if (inherited !== "") adoptRef.current(inherited);
         const before = seat.style.display;
         seat.style.display = "none";
         return () => {
-          const draft = draftRef === null || draftRef === undefined ? "" : String(draftRef.current ?? "");
-          handOffComposer(seat, draft);
           seat.style.display = before;
-          // 宿主切回对话页时会重新挂一个输入框，所以再补两次，认的是新的那个节点。
-          for (const delay of [0, 160]) {
-            window.setTimeout(() => handOffComposer(composerSeatOf(shellRef), draft), delay);
-          }
         };
       }, []);
+      useEffect(() => {
+        const timer = window.setTimeout(() => {
+          writeComposer(composerSeatOf(shellRef), draft);
+        }, 200);
+        return () => window.clearTimeout(timer);
+      }, [draft]);
     }
     /** 一次拉一屏尾部；轮询而不是长连接，失败时保留已经画出来的消息。 */
     function useChatLog(sessionId) {
