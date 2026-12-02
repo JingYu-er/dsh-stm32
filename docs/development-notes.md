@@ -5955,6 +5955,15 @@ S247 之后仍有一个洞：只打一个字就 Ctrl+Z，光标照样回开头�
 
 教训：撤销栈要存的是**状态 + 该状态下的落点**，两侧都得齐全；只在"新状态"记落点，第一次撤回必然没处可回。
 
+### 二百三十三、宿主输入框挂在 [data-conversation-scroll] 下，引用要落成小块（S252.6）
+
+两件事同源：
+
+- **草稿写不进宿主**。查宿主的客户端代码（`dsh-client-ui-conversation` 里 `composerSeat(root){ return root.closest("[data-conversation-scroll]")?.querySelector("[data-composer-seat]") }`）才知道：那个座位挂在 `[data-conversation-scroll]` 里，不是 `[data-conversation-content]` 里。按错作用域查，永远拿到 `null`，于是既没藏、也没写。改成按 scroll 找，并且**两种输入都写**：`textarea` 走原生 setter + `input`，富文本走 `textContent` + `InputEvent`。
+- **引用不要再往输入框里粘原文**。改成记一个数组，输入框上方显示一个小块（`文件名 起-止`，`title` 是原文），发送时才展开成带路径与行号的引用块。选中位置的行号从 CodeMirror 的 `doc.lineAt(from/to)` 取。
+
+教训：**"某个元素在不在"这种问题去读对方的代码，不要猜作用域**；猜错的代价是"看起来做了但其实每次都没执行"。
+
 ### 二百三十二、颜色要挂在宿主令牌上，不能把一套深色写死进去（S252.5）
 
 知识库那套配色是深色的，照抄时把十六进制直接写进了样式与内联 style。用户把 DSH 切到浅色模式，调试台还是黑的。

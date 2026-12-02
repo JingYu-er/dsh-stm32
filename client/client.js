@@ -4637,6 +4637,7 @@ window.__ModuleLoader__.load({
       const chatSessionId = useChatSessionId(shellRef);
       /* 草稿跟着会话走（S252）：换会话换草稿，切视图或刷新都不丢。 */
       const [chatDraft, setChatDraft] = useState("");
+      const [chatQuotes, setChatQuotes] = React.useState([]);
       const chatDraftRef = React.useRef("");
       chatDraftRef.current = chatDraft;
       useEffect(() => {
@@ -4880,11 +4881,12 @@ window.__ModuleLoader__.load({
               /* /file 回的是 { lines, totalLines } 结构，内核要的是整段文本；草稿是这里唯一可编辑的那份（S249）。 */
               text: files.text === null ? null : files.draft,
               current: files.current,
-              onQuote: (text, path) => {
-                const quoted = "> " + String(path) + "\n" + String(text).split("\n").join("\n> ") + "\n\n";
-                const next = quoted + chatDraftRef.current;
-                setChatDraft(next);
-                writeChatDraft(chatSessionId, next);
+              onQuote: (text, path, from, to) => {
+                // 只记一段引用，输入框保持干净；发送时才展开成带路径与行号的引用块（S252.6）。
+                const name = String(path).replace(/\\/gu, "/").split("/").filter((part) => part !== "").slice(-1)[0];
+                setChatQuotes((previous) =>
+                  previous.concat([{ path: String(path), name: name, from: from, to: to, text: String(text) }]).slice(-6),
+                );
                 wb.update({ rightOpen: true });
               },
               onCloseTab: () => files.closeFile(files.current),
@@ -4949,6 +4951,8 @@ window.__ModuleLoader__.load({
                   e(ChatDock, {
                     key: "chat",
                     sessionId: chatSessionId,
+                    quotes: chatQuotes,
+                    onDropQuote: (index) => setChatQuotes((previous) => previous.filter((_, at) => at !== index)),
                     draft: chatDraft,
                     onDraftChange: (text) => {
                       setChatDraft(text);
@@ -6086,21 +6090,27 @@ window.__ModuleLoader__.load({
         /* 存档不可用就只留在内存里 */
       }
     }
-    /** 把文本写进宿主的受控输入框：绕过 React 的 value setter，再补一个 input 事件让它自己收下。 */
+    /** 把文本写进宿主输入框：textarea 走原生 setter，富文本走 textContent，都补一个 input 事件。 */
     function handOffComposer(area, text) {
       if (area === null || area === undefined || text === "") return;
-      const descriptor = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value");
-      if (descriptor !== undefined && typeof descriptor.set === "function") descriptor.set.call(area, text);
-      else area.value = text;
-      area.dispatchEvent(new window.Event("input", { bubbles: true }));
+      if (typeof window.HTMLTextAreaElement === "function" && area instanceof window.HTMLTextAreaElement) {
+        const descriptor = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value");
+        if (descriptor !== undefined && typeof descriptor.set === "function") descriptor.set.call(area, text);
+        else area.value = text;
+        area.dispatchEvent(new window.Event("input", { bubbles: true }));
+        return;
+      }
+      area.textContent = text;
+      area.dispatchEvent(new window.InputEvent("input", { bubbles: true, cancelable: false }));
     }
-    /** 换视图时宿主会重挂输入框，所以交还窗口要分散到几次 tick 上，认的是「当下那一个」。 */
+    /** 宿主把输入框放在 [data-conversation-scroll] 里的 [data-composer-seat] 下（S252.6）。 */
     function composerAreaOf(shellRef) {
       const node = shellRef === null || shellRef === undefined ? null : shellRef.current;
-      const host = node !== null && node !== undefined && typeof node.closest === "function" ? node.closest("[data-conversation-content]") : null;
-      const scope = host === null || host === undefined ? document : host;
+      const scroller = node !== null && node !== undefined && typeof node.closest === "function" ? node.closest("[data-conversation-scroll]") : null;
+      const scope = scroller === null || scroller === undefined ? document : scroller;
       const seat = scope.querySelector("[data-composer-seat]");
-      return seat === null || seat === undefined ? null : seat.querySelector("textarea");
+      if (seat === null || seat === undefined) return null;
+      return seat.querySelector("textarea") ?? seat.querySelector("[contenteditable='true']");
     }
     function useHostComposerHidden(shellRef, draftRef) {
       useEffect(() => {
@@ -6435,6 +6445,9 @@ window.__ModuleLoader__.load({
       /* 草稿归上层所有（S252）：切页签、切到别的视图再回来都要还在。 */
       const draft = props.draft === undefined ? "" : props.draft;
       const setDraft = props.onDraftChange;
+      /* 引用随草稿一起走：显示成一个小块，发送时才展开成带路径与行号的引用（S252.6）。 */
+      const quotes = Array.isArray(props.quotes) ? props.quotes : [];
+      const dropQuote = props.onDropQuote;
       const [fail, setFail] = useState("");
       const [busy, setBusy] = useState(false);
       const listRef = React.useRef(null);
@@ -6444,7 +6457,10 @@ window.__ModuleLoader__.load({
         if (node !== null && node !== undefined) node.scrollTop = node.scrollHeight;
       }, [messages.length, busy]);
       const submit = () => {
-        const text = String(draft ?? "").trim();
+        const quoted = quotes
+          .map((item) => "> " + String(item.path) + " 第 " + String(item.from) + "-" + String(item.to) + " 行\n\n~~~c\n" + String(item.text) + "\n~~~\n\n")
+          .join("");
+        const text = (quoted + String(draft ?? "")).trim();
         if (text === "" || busy === true || sessionId === "") return;
         if (text.length > CHAT_MAX_TEXT) {
           setFail("一条消息最多 " + String(CHAT_MAX_TEXT) + " 字。");
@@ -6556,6 +6572,45 @@ window.__ModuleLoader__.load({
         e(
           "div",
           { key: "input", style: { borderTop: D32_HAIR, padding: "10px", display: "flex", flexDirection: "column", gap: "6px" } },
+          quotes.length === 0
+            ? null
+            : e(
+                "div",
+                { key: "quotes", style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
+                quotes.map((item, index) =>
+                  e(
+                    "span",
+                    {
+                      key: String(item.path) + "-" + String(index),
+                      className: "d32-quote-chip",
+                      title: String(item.text),
+                      style: {
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        maxWidth: "100%",
+                        padding: "2px 8px",
+                        borderRadius: "6px",
+                        border: "1px solid var(--d32-line-2)",
+                        background: "var(--d32-raise)",
+                        color: "var(--d32-text-2)",
+                        fontSize: "11px",
+                      },
+                    },
+                    e("span", { style: { fontFamily: D32_FONT_CODE } }, String(item.name ?? item.path) + " " + String(item.from) + "-" + String(item.to)),
+                    e(
+                      "button",
+                      {
+                        type: "button",
+                        title: "移除这段引用",
+                        onClick: () => (typeof dropQuote === "function" ? dropQuote(index) : undefined),
+                        style: { border: "0", background: "transparent", color: "var(--d32-text-3)", cursor: "pointer", padding: "0", fontSize: "12px" },
+                      },
+                      "×",
+                    ),
+                  ),
+                ),
+              ),
           e("textarea", {
             value: draft,
             onChange: (event) => setDraft(event.target.value),
@@ -6720,6 +6775,8 @@ window.__ModuleLoader__.load({
                       const spot = update.view.coordsAtPos(selection.from);
                       setQuoteAt({
                         text: update.state.sliceDoc(selection.from, selection.to),
+                        from: update.state.doc.lineAt(selection.from).number,
+                        to: update.state.doc.lineAt(selection.to).number,
                         top: Math.max(0, spot.top - box.top - 30),
                         left: Math.max(0, spot.left - box.left),
                       });
@@ -6779,7 +6836,7 @@ window.__ModuleLoader__.load({
                 title: "把选中的代码引用到右侧对话",
                 onMouseDown: (event) => event.preventDefault(),
                 onClick: () => {
-                  props.onQuote(quoteAt.text, props.current);
+                  props.onQuote(quoteAt.text, props.current, quoteAt.from, quoteAt.to);
                   setQuoteAt(null);
                 },
                 style: Object.assign({}, D32_BUTTON, {

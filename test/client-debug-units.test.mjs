@@ -489,13 +489,16 @@ test("框选代码后浮出「引用到对话」，点一下变成对话里的�
   // 按钮本身：mousedown 不让编辑器丢选区，点一下把引用交给上层。
   assert.match(CLIENT, /className: "d32-quote",/u);
   assert.match(CLIENT, /onMouseDown: \(event\) => event\.preventDefault\(\),/u);
-  assert.match(CLIENT, /props\.onQuote\(quoteAt\.text, props\.current\);/u);
+  assert.match(CLIENT, /props\.onQuote\(quoteAt\.text, props\.current, quoteAt\.from, quoteAt\.to\);/u);
   assert.match(CLIENT, /"引用到对话",/u);
   // CodeView 要把这个回调透给内核，否则按钮永远不渲染（S252.3）。
   assert.match(CLIENT, /onQuote: props\.onQuote,/u);
   // 引用写成 markdown 引用块，拼在草稿最前面；同时把右栏拉出来。
-  assert.match(CLIENT, /const quoted = "> " \+ String\(path\) \+ "\\n" \+ String\(text\)\.split\("\\n"\)\.join\("\\n> "\) \+ "\\n\\n";/u);
-  assert.match(CLIENT, /const next = quoted \+ chatDraftRef\.current;/u);
+  // 引用落成一个小块（S252.6）：输入框里只显示 `文件名 起-止`，发送时才展开成引用块。
+  assert.match(CLIENT, /const \[chatQuotes, setChatQuotes\] = React\.useState\(\[\]\);/u);
+  assert.match(CLIENT, /className: "d32-quote-chip",/u);
+  assert.match(CLIENT, /String\(item\.name \?\? item\.path\) \+ " " \+ String\(item\.from\) \+ "-" \+ String\(item\.to\)/u);
+  assert.match(CLIENT, /const quoted = quotes/u);
   assert.match(CLIENT, /wb\.update\(\{ rightOpen: true \}\);/u);
 });
 
