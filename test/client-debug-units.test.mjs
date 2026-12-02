@@ -93,7 +93,15 @@ test("调试台按 VSCode 的习惯给了快捷键，设置页能显示与调整
   assert.ok(source.includes('{ keys: "Ctrl+Alt+G", action: "跳到指定行" }'), "列出来的键位必须是内核真正绑了的（S250）");
   assert.ok(source.indexOf('"本插件实现"') < 0, "来源列已删除（S250）");
   assert.ok(source.includes("api.indentUnit.of("), "Tab 缩进宽度要真的接进内核（S250）");
-  assert.ok(source.includes("api.EditorState.tabSize.of(props.tabSize)"), "制表宽度随设置（S250）");
+  assert.ok(source.includes("api.EditorState.tabSize.of(tabSize)"), "制表宽度随设置（S250）");
+  assert.ok(
+    source.includes("const tabSize = props.tabSize === 4 ? 4 : 2;"),
+    "缩进宽度先归一再进 facet，传空串会抛 Invalid indent unit（S251）",
+  );
+  assert.ok(source.includes("tabSize: readWbKeys().tabSize,"), "设置页的宽度要真的传到编辑区（S251）");
+  assert.ok(source.includes("const warmKernel = useCallback(() => {"), "进调试台就预热内核（S251）");
+  assert.ok(source.includes("window.setTimeout(() => attempt(left - 1), 1200);"), "内核没起来自动重试一次（S251）");
+  assert.ok(source.includes('"内核 未就绪 · 点击重试"'), "状态条能看见内核状态并手动重试（S251）");
 });
 
 test("右栏能拖到很窄，侧栏窄到放不下文件名时能左右滑（S241）", () => {

@@ -4542,6 +4542,36 @@ window.__ModuleLoader__.load({
 
     function Channels(props) {
       const [view, setView] = useState({});
+      /* 内核（S251）：进这个视图就开始加载，失败自动重试一次；状态放到底部状态条，
+         点一下可以手动再试。 */
+      const [kernel, setKernel] = useState("loading");
+      const [kernelNote, setKernelNote] = useState("");
+      const warmKernel = useCallback(() => {
+        let alive = true;
+        setKernel("loading");
+        const attempt = (left) => {
+          loadCm6()
+            .then(() => {
+              if (alive === false) return;
+              setKernel("ready");
+              setKernelNote("");
+            })
+            .catch((error) => {
+              if (alive === false) return;
+              if (left > 0) {
+                window.setTimeout(() => attempt(left - 1), 1200);
+                return;
+              }
+              setKernel("failed");
+              setKernelNote(error && error.message ? error.message : "加载失败");
+            });
+        };
+        attempt(1);
+        return () => {
+          alive = false;
+        };
+      }, []);
+      useEffect(() => warmKernel(), [warmKernel]);
       /* 页签状态提升到 DebugConsole（S223）：左侧导航写在页面外壳里，内容区只负责渲染当前页。 */
       const tab = props.tab;
       const setTab = props.setTab;
@@ -4908,6 +4938,9 @@ window.__ModuleLoader__.load({
         ),
         e(StatusStrip, {
           key: "status",
+          kernel: kernel,
+          kernelNote: kernelNote,
+          onRetryKernel: warmKernel,
           cursorText: cursorText,
           connectionText:
             { connecting: "连接中", open: "已连接", retry: "重连中", unsupported: "不支持事件流" }[props.connection] ?? String(props.connection),
@@ -6571,6 +6604,9 @@ window.__ModuleLoader__.load({
      * S240–S248 那几轮光标 bug 的根源。
      */
     function Cm6Editor(props) {
+      /* 缩进宽度只可能是设置页那两个档；读不到就按 2 走——传空串进去内核会直接抛
+         Invalid indent unit（S251）。 */
+      const tabSize = props.tabSize === 4 ? 4 : 2;
       const hostRef = React.useRef(null);
       const viewRef = React.useRef(null);
       const apiRef = React.useRef(null);
@@ -6602,8 +6638,8 @@ window.__ModuleLoader__.load({
                 api.closeBrackets(),
                 api.highlightSelectionMatches(),
               /* 缩进宽度来自设置页；没有这两个 facet，Tab 永远是两格（S250）。 */
-              api.EditorState.tabSize.of(props.tabSize),
-              api.indentUnit.of(" ".repeat(props.tabSize)),
+              api.EditorState.tabSize.of(tabSize),
+              api.indentUnit.of(" ".repeat(tabSize)),
                 api.cpp(),
                 cm6ThemeOf(api),
                 api.keymap.of([
@@ -6670,6 +6706,7 @@ window.__ModuleLoader__.load({
         return e(Cm6Editor, {
           current: props.current,
           text: props.text,
+          tabSize: readWbKeys().tabSize,
           onChange: props.onChange,
           onSave: props.onSave,
           onCloseTab: props.onCloseTab,
@@ -6806,6 +6843,33 @@ window.__ModuleLoader__.load({
           },
         },
         cell("连接", props.connectionText, props.connectionText === "已连接" ? null : D32_WARN),
+        e(
+          "button",
+          {
+            type: "button",
+            className: "d32-kernel",
+            title:
+              props.kernel === "ready"
+                ? "编辑内核已就绪"
+                : props.kernel === "loading"
+                  ? "编辑内核正在加载"
+                  : "编辑内核没起来：" + (props.kernelNote === "" ? "原因未知" : props.kernelNote) + "；点一下重试",
+            onClick: () => {
+              if (props.kernel !== "ready") props.onRetryKernel();
+            },
+            style: Object.assign({}, D32_BUTTON, {
+              padding: "0 6px",
+              fontSize: "11px",
+              fontFamily: D32_FONT_CODE,
+              height: "18px",
+              lineHeight: "16px",
+              border: props.kernel === "failed" ? "1px solid #333a45" : "none",
+              background: "transparent",
+              color: props.kernel === "failed" ? D32_ERR : props.kernel === "loading" ? D32_WARN : "#8b96a8",
+            }),
+          },
+          props.kernel === "ready" ? "内核 就绪" : props.kernel === "loading" ? "内核 加载中" : "内核 未就绪 · 点击重试",
+        ),
         cell("工程", props.projectName),
         cell("事件", String(props.eventCount)),
         props.cursorText === undefined || props.cursorText === "" ? null : cell("位置", props.cursorText),
