@@ -480,6 +480,8 @@ test("框选代码后浮出「引用到对话」，点一下变成对话里的�
   assert.match(CLIENT, /onMouseDown: \(event\) => event\.preventDefault\(\),/u);
   assert.match(CLIENT, /props\.onQuote\(quoteAt\.text, props\.current\);/u);
   assert.match(CLIENT, /"引用到对话",/u);
+  // CodeView 要把这个回调透给内核，否则按钮永远不渲染（S252.3）。
+  assert.match(CLIENT, /onQuote: props\.onQuote,/u);
   // 引用写成 markdown 引用块，拼在草稿最前面；同时把右栏拉出来。
   assert.match(CLIENT, /const quoted = "> " \+ String\(path\) \+ "\\n" \+ String\(text\)\.split\("\\n"\)\.join\("\\n> "\) \+ "\\n\\n";/u);
   assert.match(CLIENT, /const next = quoted \+ chatDraftRef\.current;/u);
