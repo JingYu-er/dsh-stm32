@@ -79,7 +79,7 @@ test("调试台按 VSCode 的习惯给了快捷键，设置页能显示与调整
   assert.ok(source.includes('{ keys: "Ctrl+S"'), "Ctrl+S 保存");
   assert.ok(source.includes('{ keys: "Ctrl+W"'), "Ctrl+W 关页签");
   assert.ok(source.includes('{ keys: "Ctrl+Tab"'), "Ctrl+Tab 切页签");
-  assert.ok(source.includes('{ keys: "Shift+Tab"'), "Shift+Tab 反缩进");
+  assert.ok(source.includes('Tab / Shift+Tab'), "Tab 与 Shift+Tab 反缩进");
   assert.ok(source.includes('{ key: "Mod-s", preventDefault: true'), "Ctrl+S 真接了处理");
   assert.ok(source.includes('{ key: "Mod-w", preventDefault: true'), "Ctrl+W 真接了处理");
   assert.ok(source.includes('{ key: "Mod-Tab", preventDefault: true'), "Ctrl+Tab 真接了处理");
@@ -89,7 +89,11 @@ test("调试台按 VSCode 的习惯给了快捷键，设置页能显示与调整
   assert.ok(source.includes("dsh-stm32: settings section"), "设置节仍然注册");
   assert.ok(source.includes('label: () => "DSH-STM32 设置"'), "设置页改名为 DSH-STM32 设置");
   assert.ok(source.includes('"重置调试台布局"'), "布局存坏了要能一键复位");
-  assert.ok(source.includes('gridTemplateColumns: "190px minmax(0, 1fr) 96px"'), "快捷键表三列，键位与说明不能竖排（S238）");
+  assert.ok(source.includes('gridTemplateColumns: "190px minmax(0, 1fr)"'), "快捷键表两列（S250 去掉来源列），键位与说明不能竖排（S238）");
+  assert.ok(source.includes('{ keys: "Ctrl+Alt+G", action: "跳到指定行" }'), "列出来的键位必须是内核真正绑了的（S250）");
+  assert.ok(source.indexOf('"本插件实现"') < 0, "来源列已删除（S250）");
+  assert.ok(source.includes("api.indentUnit.of("), "Tab 缩进宽度要真的接进内核（S250）");
+  assert.ok(source.includes("api.EditorState.tabSize.of(props.tabSize)"), "制表宽度随设置（S250）");
 });
 
 test("右栏能拖到很窄，侧栏窄到放不下文件名时能左右滑（S241）", () => {

@@ -13,7 +13,8 @@
  *                             highlightActiveLine, highlightActiveLineGutter
  *   @codemirror/state         EditorState
  *   @codemirror/commands      history, historyKeymap, defaultKeymap, indentWithTab
- *   @codemirror/language      bracketMatching, syntaxHighlighting, HighlightStyle
+ *   @codemirror/language      bracketMatching, syntaxHighlighting, HighlightStyle,
+ *                             indentUnit
  *   @codemirror/autocomplete  closeBrackets, closeBracketsKeymap
  *   @codemirror/search        searchKeymap, highlightSelectionMatches
  *   @codemirror/lang-cpp      cpp
@@ -41,6 +42,7 @@ import {
   bracketMatching,
   syntaxHighlighting,
   HighlightStyle,
+  indentUnit,
 } from "@codemirror/language";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
@@ -71,6 +73,7 @@ export const cm6 = {
   syntaxHighlighting,
   HighlightStyle,
   tags,
+  indentUnit,
 };
 
 /** Factory form: returns the very same object the global exposes. */

@@ -5955,6 +5955,19 @@ S247 之后仍有一个洞：只打一个字就 Ctrl+Z，光标照样回开头�
 
 教训：撤销栈要存的是**状态 + 该状态下的落点**，两侧都得齐全；只在"新状态"记落点，第一次撤回必然没处可回。
 
+### 二百二十五、快捷键表要照着键位表写，不能照着印象写（S250）
+
+设置页那张快捷键表换内核之后全是旧口径：写「Ctrl+Shift+Z 重做」「Ctrl+G 跳行」，实际内核只绑了 `Mod-y` 与 `Mod-Alt-g`；写「Tab 插入缩进（宽度可设）」，而 `indentUnit` 从来没接进编辑器，Tab 一直是两格。来源列（本插件实现 / 浏览器原生）也是换内核之前的说法，留着只会误导。
+
+做法：
+
+1. 先把键位表**读出来**再写文案——`require("@codemirror/commands").defaultKeymap`、`historyKeymap`、`@codemirror/search` 的 `searchKeymap`、`@codemirror/autocomplete` 的 `closeBracketsKeymap`，逐条打印 `key` 与 `run.name`；表里只写真正有绑定的键。
+2. 设置页只留两列（键位 / 动作），删掉来源列；用户要的是「按哪个键做什么」，不是「这个键是谁实现的」。
+3. 把设置页那个缩进宽度真正接进内核：`EditorState.tabSize.of(tabSize)` + `indentUnit.of(" ".repeat(tabSize))`；后者要从 vendor 入口额外导出 `indentUnit`（`@codemirror/language`），产物 447,136 → 447,150 字节。
+4. 测试里钉住三条：表里出现了内核真绑了的键（`Ctrl+Alt+G`）、来源列已删除、`indentUnit` 与 `tabSize` 两个 facet 都在扩展列表里。
+
+教训：**界面上的按键说明是"对外承诺"，必须能从代码里查证**。换内核时最容易漏的就是这类「配置周围」的文案——它不在编译错误里，只在用户按下去没反应时暴露。
+
 ### 二百二十四、接口回的是结构，内核要的是整段文本（S249.1）
 
 换上 CodeMirror 6 之后，面板上每打开一个文件都写「编辑器内核没起来：(e.doc || \"\").split is not a function」。不是内核的问题，是我们把 `GET /file` 的回包原样当正文传了进去：`res.value.file` 是 `{ path, lines, totalLines, truncated }`，而 `EditorState.create({ doc })` 只接受字符串（内部 `splitLines(spec.doc ?? "")`）。
