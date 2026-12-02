@@ -440,6 +440,16 @@ test("右栏就是本会话的镜像：读宿主会话事件、发送走会话�
 
 });
 
+test("量高度不去动宿主那个滚动容器，切回对话页不会跳回最早一条（S252.2）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 只按视口算：不动 scrollTop、不锁 overflowY——那个容器里装的是对话列表。
+  assert.equal(CLIENT.includes("scroller.scrollTop = 0;"), false, "不再把宿主容器滚到顶");
+  assert.equal(CLIENT.includes("scroller.style.overflowY = \"hidden\";"), false, "不再锁宿主的纵向滚动");
+  assert.match(CLIENT, /const available = window\.innerHeight - top - 16;/u);
+  assert.match(CLIENT, /const rect = el\.getBoundingClientRect\(\);/u);
+  assert.match(CLIENT, /window\.addEventListener\("resize", measure\);/u);
+});
+
 test("右栏的草稿按会话存下来，离开视图时交给宿主输入框（S252）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   // 草稿归上层所有：ChatDock 不再自己 useState("")，输入内容通过 props 进来。
