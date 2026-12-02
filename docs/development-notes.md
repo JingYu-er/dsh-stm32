@@ -5955,6 +5955,24 @@ S247 之后仍有一个洞：只打一个字就 Ctrl+Z，光标照样回开头�
 
 教训：撤销栈要存的是**状态 + 该状态下的落点**，两侧都得齐全；只在"新状态"记落点，第一次撤回必然没处可回。
 
+### 二百三十七、fixed 的坐标原点是最近那个带 transform 的祖先（S255.1）
+
+上一版量到矩形、直接写 `top/left`，面板整块跑到屏幕外面去了。原因是 `position: fixed` 的参照系并不永远是视口：**只要祖先里有 `transform` / `filter` / `will-change`，它就是相对那个祖先的 padding box 定位**。宿主面板恰恰有这种祖先，于是我们按视口算出来的坐标又被叠了一次偏移。
+
+修法是让浏览器自己告诉我们偏移量：先把 `left/top` 归零，量一次 `getBoundingClientRect()`（此时它给出的就是"坐标写 0 时实际落在哪"），再把差值补回去：
+
+```js
+node.style.left = "0px";
+node.style.top = "0px";
+const box = node.getBoundingClientRect();
+node.style.left = hostRect.left - box.left + "px";
+node.style.top = hostRect.top - box.top + "px";
+```
+
+同时把量到的矩形夹在视口内（宿主内容区可能比视口还宽），宽度取 `min(box.width, innerWidth - left)`。
+
+教训：**用 `fixed` 做"盖住某块区域"时，永远不要假设坐标系是视口**；归零量一次是成本最低、最不依赖宿主实现的做法。
+
 ### 二百三十六、嵌在别人的布局里，就别指望 width:100% 可靠（S255）
 
 同一块面板被压成一条，已经发生三次（S228 那次是 grid 模板、S239 那次是 auto-fit 面板网格、这次是宿主会话区按内容收缩）。三次的共同点是：**我们的宽度是祖先算出来的**，只要祖先按内容收缩，`width: 100%` / `flex: 1 1 auto` / `min-width: 0` 全都救不了。

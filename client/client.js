@@ -4634,6 +4634,16 @@ window.__ModuleLoader__.load({
       const [activity, setActivity] = useState("files");
       const shellRef = React.useRef(null);
       const hostRect = useHostRect(shellRef);
+      useEffect(() => {
+        const node = shellRef.current;
+        if (node === null || node === undefined || hostRect === null) return;
+        // fixed 的坐标原点是最近的带 transform 的祖先，不是视口：先归零量一次，再补差值（S255.1）。
+        node.style.left = "0px";
+        node.style.top = "0px";
+        const box = node.getBoundingClientRect();
+        node.style.left = String(Math.round(hostRect.left - box.left)) + "px";
+        node.style.top = String(Math.round(hostRect.top - box.top)) + "px";
+      }, [hostRect]);
       const fitHeight = useFitHeight(shellRef);
       const chatSessionId = useChatSessionId(shellRef);
       /* 草稿跟着会话走（S252）：换会话换草稿，切视图或刷新都不丢。 */
@@ -4743,8 +4753,6 @@ window.__ModuleLoader__.load({
               ? {}
               : {
                   position: "fixed",
-                  top: String(Math.round(hostRect.top)) + "px",
-                  left: String(Math.round(hostRect.left)) + "px",
                   width: String(Math.round(hostRect.width)) + "px",
                   height: String(Math.round(hostRect.height)) + "px",
                   maxHeight: "none",
@@ -6127,7 +6135,14 @@ window.__ModuleLoader__.load({
             setRect(null);
             return;
           }
-          setRect({ top: box.top, left: box.left, width: box.width, height: box.height });
+          const left = Math.max(0, box.left);
+          const top = Math.max(0, box.top);
+          setRect({
+            top,
+            left,
+            width: Math.max(0, Math.min(box.width, window.innerWidth - left)),
+            height: Math.max(0, Math.min(box.height, window.innerHeight - top)),
+          });
         };
         measure();
         const observer = new window.ResizeObserver(measure);

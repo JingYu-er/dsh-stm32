@@ -490,13 +490,18 @@ test("工作台按宿主给的那块矩形铺满，不再跟着祖先一起被�
   assert.match(CLIENT, /function useHostRect\(shellRef\)/u);
   assert.match(CLIENT, /node\.closest\("\[data-conversation-content\]"\),? \?\? node\.parentElement|node\.closest\("\[data-conversation-content\]"\),? \?\? node\.parentElement/u);
   assert.match(CLIENT, /const box = host\.getBoundingClientRect\(\);/u);
-  assert.match(CLIENT, /setRect\(\{ top: box\.top, left: box\.left, width: box\.width, height: box\.height \}\);/u);
+  assert.equal(CLIENT.includes("const left = Math.max(0, box.left);"), true, "矩形夹在视口里");
+  assert.equal(CLIENT.includes("width: Math.max(0, Math.min(box.width, window.innerWidth - left)),"), true, "宽度不超过视口");
+  // 祖先带 transform 时 fixed 相对它定位：归零量一次再补差值（S255.1）。
+  assert.equal(CLIENT.includes('node.style.left = "0px";'), true, "归零量一次");
+  assert.equal(CLIENT.includes("node.style.left = String(Math.round(hostRect.left - box.left)) + \"px\";"), true, "补上横向差值");
+  assert.equal(CLIENT.includes("node.style.top = String(Math.round(hostRect.top - box.top)) + \"px\";"), true, "补上纵向差值");
   assert.match(CLIENT, /new window\.ResizeObserver\(measure\)/u);
   assert.equal(CLIENT.includes("if (!(box.width > 0) || !(box.height > 0)) {"), true, "量不到尺寸就退回自适应高度");
   // 量到之后，根节点用固定定位顶上去。
   assert.match(CLIENT, /const hostRect = useHostRect\(shellRef\);/u);
   assert.match(CLIENT, /position: "fixed",/u);
-  assert.match(CLIENT, /width: String\(Math\.round\(hostRect\.width\)\) \+ "px",/u);
+  assert.equal(CLIENT.includes('width: String(Math.round(hostRect.width)) + "px",'), true, "宽度按矩形给");
 });
 test("框选代码后浮出「引用到对话」，点一下变成对话里的引用（S252）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
