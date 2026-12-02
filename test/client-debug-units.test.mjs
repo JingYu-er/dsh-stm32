@@ -232,7 +232,7 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     assert.ok(text.includes("没有打开的文件"), "中栏空态要说明下一步：" + text.slice(0, 400));
     const navSource = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
     assert.equal(navSource.includes("navItem("), false, "左侧导航已撤（单页不需要它）");
-    assert.ok(navSource.includes("display: flex !important"), "整页是纵向单列，内容铺满（S239 起不再用 grid 模板）");
+    assert.ok(navSource.includes("display: flex; flex-direction: column; flex: 1 1 auto;"), "整页是纵向单列，内容铺满（S239 起不再用 grid 模板）");
     for (const gone of ["overview", "events", "pinout", "clocks", "interrupts", "changes", "faults", "config", "artifacts"]) {
       assert.equal(navSource.includes('navItem("' + gone), false, "旧页签 " + gone + " 不该再出现在导航里");
     }
@@ -305,10 +305,10 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     assert.ok(source.includes("--d32-accent") && source.includes("--d32-accent: #0078d4;"), "强调色落到 --d32-accent（S89 → S256 取 VS Code Dark Modern）");
     assert.ok(source.includes("D32_WARN"), "警告色不再写死 #e8b339（S88）");
     assert.ok(source.includes("D32_LABEL_MONO") && source.includes("D32_UI_FONT"), "小标与界面字体走系统栈，不再等宽大写（S231）");
-    assert.ok(source.includes("--d32-bg: #1f1f1f;") && source.includes("border-radius: 6px !important"), "配色与圆角照 VS Code Dark Modern，颜色全走 --d32-* 令牌（S231 → S256 → S260）");
-    assert.ok(source.includes("data-active="), "页签要标出选中态（S89）");
+    assert.ok(source.includes("--d32-bg: #1f1f1f;") && source.includes("--d32-r: 2px;"), "配色与圆角照 VS Code Dark Modern，颜色全走 --d32-* 令牌（S231 → S256 → S260 → S262）");
+    assert.ok(source.includes('"data-on":'), "页签要标出选中态（S89；S262 统一用 data-on 属性）");
     // S221：选中项改成墨色下划线 + 加粗，不再用强调色（一页一个强调色，页签不抢）。
-    assert.ok(source.includes('border-bottom-color: var(--d32-text) !important'), "选中页签用正文色下划线");
+    assert.ok(source.includes('border-bottom-color: var(--d32-accent)'), "选中页签用强调色下划线（S262 统一成一层；编辑器页签用上沿）");
     assert.ok(!source.includes("boxShadow: \"var(--dsw-shadow-lv1)\""), "面板不再套卡片阴影（S89）");
     assert.equal(source.includes("d32-events"), false, "事件时间线从这一页撤掉（S228）");
     assert.ok(source.includes("exportFaultsCsv"), "失败事件要能导出 CSV");
@@ -402,8 +402,8 @@ test("内容区占满主列：不再有右侧停靠的分隔条与固定宽度�
 test("单页铺满一列，内容列不自建滚动（S224 → S228）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.equal(source.includes(".d32-rail {"), false, "左侧导航样式已撤");
-  assert.ok(source.includes("flex: 1 1 auto !important"), "整页撑满父级，不再给导航留 176px");
-  assert.ok(source.includes('".d32-panels { width: 100% !important; min-width: 0 !important; }"'), "面板区跟着整页铺满（S239）");
+  assert.ok(source.includes("const leftEdge = Math.max(0, Math.round(hostRect.left));"), "整页按视口收口，不再按祖先算宽（S258 → S259）");
+  assert.equal(source.includes("!important"), true, "样式表仍有少量 !important（只剩内核内部需要的那两处）");
   const mainRule = source.slice(source.indexOf(".d32-main {"), source.indexOf(".d32-main >"));
   assert.equal(mainRule.includes("overflow: auto"), false, "内容列不再自建滚动区，滚动交给宿主");
 });
@@ -507,7 +507,7 @@ test("工作台按宿主给的那块矩形铺满，尺寸按视口收口，不�
   assert.equal(CLIENT.includes("const height = Math.max(0, Math.round(window.innerHeight - topEdge));"), true, "高度到视口底");
   assert.equal(CLIENT.includes('put("width", width + "px");'), true, "宽度按视口算");
   assert.equal(CLIENT.includes('put("height", height + "px");'), true, "高度按视口算");
-  assert.equal(CLIENT.includes(".d32-app { min-width: 0 !important; overflow: hidden; }"), true, "样式表不再抢尺寸");
+  assert.equal(CLIENT.includes(".d32-app { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;"), true, "样式表不再抢尺寸（S262 只留一层，没有 !important）");
   assert.match(CLIENT, /new window\.ResizeObserver\(measure\)/u);
   assert.equal(CLIENT.includes("if (!(box.width > 0) || !(box.height > 0)) {"), true, "量不到尺寸就退回自适应高度");
   // 量到之后，根节点用固定定位顶上去。
@@ -602,8 +602,8 @@ test("外观照 VS Code 2026 的 Dark/Light Modern：语义色、语法色、尺
   assert.equal(CLIENT.includes("--d32-syn-keyword: #0000ff;"), true, "Light+ 关键字色");
   assert.match(CLIENT, /\{ tag: \[api\.tags\.keyword, api\.tags\.controlKeyword, api\.tags\.operatorKeyword\], color: "var\(--d32-syn-keyword\)" \},/u);
   // 尺寸令牌：2/4/6/8 的圆角梯度 + Segoe UI / Consolas。
-  assert.equal(CLIENT.includes("--d32-r-xs: 2px;"), true, "2px 圆角");
-  assert.equal(CLIENT.includes("--d32-r-md: 6px;"), true, "6px 圆角");
+  assert.equal(CLIENT.includes("--d32-r: 2px;"), true, "2px 圆角");
+  assert.equal(CLIENT.includes("--d32-line-2: #3c3c3c;"), true, "发丝线与输入框描边走 VS Code 取值");
   assert.equal(CLIENT.includes('--d32-font: \\\"Segoe UI\\\"'), true, "正文 Segoe UI");
   assert.equal(CLIENT.includes("--d32-mono: Consolas"), true, "代码 Consolas");
   // Codicons：字体与样式走静态路由，注入失败不连累视图。
