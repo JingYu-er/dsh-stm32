@@ -9267,3 +9267,10 @@ v0.1.7（2026-11-12）之后仓库里积了 100 个提交、S1–S89 一整条�
 - 恢复与回写在同一个 commit 里会互相打架：恢复的 `setState` 还没生效，回写的 effect 已经拿空数组把存档覆盖了。用一个 `tabsReady` 闸门，恢复完成后才允许回写。
 - 验证：harness 里开 `main.c` + `CMakeLists.txt`，读 `localStorage` 得到 `{"open":[2 项],"current":"CMakeLists.txt"}`；整页重载（等价卸载重建）后两个页签原样恢复、激活项仍是 CMakeLists.txt；侧栏 `getBoundingClientRect().width` 恒为 300。
 - 附带发现：`serial-units` 的「turn/end 清理」在并行跑全量时偶发失败，单独跑与连续两次全量都通过，属桥进程时序抖动，与本次改动无关。
+
+### 二百五十、发送一次就丢焦点、右栏不跟手（S268）
+
+- 焦点丢失：右栏输入框发送成功后会 `setDraft("")` 并触发一次 `chat.reload()`，宿主在消息落库时会把焦点收回到自己的会话面板。改法：按钮/Enter 两条路径都在发送成功后 `requestAnimationFrame` 里 `focus({preventScroll:true})` 把焦点还回 `textarea`（ref 直接拿 DOM，不做二次查询）。实测发送后 `document.activeElement` 仍是那个 `textarea`。
+- 轮询不跟手：原来只有 1.2 s 一次的 `setInterval`，窗口重新获得焦点或页签从后台回来时还要空等一拍。补 `focus` 与 `visibilitychange` 两个唤醒点，回来立刻拉一次；卸载时一并摘掉，避免视图切走后还在打接口。
+- 侧栏抗压：`flex: 0 0 Npx` 已经是「不放大不收缩」，但 `flex-shrink` 来自简写、换个写法就丢，所以显式再写一遍 `flexShrink: 0`，并保留 `width`/`maxWidth` 同值——宽度只由拖拽改。
+- 对照装置本身有个坑：`host.js` 用 `Date.now()` 拼 `client.js?v=`，但 `host.js` 自己被 file:// 缓存，改了客户端之后页面可能仍在跑旧脚本，看起来像「改了没生效」。排查时先读 `document.querySelector('.d32-sidebar').style` 有没有新加的键，再判断是代码没生效还是代码没生效在别处。
