@@ -840,7 +840,7 @@ const fake = {
 | `client/client.js` | 7,630 行（手写浏览器 bundle，编辑内核走 CodeMirror 6，图标用 Codicons） |
 | HTTP 路由 | 55 条（`WEB_API_PATHS`） |
 | 单测 | 88 个套件 / 1204 pass / 0 fail |
-| 包体 | 2,539.2 KB / 391 文件（解包 17,654.3 KB，护栏 3,906.3 KB） |
+| 包体 | 2,538.0 KB / 391 文件（解包 17,648.8 KB，护栏 3,906.3 KB） |
 
 与 0.1.5 的主要差别不是数字，而是边界：硬件侧（tscircuit 电路、KiCad 工程与板子、布线、DRC/ERC、Gerber、3D、BOM、叠层与阻抗、EMC、机械与交付）已经整体拆到独立插件 `dsh-ecad`。本插件现在是纯固件侧加上「只读原理图 + `.ioc` 草案」这五个工具；`src/engine` 里不再有 `ecad/` 与 `pcb/` 目录，读代码时不要按旧目录去找。
 
