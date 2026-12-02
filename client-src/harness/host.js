@@ -1,0 +1,181 @@
+/*
+ * 真实渲染对照装置（S263）：在普通浏览器里把 client/client.js 当成宿主插件加载一次。
+ *
+ * 它替宿主做四件事：
+ *   1. 提供 window.__ModuleLoader__.load({ id, factory }) 这条加载契约；
+ *   2. 提供插件 apply(ctx) 需要的 ctx（slots / effect / on / config / webServer）；
+ *   3. 铺出面板认的那几个 DOM 锚点（[data-conversation-content] 等）；
+ *   4. 拦掉 /dsh-stm32/api/* 的请求，回一份固定的假数据。
+ *
+ * 于是截图里看到的就是真正渲染出来的面板，而不是手写的样张。
+ */
+
+const FILES = [
+  { path: "Core/Src/main.c", size: 1830 },
+  { path: "Core/Src/stm32f1xx_it.c", size: 5210 },
+  { path: "Core/Inc/main.h", size: 1420 },
+  { path: "CMakeLists.txt", size: 980 },
+  { path: "demo.ioc", size: 4120 },
+  { path: "openocd.cfg", size: 220 },
+  { path: "core/startup_stm32f103xb.s", size: 8100 },
+];
+
+const MAIN_C = `#include "main.h"
+
+/* USER CODE BEGIN Includes */
+#include <string.h>
+/* USER CODE END Includes */
+
+static uint32_t g_work_loops;
+UART_HandleTypeDef huart1;
+
+int main(void) {
+  HAL_Init();
+  SystemClock_Config();
+  MX_GPIO_Init();
+  MX_USART1_UART_Init();
+
+  /* USER CODE BEGIN 2 */
+  demo_uart_init(&huart1);
+  demo_uart_say("boot ok\\r\\n");
+  /* USER CODE END 2 */
+
+  while (1) {
+    g_work_loops++;
+    demo_uart_poll();
+    HAL_Delay(10);
+  }
+}
+`;
+
+const listsToText = (text) => {
+  const lines = text.replace(/\n$/u, "").split("\n");
+  return { lines: lines.map((line, index) => ({ line: index + 1, text: line })), totalLines: lines.length, truncated: false };
+};
+
+const jsonResponse = (body) =>
+  new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+
+const answer = (url) => {
+  const path = url.pathname.replace(/^.*\/dsh-stm32\/api/gu, "");
+  if (path === "/status") {
+    return {
+      ok: true,
+      version: "0.1.11",
+      routes: 55,
+      self: { version: "0.1.11", libMtimeMs: 0, startedAt: 0, routeCount: 55 },
+      project: { dir: "D:/work/demo" },
+      session: { active: false },
+      toolchain: { available: true },
+      evidence: { dir: "~/.dsh-stm32/evidence", sessions: 1, bytes: 156300 },
+    };
+  }
+  if (path === "/projects") {
+    return { ok: true, root: "D:/work", entries: [{ name: "demo", dir: "D:/work/demo", ioc: "demo.ioc", kind: "firmware" }] };
+  }
+  if (path === "/files") {
+    return { ok: true, projectDir: "D:/work/demo", list: { files: FILES, truncated: false } };
+  }
+  if (path === "/file") {
+    const file = listsToText(MAIN_C);
+    return { ok: true, file: { path: "Core/Src/main.c", ...file } };
+  }
+  if (path === "/debug") {
+    return { ok: true, session: { active: false }, breakpoints: [] };
+  }
+  if (path === "/chat/events") {
+    return {
+      ok: true,
+      messages: [
+        { id: "m1", role: "user", text: "帮我把 PA5 配成推挽输出，闪灯 500ms。", time: "20:31" },
+        {
+          id: "m2",
+          role: "assistant",
+          text: "改好了：PA5 设为 GPIO_Output，主循环里每 500ms 翻转一次。",
+          time: "20:32",
+          steps: [
+            { seq: 1, step: 1, parts: [{ kind: "reasoning", text: "先看 .ioc 里 PA5 的当前配置，再决定是改 ioc 还是只改代码。" }] },
+            { seq: 2, step: 2, parts: [{ kind: "tool", name: "stm32_ioc_inspect", text: "PA5 · GPIO_Output" }] },
+          ],
+        },
+      ],
+    };
+  }
+  return { ok: true };
+};
+
+const originalFetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const url = new URL(typeof input === "string" ? input : input.url, document.baseURI);
+  if (url.pathname.includes("/dsh-stm32/api")) return jsonResponse(answer(url));
+  return originalFetch(input, init);
+};
+
+const mount = document.getElementById("mount");
+
+/*
+ * 宿主加载器：真宿主会给插件一份模块表，这里只给 React 与空的 primitives。
+ * 插件导出 apply/inject，宿主负责调 apply(ctx)。
+ */
+window.__ModuleLoader__ = {
+  load({ id, factory }) {
+    const requireModule = (name) => {
+      if (name === "react") return window.__HARNESS_REACT__;
+      if (name === "react/jsx-runtime") return window.__HARNESS_REACT_JSX__;
+      if (name.includes("primitives")) return window.__HARNESS_PRIMITIVES__;
+      return {};
+    };
+    const exports = factory(requireModule);
+    window.__PLUGIN__ = { id, exports };
+  },
+};
+
+const viewRegistry = [];
+const ctx = {
+  effect(run) {
+    run();
+  },
+  on() {},
+  config: { get: () => undefined, set: () => undefined, all: () => ({}) },
+  webServer: { register: () => ({}) },
+  tools: { register: () => ({}) },
+  log: { info: () => {}, warn: () => {}, error: () => {} },
+  slots: {
+    inject(_name, run) {
+      run();
+    },
+    register(definition, Component) {
+      viewRegistry.push({ definition, Component });
+      return { dispose() {} };
+    },
+  },
+};
+
+const script = document.createElement("script");
+script.src = "client.js?v=" + String(Date.now());
+script.onload = () => {
+  const plugin = window.__PLUGIN__;
+  if (plugin === undefined) throw new Error("插件没有注册");
+  const { apply, inject } = plugin.exports;
+  apply({ ...ctx, inject });
+  const view = viewRegistry.find((item) => item.definition.name === "conversation.view");
+  if (view === undefined) throw new Error("没有注册 conversation.view");
+  const props = view.definition.inject === undefined ? {} : view.definition.inject("session-harness");
+  window.__HARNESS_ROOT__(mount).render(window.__HARNESS_REACT__.createElement(view.Component, props));
+
+  /*
+   * 图标：面板会按静态路由去取 codicon，file:// 下取不到，所以渲染完再补一份指向本地文件的
+   * 字体与类名样式（后注入的生效，覆盖面板自己那条失败的 @font-face）。
+   */
+  window.setTimeout(() => {
+    const style = document.createElement("style");
+    style.textContent =
+      '@font-face { font-family: "codicon"; font-display: block; src: url("codicon.ttf") format("truetype"); }';
+    document.head.appendChild(style);
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "codicon.css";
+    document.head.appendChild(link);
+  }, 120);
+};
+document.head.appendChild(script);

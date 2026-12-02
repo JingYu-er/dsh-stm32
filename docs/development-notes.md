@@ -5955,6 +5955,23 @@ S247 之后仍有一个洞：只打一个字就 Ctrl+Z，光标照样回开头�
 
 教训：撤销栈要存的是**状态 + 该状态下的落点**，两侧都得齐全；只在"新状态"记落点，第一次撤回必然没处可回。
 
+### 二百四十五、样式表根本没生效：数组被当成字符串了（S263）
+
+「为什么你浏览器截的图和我在调试台看到的不一样」——真正的原因不是层叠，是**样式表整段没生效**：
+
+```js
+const DEBUG_CSS = [ ".d32-page { … }", ".d32-file { … }", … ];
+style.textContent = DEBUG_CSS;   // ← 数组被 Array.prototype.toString 用逗号拼起来
+```
+
+`textContent = 数组` 会走 `toString()`，得到 `规则1,规则2,…`。CSS 解析器看到第一条规则后面跟着 `},.d32-page[data-scheme=…]` 这样的选择器，整段判为无效——`style.sheet.cssRules.length` 只剩 **1**，面板几乎处于「没有任何样式」的状态。
+
+改成 `DEBUG_CSS.join("\n")` 之后，`cssRules.length` 从 1 变成 49，界面立刻对上。
+
+两条教训：
+
+1. 给 `textContent` / `innerHTML` 赋数组**不会报错**，只会用逗号拼成一段废文本；CSS 一旦出现「改了没反应」且规则看起来也没写错，先验 `sheet.cssRules.length`。
+2. 没有真实渲染的截图就是自欺——顺带把「真实渲染对照装置」做出来了（`client-src/harness/`：esbuild 打 React、桩 `__ModuleLoader__.load`、桩 `ctx`、假接口、宿主 DOM 锚点），以后每张外观截图都是真渲染。
 ### 二百四十四、样式表叠了十几轮之后，唯一有效的整理是删（S262）
 
 改外观改到第五轮还在「看着不对」，根因不是取值错，而是样式表本身已经不可推理：`!important` **241 处**、`.d32-editor-tabs` 一个选择器 **5 条**规则、`border-radius: 6px` 与 `2px` 并存、`font-size: 11.5px` 与 `12px` 并存，还有 385 处内联样式在跟样式表抢同一个属性。
