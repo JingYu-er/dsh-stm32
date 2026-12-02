@@ -304,7 +304,7 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     assert.ok(source.includes("--d32-accent") && source.includes("#9cc7ff"), "强调色落到 --d32-accent（S89 → S231 取知识库面板的浅蓝）");
     assert.ok(source.includes("D32_WARN"), "警告色不再写死 #e8b339（S88）");
     assert.ok(source.includes("D32_LABEL_MONO") && source.includes("D32_UI_FONT"), "小标与界面字体走系统栈，不再等宽大写（S231）");
-    assert.ok(source.includes("background: #14161a !important") && source.includes("border-radius: 6px !important"), "配色与圆角照知识库面板覆盖（S231）");
+    assert.ok(source.includes("--d32-bg: var(--dsw-alias-bg-layer-1, #14161a)") && source.includes("border-radius: 6px !important"), "配色与圆角照知识库面板，颜色经由主题变量（S231 → S252.5）");
     assert.ok(source.includes("data-active="), "页签要标出选中态（S89）");
     // S221：选中项改成墨色下划线 + 加粗，不再用强调色（一页一个强调色，页签不抢）。
     assert.ok(source.includes('border-bottom-color: var(--dsw-alias-label-primary) !important'), "选中页签用墨色下划线");
