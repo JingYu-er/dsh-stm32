@@ -481,6 +481,8 @@ Parts of the circuit-design and PCB design are modelled on these two open-source
 
 The hardware-side engineering discipline and tooling ideas (oh-my-embedded, PCB-Agent-Teams, kicad-happy, KiCadRoutingTools, tscircuit, ngspice) moved with that capability and are credited in `dsh-ecad`.
 
+- [VS Code / Codicons](https://github.com/microsoft/vscode-codicons): the editor look and icons come from its default themes and Codicons (CC-BY-4.0, see `NOTICE`); only the font and stylesheet are redistributed, glyphs unmodified.
+
 Thanks also to the upstream projects this plugin depends on or follows:
 
 - [KiCad](https://www.kicad.org/): read-only schematic parsing (`kicad-cli` netlist export for validating the hand-drawn sheet).

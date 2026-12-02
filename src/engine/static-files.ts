@@ -17,7 +17,7 @@ export function vendorRoot(): string {
   return fileURLToPath(new URL("../../client/vendor/", import.meta.url));
 }
 
-const ALLOWED_EXT = [".js", ".css", ".map"];
+const ALLOWED_EXT = [".js", ".css", ".map", ".ttf", ".woff2"];
 const MAX_BYTES = 8 * 1024 * 1024;
 
 export type StaticMiss = { miss: "static.path" | "static.missing" | "static.type" | "static.size" };
@@ -62,7 +62,16 @@ export function readStaticFile(requestPath: string, root: string = vendorRoot())
   try {
     return {
       body: readFileSync(target),
-      contentType: ext === ".css" ? "text/css; charset=utf-8" : ext === ".map" ? "application/json; charset=utf-8" : "text/javascript; charset=utf-8",
+      contentType:
+        ext === ".css"
+          ? "text/css; charset=utf-8"
+          : ext === ".map"
+            ? "application/json; charset=utf-8"
+            : ext === ".ttf"
+              ? "font/ttf"
+              : ext === ".woff2"
+                ? "font/woff2"
+                : "text/javascript; charset=utf-8",
       path: normalized,
     };
   } catch {

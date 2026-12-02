@@ -573,3 +573,42 @@ test("调试台一打开右侧会话栏就在，活动条能收起再拉出（S2
   assert.match(CLIENT, /className: "d32-chat-toggle"/u);
   assert.match(CLIENT, /onToggleChat: \(\) => wb\.update\(\{ rightOpen: wb\.layout\.rightOpen !== true \}\)/u);
 });
+
+test("外观照 VS Code 2026 的 Dark/Light Modern：语义色、语法色、尺寸令牌与 Codicons（S256）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 明暗从宿主底色算，不从宿主枚举猜。
+  assert.match(CLIENT, /function readHostScheme\(\)/u);
+  assert.match(CLIENT, /const raw = body === null \? "" : window\.getComputedStyle\(body\)\.backgroundColor;/u);
+  assert.match(CLIENT, /return \(r \* 0\.299 \+ g \* 0\.587 \+ b \* 0\.114\) \/ 255 > 0\.6 \? "light" : "dark";/u);
+  assert.match(CLIENT, /function useHostScheme\(\)/u);
+  assert.match(CLIENT, /observer\.observe\(node, \{ attributes: true, attributeFilter: \["class", "style", "data-theme", "data-color-scheme"\] \}\);/u);
+  // 两套语义色：Dark Modern 的 #1f1f1f / #0078d4，Light Modern 的 #ffffff / #005fb8。
+  assert.equal(CLIENT.includes("--d32-bg: #1f1f1f;"), true, "深色取 Dark Modern 的编辑器底色");
+  assert.equal(CLIENT.includes("--d32-accent: #0078d4;"), true, "深色强调色");
+  assert.equal(CLIENT.includes('[data-scheme=\\"light\\"]'), true, "浅色覆盖层");
+  assert.equal(CLIENT.includes("--d32-bg: #ffffff;"), true, "浅色取 Light Modern");
+  assert.equal(CLIENT.includes("--d32-accent: #005fb8;"), true, "浅色强调色");
+  // 语法色取 Dark+ / Light+ 的实际取值。
+  assert.equal(CLIENT.includes("--d32-syn-keyword: #c586c0;"), true, "Dark+ 关键字色");
+  assert.equal(CLIENT.includes("--d32-syn-string: #ce9178;"), true, "Dark+ 字符串色");
+  assert.equal(CLIENT.includes("--d32-syn-keyword: #0000ff;"), true, "Light+ 关键字色");
+  assert.match(CLIENT, /\{ tag: \[api\.tags\.keyword, api\.tags\.controlKeyword, api\.tags\.operatorKeyword\], color: "var\(--d32-syn-keyword\)" \},/u);
+  // 尺寸令牌：2/4/6/8 的圆角梯度 + Segoe UI / Consolas。
+  assert.equal(CLIENT.includes("--d32-r-xs: 2px;"), true, "2px 圆角");
+  assert.equal(CLIENT.includes("--d32-r-md: 6px;"), true, "6px 圆角");
+  assert.equal(CLIENT.includes('--d32-font: \\\"Segoe UI\\\"'), true, "正文 Segoe UI");
+  assert.equal(CLIENT.includes("--d32-mono: Consolas"), true, "代码 Consolas");
+  // Codicons：字体与样式走静态路由，注入失败不连累视图。
+  assert.match(CLIENT, /function loadCodicons\(\)/u);
+  assert.equal(CLIENT.includes('apiUrl("static?path=codicons/codicon.ttf")'), true, "字体走静态路由");
+  assert.equal(CLIENT.includes('apiUrl("static?path=codicons/codicon.css")'), true, "样式走静态路由");
+  assert.match(CLIENT, /if \(typeof document\.createElement !== "function" \|\| document\.head === null \|\| document\.head === undefined\) return;/u);
+  assert.match(CLIENT, /function icon\(name, extra\)/u);
+  assert.equal(CLIENT.includes('className: "codicon codicon-" + name'), true, "图标用 codicon 类");
+  // 活动条与页签都换成图标。
+  assert.equal(CLIENT.includes('icon: "files"'), true, "活动条文件图标");
+  assert.equal(CLIENT.includes('icon: "terminal"'), true, "活动条通道图标");
+  assert.equal(CLIENT.includes('icon("close")'), true, "页签关闭图标");
+  assert.equal(CLIENT.includes('icon(folded[group.dir] === true ? "chevron-right" : "chevron-down")'), true, "目录展开图标");
+  assert.equal(CLIENT.includes('"data-scheme": scheme'), true, "页面挂 data-scheme");
+});

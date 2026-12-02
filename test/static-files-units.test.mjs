@@ -43,3 +43,16 @@ test("静态文件：超过 8 MB 的直接拒，不往内存里读（S249）", (
   fs.writeFileSync(big, Buffer.alloc(8 * 1024 * 1024 + 1, 0x20));
   assert.deepEqual(readStaticFile("cm6/big.js", dir), { miss: "static.size" });
 });
+test("静态文件：图标字体也走同一条路由，MIME 是 font/ttf（S256）", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-stm32-static-font-"));
+  fs.mkdirSync(path.join(dir, "codicons"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "codicons", "codicon.ttf"), Buffer.from([0, 1, 0, 0, 0, 0, 0, 0]));
+  fs.writeFileSync(path.join(dir, "codicons", "codicon.css"), ".codicon { font-family: codicon; }");
+  const font = readStaticFile("codicons/codicon.ttf", dir);
+  assert.equal("miss" in font, false);
+  assert.equal(font.contentType, "font/ttf");
+  const style = readStaticFile("codicons/codicon.css", dir);
+  assert.equal("miss" in style, false);
+  assert.equal(style.contentType, "text/css; charset=utf-8");
+});
+

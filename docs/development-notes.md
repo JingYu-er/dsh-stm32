@@ -5955,6 +5955,36 @@ S247 之后仍有一个洞：只打一个字就 Ctrl+Z，光标照样回开头�
 
 教训：撤销栈要存的是**状态 + 该状态下的落点**，两侧都得齐全；只在"新状态"记落点，第一次撤回必然没处可回。
 
+### 二百三十九、外观照 VS Code 2026 抄，取的是它的令牌不是它的像素（S256）
+
+把调试台换成 VS Code 的亮暗观感，做法不是"照着截图调色"，而是把它自己的令牌搬过来：
+
+- **语义色**取 `extensions/theme-defaults/themes/dark_modern.json` / `light_modern.json`（VS Code 的默认主题，随系统明暗切换）。深色编辑器底 `#1F1F1F`、面板 `#181818`、边框 `#2B2B2B`、强调 `#0078D4`；浅色 `#FFFFFF` / `#F8F8F8` / `#E5E5E5` / `#005FB8`。
+- **语法色**取 `dark_plus.json` / `light_plus.json`（Modern 继承它们）：关键字两个主题分别是 `#C586C0` 与 `#0000FF`，字符串 `#CE9178` / `#A31515`，注释 `#6A9955` / `#008000`。
+- **尺寸**取 `src/vs/platform/theme/common/sizes/baseSizes.ts` 的 `cornerRadius` 梯度（2 / 4 / 6 / 8 / 12）、`strokeThickness` 1px、字号（正文 13、标签 11–12）、图标 16、活动条 48、页签 35、状态条 22。
+- **图标**用官方 `@vscode/codicons`（CC-BY-4.0）：`codicon.ttf` + 去掉 `@font-face` 的 `codicon.css` 随包发布（149,508 + 38,770 字节），运行时由插件自己注册字体（静态路由，不引 CDN），许可挂在 `NOTICE`。
+
+三处工程细节：
+
+1. **明暗从宿主算**，不猜它的枚举：读 `document.body` 的 `background-color`，按相对亮度 `(r*0.299+g*0.587+b*0.114)/255 > 0.6` 判浅色，alpha ≤0.2 视为深色（透明底通常意味着深色画布）。用 `MutationObserver` 盯 body 的 `class`/`style`/`data-theme`/`data-color-scheme` 与 `prefers-color-scheme`，变了就重算，结果挂到页面的 `data-scheme`。
+2. **图标失败不能连累视图**：`loadCodicons()` 全程 try/catch，且先判 `document.createElement` 与 `document.head` 存在——测试里的最小 document 桩没有这些，第一版直接 `TypeError` 把整页带走。
+3. **file:// 下跨目录字体加载会被拦**：做视觉验证的探针页要么把字体转 base64 内联，要么走 HTTP；否则看到的是"图标全是空方块"，会误判成 CSS 没写对。
+
+### 二百三十九、外观照 VS Code 2026 抄，取的是它的令牌不是它的像素（S256）
+
+把调试台换成 VS Code 的亮暗观感，做法不是"照着截图调色"，而是把它自己的令牌搬过来：
+
+- **语义色**取 `extensions/theme-defaults/themes/dark_modern.json` / `light_modern.json`（默认主题，随系统明暗切换）：深色编辑器底 `#1F1F1F`、面板 `#181818`、边框 `#2B2B2B`、强调 `#0078D4`；浅色 `#FFFFFF` / `#F8F8F8` / `#E5E5E5` / `#005FB8`。
+- **语法色**取 `dark_plus.json` / `light_plus.json`（Modern 继承它们）：关键字 `#C586C0` / `#0000FF`，字符串 `#CE9178` / `#A31515`，注释 `#6A9955` / `#008000`。
+- **尺寸**取 `src/vs/platform/theme/common/sizes/baseSizes.ts` 的 `cornerRadius` 梯度（2/4/6/8/12）、`strokeThickness` 1px、字号（正文 13、标签 11–12）、图标 16、活动条 48、页签 35、状态条 22。
+- **图标**用官方 `@vscode/codicons`（CC-BY-4.0）：`codicon.ttf` + 去掉 `@font-face` 的 `codicon.css` 随包发布，运行时由插件自己注册字体（静态路由，不引 CDN），许可见 `NOTICE`。
+
+三处工程细节：
+
+1. **明暗从宿主算**，不猜枚举：读 `document.body` 的 `background-color`，按相对亮度 `(r*0.299+g*0.587+b*0.114)/255 > 0.6` 判浅色，alpha ≤0.2 视为深色；`MutationObserver` 盯 body 的 `class`/`style`/`data-theme`/`data-color-scheme` 与 `prefers-color-scheme`，结果挂到页面 `data-scheme`。
+2. **图标失败不能连累视图**：`loadCodicons()` 全程 try/catch，且先判 `document.createElement` 与 `document.head` 存在——测试的最小 document 桩没有这些，第一版直接 `TypeError` 带走整页。
+3. **file:// 下跨目录字体被拦**：视觉验证的探针页要么把 ttf 转 base64 内联、要么走 HTTP，否则看到"图标全是空方块"会误判成 CSS 写错。
+
 ### 二百三十八、改了半天没效果，因为被自己的 !important 压着（S255.2）
 
 连着两轮"改成固定定位"都没生效，界面跟改之前一模一样。原因不在定位，在尺寸：我们自己注入的样式表里有一行

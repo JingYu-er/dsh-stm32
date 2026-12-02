@@ -78,3 +78,8 @@ Design references (no code copied)
 - KiCadRoutingTools (MIT) — grid autorouting reference.
 - uPesy/easyeda2kicad.py, CMD_FOOTPRINT.md — factual reference for LCSC /
   EasyEDA footprint fields.
+
+Codicons (https://github.com/microsoft/vscode-codicons)
+Copyright (c) Microsoft Corporation.
+Licensed under the Creative Commons Attribution 4.0 International License (CC-BY-4.0).
+Only the icon font (codicon.ttf) and its stylesheet are redistributed, unmodified.

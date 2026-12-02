@@ -9,7 +9,7 @@
  */
 
 import { build } from "esbuild";
-import { statSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
@@ -40,3 +40,21 @@ const kb = (bytes / 1024).toFixed(1);
 console.log(
   `[build-vendor] ${outfile}  ${bytes} bytes (${kb} KB)  in ${Date.now() - started} ms`,
 );
+
+// Codicons（VS Code 的图标字体，CC-BY-4.0）：字体与样式一起 vendor，运行时零依赖。
+const codiconDir = resolve(root, "client/vendor/codicons");
+mkdirSync(codiconDir, { recursive: true });
+// 字体直接拷；样式去掉它自己的 @font-face（字体 URL 由客户端按运行时的静态路由写）。
+copyFileSync(
+  resolve(root, "node_modules/@vscode/codicons/dist/codicon.ttf"),
+  resolve(codiconDir, "codicon.ttf"),
+);
+const codiconCss = readFileSync(
+  resolve(root, "node_modules/@vscode/codicons/dist/codicon.css"),
+  "utf8",
+).replace(/@font-face\s*\{[^}]*\}/u, "/* 字体由插件在运行时注册，见 loadCodicons()。 */");
+writeFileSync(resolve(codiconDir, "codicon.css"), codiconCss, "utf8");
+console.log(
+  `[build-vendor] client/vendor/codicons/  ttf ${statSync(resolve(codiconDir, "codicon.ttf")).size} bytes, css ${codiconCss.length} bytes`,
+);
+
