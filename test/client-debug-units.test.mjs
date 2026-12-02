@@ -497,12 +497,15 @@ test("工作台按宿主给的那块矩形铺满，尺寸按视口收口，不�
   // 尺寸与坐标都带 important：样式表里的 !important 会压过普通内联样式（S255.2）。
   assert.equal(CLIENT.includes('node.style.setProperty(name, value, "important");'), true, "用 important 写尺寸");
   assert.equal(CLIENT.includes('put("left", "0px");'), true, "归零量一次");
-  assert.equal(CLIENT.includes('put("left", Math.round(0 - box.left) + "px");'), true, "横向贴视口左边");
-  assert.equal(CLIENT.includes("const topEdge = Math.max(0, Math.round(hostRect.top));"), true, "只借宿主的上边界");
+  // 左边从宿主会话区的左边界起：从 0 起会盖住宿主侧栏（S259）。
+  assert.equal(CLIENT.includes("const leftEdge = Math.max(0, Math.round(hostRect.left));"), true, "左边借宿主左边界");
+  assert.equal(CLIENT.includes("const topEdge = Math.max(0, Math.round(hostRect.top));"), true, "上边借宿主上边界");
+  assert.equal(CLIENT.includes('put("left", Math.round(leftEdge - box.left) + "px");'), true, "补上横向差值");
   assert.equal(CLIENT.includes('put("top", Math.round(topEdge - box.top) + "px");'), true, "补上纵向差值");
   // 尺寸按视口收口：宿主的会话区可能比可视区域更宽更高（S258）。
+  assert.equal(CLIENT.includes("const width = Math.max(0, Math.round(window.innerWidth - leftEdge));"), true, "宽度到视口右边");
   assert.equal(CLIENT.includes("const height = Math.max(0, Math.round(window.innerHeight - topEdge));"), true, "高度到视口底");
-  assert.equal(CLIENT.includes('put("width", width + "px");'), true, "宽度取视口宽");
+  assert.equal(CLIENT.includes('put("width", width + "px");'), true, "宽度按视口算");
   assert.equal(CLIENT.includes('put("height", height + "px");'), true, "高度按视口算");
   assert.equal(CLIENT.includes(".d32-app { min-width: 0 !important; overflow: hidden; }"), true, "样式表不再抢尺寸");
   assert.match(CLIENT, /new window\.ResizeObserver\(measure\)/u);

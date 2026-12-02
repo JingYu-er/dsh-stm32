@@ -5955,6 +5955,21 @@ S247 之后仍有一个洞：只打一个字就 Ctrl+Z，光标照样回开头�
 
 教训：撤销栈要存的是**状态 + 该状态下的落点**，两侧都得齐全；只在"新状态"记落点，第一次撤回必然没处可回。
 
+### 二百四十一、铺满视口，别从 0 开始（S259）
+
+上一版把左边界写成 0，结果把宿主的左侧栏（「新会话」那一列和它上面的设置图标）整个盖住。修法是左边也借宿主的边界：
+
+```js
+const leftEdge = Math.max(0, Math.round(hostRect.left));
+const topEdge = Math.max(0, Math.round(hostRect.top));
+const width = Math.max(0, Math.round(window.innerWidth - leftEdge));
+const height = Math.max(0, Math.round(window.innerHeight - topEdge));
+```
+
+判断依据：固定定位解决的是"祖先按内容收缩"，不是"我要独占整个窗口"。**该借哪条边就借哪条边**——上、左都来自宿主给的位置，右、下收到视口以内。
+
+自检：把面板的 rect 与视口、与宿主侧栏的 rect 一起打出来，确认 `left >= sidebar.right` 且 `left + width <= innerWidth`。只看截图容易把"盖住"看成"没对齐"。
+
 ### 二百四十、铺满宿主那块矩形，不等于铺满屏幕（S258）
 
 上一版量出宿主会话区的矩形，按它的宽高铺上去。宿主那块地方**比可视区域更大**（右边还有侧栏、下面还有输入框，页面本身还能横向溢出），照它铺的结果就是我们自己的右栏被切在窗口外面、状态条掉到屏幕下方，看起来像"还是旧版"。

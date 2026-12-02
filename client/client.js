@@ -4682,15 +4682,17 @@ window.__ModuleLoader__.load({
         put("min-height", "0");
         put("overflow", "hidden");
         // 尺寸按视口收口：宿主的会话区可能比可视区域更宽更高（右边有侧栏、下面有输入框），
-        // 照着它的矩形铺会有一部分跑到屏幕外面（S258）。只借它的上边界，右/下都贴视口边。
+        // 照着它的矩形铺会有一部分跑到屏幕外面（S258）。只借它的左上边界，右/下都贴视口边，
+        // 左边不能从 0 起——那是宿主的侧栏，占了就把它盖住（S259）。
+        const leftEdge = Math.max(0, Math.round(hostRect.left));
         const topEdge = Math.max(0, Math.round(hostRect.top));
-        const width = Math.max(0, Math.round(window.innerWidth));
+        const width = Math.max(0, Math.round(window.innerWidth - leftEdge));
         const height = Math.max(0, Math.round(window.innerHeight - topEdge));
         // fixed 的坐标原点是最近的带 transform 的祖先，不是视口：先归零量一次，再补差值（S255.1）。
         put("left", "0px");
         put("top", "0px");
         const box = node.getBoundingClientRect();
-        put("left", Math.round(0 - box.left) + "px");
+        put("left", Math.round(leftEdge - box.left) + "px");
         put("top", Math.round(topEdge - box.top) + "px");
         put("width", width + "px");
         put("height", height + "px");
