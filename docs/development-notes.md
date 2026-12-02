@@ -5955,6 +5955,22 @@ S247 之后仍有一个洞：只打一个字就 Ctrl+Z，光标照样回开头�
 
 教训：撤销栈要存的是**状态 + 该状态下的落点**，两侧都得齐全；只在"新状态"记落点，第一次撤回必然没处可回。
 
+### 二百三十四、宿主的输入框是 Lexical，只有 paste 能写进去（S253）
+
+草稿交还宿主这个需求改了四轮都没生效，前几轮各自修的是一个以为的原因（记录在 S252 / S252.1 / S252.6）。这一轮去读宿主的实现才对上：
+
+- 元素是 `div[contenteditable="true"][role="textbox"][data-composer-input]`，由 Lexical 托管。写 `textContent` 或派发 `InputEvent` 都只会改到 DOM 表面，Lexical 下一次 reconcile 会把内容按它自己的模型刷回去——看起来"写了"，实际什么也没留下。
+- 容器关系是 `[data-conversation-scroll] > [data-composer-seat] > [data-composer-input]`。按 `[data-conversation-content]` 找座位永远是 `null`，于是前面几轮的"隐藏 + 写回"从头到尾都没执行过。
+
+于是改成：`composerSeatOf(shellRef)` 先按 scroll / content 往上找座位、再退到整个文档；`handOffComposer(seat, text)` 先看座位里有没有 `[data-composer-input]`，有就**全选 + 派发 `ClipboardEvent("paste")`**（`DataTransfer` 里放纯文本），让 Lexical 走它自己的粘贴通路；没有才回退到 textarea 的原生 setter。
+
+另外两条决定：
+
+- 只在**离开视图时**交还，不做「边打字边同步」。持续写入会和用户在对话页里的输入互相踩。
+- 宿主输入框里已经有内容就**不覆盖**（`current !== ""` 直接返回）。宁可少同步一次，也不要把别人打了一半的字冲掉。
+
+教训：判断"某个元素能不能被我们改"，要看它是谁的模型在管（原生 `textarea`？contenteditable + 自管模型？），只看 DOM 结构不够。
+
 ### 二百三十三、宿主输入框挂在 [data-conversation-scroll] 下，引用要落成小块（S252.6）
 
 两件事同源：
