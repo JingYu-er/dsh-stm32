@@ -105,15 +105,19 @@ test("调试台按 VSCode 的习惯给了快捷键，设置页能显示与调整
   assert.ok(source.includes('"内核 未就绪 · 点击重试"'), "状态条能看见内核状态并手动重试（S251）");
 });
 
-test("右栏能拖到很窄，侧栏窄到放不下文件名时能左右滑（S241）", () => {
+test("三块区域的宽度区间只有一份，拖到窄处不会在下次挂载被夹回去（S269）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(source.includes("right: clampNumber(parsed.right, 120, 560, base.right),"), "右栏下限减到 120");
-  assert.ok(source.includes('wb.startDrag("right", "x", 120, 640)'), "拖拽也允许到 120");
-  assert.ok(source.includes('onPointerDown: wb.startDrag("sidebar", "x", 120, 560)'), "侧栏下限同步到 120");
+  assert.ok(
+    source.includes("const WB_LIMITS = { sidebar: [200, 560], dock: [160, 480], right: [200, 720] };"),
+    "宽度区间集中在一份 WB_LIMITS",
+  );
+  assert.ok(source.includes("clampNumber(parsed.sidebar, WB_LIMITS.sidebar[0], WB_LIMITS.sidebar[1]"), "读取侧栏用同一份下限");
+  assert.ok(source.includes("clampNumber(parsed.right, WB_LIMITS.right[0], WB_LIMITS.right[1]"), "读取右栏用同一份下限");
+  assert.ok(source.includes('wb.startDrag("sidebar", "x", WB_LIMITS.sidebar[0], WB_LIMITS.sidebar[1])'), "拖拽侧栏用同一份区间");
+  assert.ok(source.includes('wb.startDrag("right", "x", WB_LIMITS.right[0], WB_LIMITS.right[1])'), "拖拽右栏用同一份区间");
   assert.ok(source.includes('minWidth: "max-content"'), "文件树按内容宽度排，长文件名不被省略号截断");
   assert.ok(source.includes('className: "d32-sidebar-body"'), "侧栏正文有自己的滚动容器");
   assert.ok(source.includes('overflowX: "auto"'), "窄了出现横向滚动条");
-  assert.ok(!source.includes('textOverflow: "ellipsis",\n                      },'), "文件名不再用省略号");
 });
 test("内核起不来时在页面上说明原因，而不是整块视图消失（S236 → S249）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");

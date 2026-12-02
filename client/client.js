@@ -4783,7 +4783,7 @@ function ensureDebugStyleTag() {
           e(WbResizer, {
             key: "resize-side",
             title: "拖动改侧栏宽度",
-            onPointerDown: wb.startDrag("sidebar", "x", 120, 560),
+            onPointerDown: wb.startDrag("sidebar", "x", WB_LIMITS.sidebar[0], WB_LIMITS.sidebar[1]),
           }),
           e(
             "div",
@@ -4902,7 +4902,7 @@ function ensureDebugStyleTag() {
                 e(WbResizer, {
                   key: "resize-right",
                   title: "拖动改会话栏宽度",
-                  onPointerDown: wb.startDrag("right", "x", 120, 640),
+                  onPointerDown: wb.startDrag("right", "x", WB_LIMITS.right[0], WB_LIMITS.right[1]),
                 }),
                 e(
                   "div",
@@ -5361,6 +5361,9 @@ function ensureDebugStyleTag() {
     /** 拖动改栅格尺寸（S230）：侧栏与底部面板都能拖，松手写回 localStorage。 */
     const WB_LAYOUT_KEY = "dsh-stm32:workbench:v2";
 
+    /** 三块可拖区域的宽度区间（S269）：读取与拖拽必须用同一份，否则拖出区间的值在下次挂载时被夹回去，表现为「宽度自己变了」。 */
+    const WB_LIMITS = { sidebar: [200, 560], dock: [160, 480], right: [200, 720] };
+
     /** 夹到区间里；不是有限数字就用默认值（S238：存档里的脏值会让侧栏只有几十像素）。 */
     function clampNumber(value, min, max, fallback) {
       const number = Number(value);
@@ -5376,9 +5379,9 @@ function ensureDebugStyleTag() {
         const parsed = JSON.parse(raw);
         if (parsed === null || typeof parsed !== "object") return base;
         return {
-          sidebar: clampNumber(parsed.sidebar, 240, 520, base.sidebar),
-          dock: clampNumber(parsed.dock, 120, 480, base.dock),
-          right: clampNumber(parsed.right, 120, 560, base.right),
+          sidebar: clampNumber(parsed.sidebar, WB_LIMITS.sidebar[0], WB_LIMITS.sidebar[1], base.sidebar),
+          dock: clampNumber(parsed.dock, WB_LIMITS.dock[0], WB_LIMITS.dock[1], base.dock),
+          right: clampNumber(parsed.right, WB_LIMITS.right[0], WB_LIMITS.right[1], base.right),
           rightOpen: parsed.rightOpen === true,
           dockOpen: parsed.dockOpen === true,
         };
@@ -6145,6 +6148,10 @@ function ensureDebugStyleTag() {
     function useHostComposerSync(shellRef, draft, onAdopt) {
       const adoptRef = React.useRef(onAdopt);
       adoptRef.current = onAdopt;
+      const draftRef = React.useRef(draft);
+      draftRef.current = draft;
+      /* 上一次推给宿主的文本：反向同步时用它区分「宿主改过」和「自己刚写的回声」（S269）。 */
+      const pushedRef = React.useRef("");
       useEffect(() => {
         const seat = composerSeatOf(shellRef);
         if (seat === null || seat === undefined) return undefined;
@@ -6159,9 +6166,36 @@ function ensureDebugStyleTag() {
       useEffect(() => {
         const timer = window.setTimeout(() => {
           writeComposer(composerSeatOf(shellRef), draft);
+          pushedRef.current = draft;
         }, 200);
         return () => window.clearTimeout(timer);
       }, [draft]);
+      /* 反向：在对话页对草稿增删改之后要回到这里。宿主输入框被本视图隐藏，内容却一直在，
+         所以 500 ms 读一次；只有「不是我刚推过去的」才接管，避免两边来回覆盖（S269）。 */
+      useEffect(() => {
+        const timer = window.setInterval(() => {
+          const seat = composerSeatOf(shellRef);
+          if (seat === null || seat === undefined) return;
+          const theirs = readComposerText(seat);
+          if (theirs === pushedRef.current) return;
+          if (theirs === String(draftRef.current ?? "")) return;
+          adoptRef.current(theirs);
+        }, 500);
+        return () => window.clearInterval(timer);
+      }, []);
+      /* 反向：在对话页改了草稿（增、删、补充）要回到这里。宿主输入框被本视图隐藏，但内容一直在，
+         所以按 500 ms 读一次；只有「宿主那边不是我刚推过去的版本」才接管，避免来回覆盖（S269）。 */
+      useEffect(() => {
+        const timer = window.setInterval(() => {
+          const seat = composerSeatOf(shellRef);
+          if (seat === null || seat === undefined) return;
+          const theirs = readComposerText(seat);
+          if (theirs === adoptRef.current.lastAdopted) return;
+          if (theirs === String(adoptRef.current.lastDraft ?? "")) return;
+          adoptRef.current.adopt(theirs);
+        }, 500);
+        return () => window.clearInterval(timer);
+      }, []);
     }
     /** 一次拉一屏尾部；轮询而不是长连接，失败时保留已经画出来的消息。 */
     function useChatLog(sessionId) {
