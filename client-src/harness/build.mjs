@@ -78,6 +78,21 @@ const html = `<!doctype html>
 </div>
 <script src="react.js"></script>
 <script src="cm6.min.js"></script>
+<script>
+  /* 宿主那个输入框是 Lexical：DOM 上直接改文字会被它的模型覆盖，只有 paste 事件才算数（S253）。
+     真实宿主已经验证过；这里补一个最小等价物，让对照装置的写入路径和线上一致。 */
+  const seatInput = document.querySelector("[data-composer-input]");
+  seatInput.addEventListener("paste", (event) => {
+    event.preventDefault();
+    const text = event.clipboardData ? event.clipboardData.getData("text/plain") : "";
+    seatInput.textContent = text;
+  });
+  seatInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Backspace") return;
+    event.preventDefault();
+    seatInput.textContent = "";
+  });
+</script>
 <script src="host.js"></script>
 </body>
 </html>

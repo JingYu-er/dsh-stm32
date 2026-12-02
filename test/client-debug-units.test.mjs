@@ -420,7 +420,7 @@ test("右栏就是本会话的镜像：读宿主会话事件、发送走会话�
   assert.match(CLIENT, /window\.setTimeout\(read, 400\)/u);
 
   // 宿主在会话区下面只画一个输入框，所有视图共用：只能藏，不能拿走。
-  assert.match(CLIENT, /function useHostComposerSync\(shellRef, draft, onAdopt\)/u);
+  assert.match(CLIENT, /function useHostComposerSync\(shellRef, onAdopt\)/u);
   assert.match(CLIENT, /closest\("\[data-conversation-content\]"\)/u);
   assert.match(CLIENT, /querySelector\("\[data-composer-seat\]"\)/u);
   assert.match(CLIENT, /seat\.style\.display = "none";/u);
@@ -482,12 +482,16 @@ test("右栏的草稿按会话存下来，并与宿主输入框双向同步（S2
   assert.match(CLIENT, /if \(readComposerText\(seat\) === value\) return;/u);
   assert.match(CLIENT, /range\.selectNodeContents\(editor\);/u);
   assert.match(CLIENT, /editor\.dispatchEvent\(new window\.ClipboardEvent\("paste", \{ clipboardData: data, bubbles: true, cancelable: true \}\)\);/u);
-  // 进视图先接管宿主已有的字，之后每次改动都推过去。
-  assert.match(CLIENT, /function useHostComposerSync\(shellRef, draft, onAdopt\)/u);
+  // 两边都能改（S270）：挂载时把宿主已有的字记成基线，之后只有「不是我推过去的」才接管。
+  assert.match(CLIENT, /function useHostComposerSync\(shellRef, onAdopt\)/u);
   assert.match(CLIENT, /const inherited = readComposerText\(seat\);/u);
-  assert.match(CLIENT, /if \(inherited !== ""\) adoptRef\.current\(inherited\);/u);
-  assert.match(CLIENT, /writeComposer\(composerSeatOf\(shellRef\), draft\);/u);
-  assert.equal(CLIENT.includes("useHostComposerSync(shellRef, chatDraft, (inherited) => {"), true, "视图里接上双向同步");
+  assert.match(CLIENT, /observedRef\.current = inherited;/u);
+  assert.match(CLIENT, /if \(composerTypingHere\(\)\) return;/u);
+  // 反向：不允许再把 draft 整篇推给宿主——那是把宿主内容覆盖成空串的元凶。
+  assert.equal(CLIENT.includes("useHostComposerSync(shellRef, chatDraft"), false, "同步钩子不再吃 draft");
+  assert.equal(CLIENT.includes("writeComposer(composerSeatOf(shellRef), draft)"), false, "没有 draft→宿主的推送 effect");
+  assert.match(CLIENT, /const pushComposer = useHostComposerSync\(shellRef, \(inherited\) => \{/u);
+  assert.match(CLIENT, /pushComposer\(next\);/u);
 });
 test("工作台按宿主给的那块矩形铺满，尺寸按视口收口，不再跑到屏幕外（S255 → S258）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
