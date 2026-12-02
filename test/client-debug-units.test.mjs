@@ -641,3 +641,38 @@ test("高亮用的标签名必须真的存在，写错一个就会把编辑器�
   // 运行时也要兜住：构建 HighlightStyle 前先滤掉取不到的标签。
   assert.equal(CLIENT.includes(".filter((rule) => (Array.isArray(rule.tag) === true ? rule.tag.every(tagOk) : tagOk(rule.tag)))"), true, "滤掉缺失的标签");
 });
+
+test("骨架件不能被内容挤变形：活动条、右栏、页签、状态条都是定宽（S271）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 这一条盯的是「打开文件后活动条变窄」那类问题：flex 行里只要漏写 flex/grow/shrink，
+  // 元素宽度就会跟着内容与其他兄弟一起漂移。
+  assert.match(
+    CLIENT,
+    /className: "d32-activity",\s*\n\s*style: \{ flex: "0 0 56px", flexShrink: 0, flexGrow: 0, width: "56px", minWidth: "56px", maxWidth: "56px" \}/u,
+    "活动条必须锁死 56px，四件套一起给",
+  );
+  assert.match(
+    CLIENT,
+    /flex: "0 0 var\(--d32-w-right, 340px\)",\s*\n\s*flexShrink: 0,\s*\n\s*width: "var\(--d32-w-right, 340px\)",\s*\n\s*minWidth: "var\(--d32-w-right, 340px\)",\s*\n\s*maxWidth: "var\(--d32-w-right, 340px\)",/u,
+    "右栏宽度跟存档一致，不再被内容拉伸",
+  );
+  assert.match(CLIENT, /flex: "0 0 auto",\s*\n\s*maxWidth: "220px",\s*\n\s*minWidth: 0,\s*\n\s*overflow: "hidden",/u, "页签不被压窄，超长文件名自己省略");
+  assert.match(CLIENT, /gap: "6px", whiteSpace: "nowrap", flex: "0 0 auto" \}/u, "状态条每一格定宽");
+});
+
+test("底栏高度吃的是 CSS 变量，拼 px 会让整条 flex 声明失效（S271）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.equal(
+    CLIENT.includes('flex: props.open === true ? "0 0 " + String(props.height) + "px" : "0 0 30px"'),
+    false,
+    "var(--d32-h-dock, 240px) 后面不能再拼 px",
+  );
+  assert.match(CLIENT, /String\(props\.height\)\.indexOf\("var\("\) === 0/u, "var(...) 原样传，普通数字才补 px");
+});
+
+test("离开调试台时把草稿整篇写回宿主输入框（S271）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.match(CLIENT, /window\.addEventListener\("pagehide", flush\)/u);
+  assert.match(CLIENT, /document\.addEventListener\("visibilitychange", flush\)/u);
+  assert.match(CLIENT, /latestDraftRef\.current = next;/u, "推送时记住最后一次草稿");
+});

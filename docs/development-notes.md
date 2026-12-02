@@ -9289,3 +9289,32 @@ v0.1.7（2026-11-12）之后仓库里积了 100 个提交、S1–S89 一整条�
 - 顺手修了「每敲一个字就跳走」：`writeComposer` 写宿主要先给它焦点（粘贴只对聚焦元素生效），写完整篇用 `restoreFocus(previous)` 把焦点还给原元素。这是 S268 那条「发送后失焦」的另一半病因。
 - 宽度彻底搬出 React：`wbSize` 是模块变量，`--d32-w-sidebar` / `--d32-h-dock` / `--d32-w-right` 挂在 `.d32-app` 上，`flex-basis` 直接引用；拖拽只改这个变量并落盘（200 ms 防抖），组件渲染完全不参与宽度计算。重挂载只读一次存档，所以开文件、切页签都不可能再改宽度。实测：存档 200 → 开 8 个文件、切状态/通道往返，宽度恒 200；拖到 320 后刷新，恢复 320 并保持不变。
 - 对照装置补了宿主的最小等价物：`[data-composer-input]` 上监听 `paste`（整篇替换）与 `Backspace`（清空），让写入路径与线上 Lexical 一致，否则「推不进去」这种问题在装置里看不出来也验不了。
+
+### 二百五十三、flex 行里没写死的宽度都会漂（S271）
+
+现象：左栏宽度修好之后，用户发现**活动条**（最左那列 56px 的按钮条）也会在打开多个文件后变窄，截图实测 39px，中文标签被裁。
+
+判断依据与取证：
+
+- 活动条的内联样式只有 `width: "56px"`。在 `display: flex; flex-direction: row` 的 `.d32-workbench` 里，这等价于 `flex: 0 1 auto` —— **basis 用了 56px，但 shrink 是 1**。编辑器页签一多，内容的 min-content 把整行撑到溢出，flex 就按 shrink 因子从每个可收缩项里扣，活动条跟着被压到 39px。
+- 同一行里右栏、拖动条都写了 `flex: 0 0 ...`，只有活动条漏了；它又恰好是最细的一项，扣宽度时最先崩。
+- 顺带查出底栏高度从来没生效：`props.height` 传进来已经是 `"var(--d32-h-dock, 240px)"`，调用处又拼了一个 `px`，得到 `0 0 var(--d32-h-dock, 240px)px` —— 整条 flex 简写失效，退回 `auto`，面板高度实际由内容决定。实测修前 dock 高度不是 240，修后是 240。
+
+改法（S271）：
+
+| 位置 | 改法 |
+| --- | --- |
+| 活动条 | `flex: "0 0 56px"` + `flexShrink/flexGrow: 0` + `width/minWidth/maxWidth: "56px"`，四件套一起给 |
+| 右栏 | 补 `flexShrink: 0` 与 `width/minWidth/maxWidth: var(--d32-w-right, 340px)` |
+| 页签 | 每项 `flex: "0 0 auto"` + `maxWidth: 220px` + `overflow: hidden`，文件名单独省略；条本身 `overflowX: auto` |
+| 状态条 | 每一格 `flex: "0 0 auto"`，条身 `overflow: hidden` |
+| 底栏 | `String(props.height).indexOf("var(") === 0` 时原样传，普通数字才补 `px` |
+
+教训：
+
+1. **flex 行里的「定宽件」必须四件套一起给**：`flex`（含 basis/shrink/grow）、`width`、`min-width`、`max-width`。只写 `width` 等于给了个起点，没给边界。
+2. 找这类问题不要逐个猜，**在真实渲染里量**：`getBoundingClientRect().width` + `getComputedStyle(el).flex` 一次就能看出谁在缩。本次是 1256px 视口下量到 `flex: 0 1 auto / width: 39.0156px`。
+3. 值里带 `var()` 时不要再拼单位，字符串拼接会造出 `var(...)px` 这种整条声明作废的写法——它不报错，只是静默失效。
+4. 草稿同步补了边界写回：`pagehide` 与 `visibilitychange` 时把 `latestDraftRef` 整篇写回宿主（宿主内容相同就跳过），对应「切到对话页时把调试台的内容完整带过去」。
+
+验收：对照组装置量到 `activity 56 / sidebar 320 / editor 532 / right 340 / dock 240 / tabs 35 / status 22`，开 7 个文件后活动条仍是 56、侧栏仍是 320，页签条 `scrollWidth 794 > clientWidth 532` 正常横向滚动；全量 1204 pass。

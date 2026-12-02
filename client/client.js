@@ -4917,7 +4917,10 @@ function ensureDebugStyleTag() {
                     className: "d32-right-pane",
                     style: {
                       flex: "0 0 var(--d32-w-right, 340px)",
-                      minWidth: 0,
+                      flexShrink: 0,
+                      width: "var(--d32-w-right, 340px)",
+                      minWidth: "var(--d32-w-right, 340px)",
+                      maxWidth: "var(--d32-w-right, 340px)",
                       display: "flex",
                       flexDirection: "column",
                       overflow: "hidden",
@@ -5975,7 +5978,7 @@ function ensureDebugStyleTag() {
         {
           key: "activity",
           className: "d32-activity",
-          style: { width: "56px" },
+          style: { flex: "0 0 56px", flexShrink: 0, flexGrow: 0, width: "56px", minWidth: "56px", maxWidth: "56px" },
         },
         e("div", { key: "top", style: { display: "flex", flexDirection: "column" } }, top.map(button)),
         e("div", { key: "bottom", style: { display: "flex", flexDirection: "column" } }, bottom.map(button)),
@@ -6027,9 +6030,17 @@ function ensureDebugStyleTag() {
                     fontSize: "12px",
                     whiteSpace: "nowrap",
                     cursor: "pointer",
+                    flex: "0 0 auto",
+                    maxWidth: "220px",
+                    minWidth: 0,
+                    overflow: "hidden",
                   },
                 },
-                e("span", null, path.split("/").pop() + (props.dirty.indexOf(path) >= 0 ? " ●" : "")),
+                e(
+                  "span",
+                  { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } },
+                  path.split("/").pop() + (props.dirty.indexOf(path) >= 0 ? " ●" : ""),
+                ),
                 e(
                   "button",
                   {
@@ -6244,6 +6255,8 @@ function ensureDebugStyleTag() {
       /* 我上一次在宿主输入框里读到的内容。判断"宿主那边有没有变过"只跟它比，
          不跟"我刚推过去的"比——粘贴失败时宿主仍是旧内容，比下去会把用户刚打的字吞掉。 */
       const observedRef = React.useRef("");
+      /* 最近一次推给宿主的草稿：离开本视图时用它补一次整篇写回（S271）。 */
+      const latestDraftRef = React.useRef("");
       useEffect(() => {
         const seat = composerSeatOf(shellRef);
         if (seat === null || seat === undefined) return undefined;
@@ -6252,7 +6265,21 @@ function ensureDebugStyleTag() {
         if (inherited !== "") adoptRef.current(inherited);
         const before = seat.style.display;
         seat.style.display = "none";
+        const flush = () => {
+          const text = latestDraftRef.current;
+          if (text === "") return;
+          const seat2 = composerSeatOf(shellRef);
+          if (seat2 === null || seat2 === undefined) return;
+          if (readComposerText(seat2) === text) return;
+          writeComposer(seat2, text);
+          observedRef.current = readComposerText(seat2);
+        };
+        window.addEventListener("pagehide", flush);
+        document.addEventListener("visibilitychange", flush);
         return () => {
+          window.removeEventListener("pagehide", flush);
+          document.removeEventListener("visibilitychange", flush);
+          flush();
           seat.style.display = before;
         };
       }, []);
@@ -6272,6 +6299,7 @@ function ensureDebugStyleTag() {
         const seat = composerSeatOf(shellRef);
         if (seat === null || seat === undefined) return;
         const next = String(text ?? "");
+        latestDraftRef.current = next;
         writeComposer(seat, next);
         /* 以实际读回的结果为基线：写不进去（宿主没聚焦、内核拒收）时镜像保持用户输入，下一轮也不会被清空。 */
         observedRef.current = readComposerText(seat);
@@ -7164,7 +7192,8 @@ function ensureDebugStyleTag() {
           style: {
             display: "flex",
             flexDirection: "column",
-            flex: props.open === true ? "0 0 " + String(props.height) + "px" : "0 0 30px",
+            flex: props.open === true ? "0 0 " + (String(props.height).indexOf("var(") === 0 ? String(props.height) : String(props.height) + "px") : "0 0 30px",
+            flexShrink: 0,
             minHeight: 0,
             borderTop: D32_HAIR,
             background: "var(--d32-bg)",
@@ -7229,7 +7258,7 @@ function ensureDebugStyleTag() {
       const cell = (label, value, tone) =>
         e(
           "span",
-          { style: { display: "inline-flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" } },
+          { style: { display: "inline-flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap", flex: "0 0 auto" } },
           e("span", { style: Object.assign({}, D32_LABEL_MONO, { opacity: 0.55 }) }, label),
           e("span", { style: tone === undefined ? null : { color: tone } }, value),
         );
@@ -7237,7 +7266,7 @@ function ensureDebugStyleTag() {
         "div",
         {
           className: "d32-statusstrip",
-          style: { flex: "0 0 22px", minHeight: "22px", paddingLeft: "10px", paddingRight: "10px" },
+          style: { flex: "0 0 22px", minHeight: "22px", paddingLeft: "10px", paddingRight: "10px", overflow: "hidden", flexWrap: "nowrap" },
         },
         cell("连接", props.connectionText, props.connectionText === "已连接" ? null : D32_WARN),
         e(
