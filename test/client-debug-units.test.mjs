@@ -415,7 +415,7 @@ test("右栏就是本会话的镜像：读宿主会话事件、发送走会话�
   assert.match(CLIENT, /window\.setTimeout\(read, 400\)/u);
 
   // 宿主在会话区下面只画一个输入框，所有视图共用：只能藏，不能拿走。
-  assert.match(CLIENT, /function useHostComposerHidden\(shellRef\)/u);
+  assert.match(CLIENT, /function useHostComposerHidden\(shellRef, draftRef\)/u);
   assert.match(CLIENT, /closest\("\[data-conversation-content\]"\)/u);
   assert.match(CLIENT, /querySelector\("\[data-composer-seat\]"\)/u);
   assert.match(CLIENT, /seat\.style\.display = "none";/u);
@@ -438,6 +438,41 @@ test("右栏就是本会话的镜像：读宿主会话事件、发送走会话�
   assert.match(CLIENT, /const steps = mine === true \|\| !Array\.isArray\(message\.steps\) \? \[\] : message\.steps;/u);
   assert.match(CLIENT, /children: steps\.map\(\(step, stepIndex\) =>/u);
 
+});
+
+test("右栏的草稿按会话存下来，离开视图时交给宿主输入框（S252）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 草稿归上层所有：ChatDock 不再自己 useState("")，输入内容通过 props 进来。
+  assert.match(CLIENT, /draft: chatDraft,/u);
+  assert.match(CLIENT, /const draft = props\.draft === undefined \? "" : props\.draft;/u);
+  assert.match(CLIENT, /const setDraft = props\.onDraftChange;/u);
+  // 按会话存一份，切走再回来还在；键里带会话 id，换会话不串。
+  assert.match(CLIENT, /const chatDraftKey = \(sessionId\) => "dsh-stm32:chat-draft:" \+ sessionId;/u);
+  assert.match(CLIENT, /window\.localStorage\.setItem\(chatDraftKey\(sessionId\), text\);/u);
+  assert.match(CLIENT, /const stored = readChatDraft\(chatSessionId\);/u);
+  // 离开视图时写回宿主受控输入框：绕过 React 的 value setter，再补一个 input 事件。
+  assert.match(CLIENT, /function handOffComposer\(seat, text\)/u);
+  assert.match(CLIENT, /getOwnPropertyDescriptor\(window\.HTMLTextAreaElement\.prototype, "value"\)/u);
+  assert.match(CLIENT, /area\.dispatchEvent\(new window\.Event\("input", \{ bubbles: true \}\)\);/u);
+  assert.match(CLIENT, /handOffComposer\(seat, draft\);/u);
+});
+
+test("框选代码后浮出「引用到对话」，点一下变成对话里的引用（S252）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 选区一落下就取原文与坐标；选区清空就撤掉按钮。
+  assert.match(CLIENT, /const \[quoteAt, setQuoteAt\] = React\.useState\(null\);/u);
+  assert.match(CLIENT, /if \(selection\.empty === true \|\| area === null\) \{/u);
+  assert.match(CLIENT, /text: update\.state\.sliceDoc\(selection\.from, selection\.to\),/u);
+  assert.match(CLIENT, /const spot = update\.view\.coordsAtPos\(selection\.from\);/u);
+  // 按钮本身：mousedown 不让编辑器丢选区，点一下把引用交给上层。
+  assert.match(CLIENT, /className: "d32-quote",/u);
+  assert.match(CLIENT, /onMouseDown: \(event\) => event\.preventDefault\(\),/u);
+  assert.match(CLIENT, /props\.onQuote\(quoteAt\.text, props\.current\);/u);
+  assert.match(CLIENT, /"引用到对话",/u);
+  // 引用写成 markdown 引用块，拼在草稿最前面；同时把右栏拉出来。
+  assert.match(CLIENT, /const quoted = "> " \+ String\(path\) \+ "\\n" \+ String\(text\)\.split\("\\n"\)\.join\("\\n> "\) \+ "\\n\\n";/u);
+  assert.match(CLIENT, /const next = quoted \+ chatDraftRef\.current;/u);
+  assert.match(CLIENT, /wb\.update\(\{ rightOpen: true \}\);/u);
 });
 
 test("撤回与重做交给内核的 history，不再自己重放整份文本（S247 → S249）", () => {
@@ -475,7 +510,9 @@ test("调试台一打开右侧会话栏就在，活动条能收起再拉出（S2
   assert.match(CLIENT, /const base = \{ sidebar: 300, dock: 240, right: 340, rightOpen: true, dockOpen: false \};/u);
   assert.match(CLIENT, /wb\.update\(\{ rightOpen: wb\.layout\.rightOpen !== true \}\)/u);
   assert.match(CLIENT, /onClose: \(\) => wb\.update\(\{ rightOpen: false \}\)/u);
-  assert.match(CLIENT, /title: "本会话的对话（与对话页同一条历史）"/u);
+  // 活动条上不再有「会话」这一项（S252）：右上角的开关才是唯一入口。
+  assert.equal(CLIENT.includes('{ key: "chat", label: "会话"'), false, "活动条不再占一格按钮");
+  assert.match(CLIENT, /className: "d32-chat-toggle",/u);
   // 存档键换代 + 标题条上的开关（S244）：老存档里存过 rightOpen:false，换键后新默认值才生效；
   // 活动条不可见或没找到时，标题条也有一个能开合右栏的按钮。
   assert.match(CLIENT, /const WB_LAYOUT_KEY = "dsh-stm32:workbench:v2";/u);

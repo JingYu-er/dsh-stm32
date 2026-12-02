@@ -5955,6 +5955,19 @@ S247 之后仍有一个洞：只打一个字就 Ctrl+Z，光标照样回开头�
 
 教训：撤销栈要存的是**状态 + 该状态下的落点**，两侧都得齐全；只在"新状态"记落点，第一次撤回必然没处可回。
 
+### 二百二十七、视图里的草稿要跟着会话走，离开时把它交还给宿主（S252）
+
+右栏打完字没发送、切到「对话」页，那段字既不在对话里、回到调试台也没了。原因很直接：草稿原本是 `ChatDock` 自己的 `useState`，一卸载就没了；而宿主那个输入框在这个视图里被我们藏了起来，里头是空的。
+
+两件事一起做：
+
+- **草稿按会话存**（`dsh-stm32:chat-draft:<sessionId>`），`ChatDock` 只负责显示与回调，真正持有它的是 `Channels`。换会话读另一份，不串味。
+- **离开视图时交给宿主**：`useHostComposerHidden` 的清理函数里把草稿写进宿主的受控输入框。写受控组件不能直接改 `.value`——React 不会知道；要取 `HTMLTextAreaElement.prototype` 上的原生 setter 调用一次，再补一个冒泡的 `input` 事件，宿主才认下这段文字。
+
+同一处还加了「框选代码 → 引用到对话」（`quoteAt`）：选区空了就撤按钮，按下按钮时 `preventDefault` 阻止编辑器丢选区；引用写成 markdown 引用块拼在草稿最前面，并把右栏拉出来。
+
+教训：**跨视图延续的输入必须存在视图之外**，否则"没发送"就等于"删掉了"；而往别人的受控组件里塞值，走原生 setter + input 事件，别直接赋值。
+
 ### 二百二十六、可选参数没传下去，内核会替我们抛异常（S251）
 
 面板报 `编辑器内核没起来：Invalid indent unit: ""`，根因是 `Cm6Editor` 里写了 `api.indentUnit.of(" ".repeat(props.tabSize))`，而 `CodeView` 从来没把 `tabSize` 传下去：`props.tabSize === undefined` → `" ".repeat(undefined)` 得到空串 → 内核直接拒绝。
