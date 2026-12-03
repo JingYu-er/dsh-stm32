@@ -4622,8 +4622,9 @@ function ensureDebugStyleTag() {
           setChatDraft(next);
           chatDraftRef.current = next;
           writeChatDraft(chatSessionId, next);
+          pushComposer();
         },
-        [chatSessionId],
+        [chatSessionId, pushComposer],
       );
       const wb = useWbLayout(shellRef);
       const [activeChannel, setActiveChannel] = useState("serial");
@@ -6213,6 +6214,21 @@ function ensureDebugStyleTag() {
      * textarea 形态的旧宿主仍然走原生 setter + input 事件。
      */
     /** 把焦点还给原来的元素：写宿主要先给它焦点，写完整篇必须还回来，否则在调试台打字每敲一个字都会跳走（S270）。 */
+    /** 面板输入框的插入点：往宿主写会临时抢焦点，抢完要把光标放回原处（S277）。 */
+    function captureCaret(node) {
+      if (node === null || node === undefined) return null;
+      if (typeof node.selectionStart !== "number") return null;
+      return { start: node.selectionStart, end: node.selectionEnd };
+    }
+    function restoreCaret(node, caret) {
+      if (node === null || node === undefined || caret === null) return;
+      if (typeof node.setSelectionRange !== "function") return;
+      try {
+        node.setSelectionRange(caret.start, caret.end);
+      } catch {
+        /* 元素已经不可见时浏览器会拒绝，忽略即可 */
+      }
+    }
     function restoreFocus(node) {
       if (node === null || node === undefined) return;
       if (typeof node.focus !== "function") return;
@@ -6237,6 +6253,7 @@ function ensureDebugStyleTag() {
       }
       composerWrites.set(seat, value);
       const previous = document.activeElement;
+      const caret = captureCaret(previous);
       const editor = typeof seat.querySelector === "function" ? seat.querySelector("[data-composer-input]") : null;
       if (editor !== null && editor !== undefined) {
         if (typeof editor.focus === "function") editor.focus();
@@ -6250,12 +6267,14 @@ function ensureDebugStyleTag() {
         if (value === "") {
           editor.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }));
           restoreFocus(previous);
+          restoreCaret(previous, caret);
           return;
         }
         const data = new window.DataTransfer();
         data.setData("text/plain", value);
         editor.dispatchEvent(new window.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
         restoreFocus(previous);
+        restoreCaret(previous, caret);
         /* Lexical 可能把这次 paste 排到微任务里，DOM 上的文字稍后才变（S275）；下一帧只复核一次，不再重写，避免内容翻倍。 */
         window.setTimeout(() => {
           if (readComposerText(seat) === value) return;
@@ -6271,6 +6290,7 @@ function ensureDebugStyleTag() {
           retry.setData("text/plain", value);
           editor.dispatchEvent(new window.ClipboardEvent("paste", { clipboardData: retry, bubbles: true, cancelable: true }));
           restoreFocus(previous);
+          restoreCaret(previous, caret);
         }, 0);
         return;
       }
@@ -6281,6 +6301,7 @@ function ensureDebugStyleTag() {
       else area.value = value;
       area.dispatchEvent(new window.Event("input", { bubbles: true }));
       restoreFocus(previous);
+      restoreCaret(previous, caret);
     }
     /** 宿主把输入框放在 [data-conversation-scroll] 里的 [data-composer-seat] 下（S252.6），找不到就退回整个文档。 */
     function composerSeatOf(shellRef) {
@@ -6387,12 +6408,30 @@ function ensureDebugStyleTag() {
           window.clearInterval(timer);
         };
       }, []);
-      return useCallback(() => {
-        touchedRef.current = true;
+      /* 打字期间就把整篇镜像到宿主（S277）：只靠「离开时写回」不行——宿主切页签既不卸载本视图，
+         也不改 document.visibilityState，flush 永远等不到，于是这边删的字在对话里还在。 */
+      const timerRef = React.useRef(0);
+      const writeNow = React.useCallback(() => {
+        timerRef.current = 0;
         const seat = composerSeatOf(shellRef);
         if (seat === null || seat === undefined) return;
         writeComposer(seat, String(draftRef.current() ?? ""));
       }, []);
+      return useCallback(
+        (immediate) => {
+          touchedRef.current = true;
+          if (timerRef.current !== 0) {
+            window.clearTimeout(timerRef.current);
+            timerRef.current = 0;
+          }
+          if (immediate === true) {
+            writeNow();
+            return;
+          }
+          timerRef.current = window.setTimeout(writeNow, 120);
+        },
+        [writeNow],
+      );
     }
     /** 一次拉一屏尾部；轮询而不是长连接，失败时保留已经画出来的消息。 */
     function useChatLog(sessionId) {

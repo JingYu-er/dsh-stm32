@@ -450,6 +450,16 @@ test("两个输入框是同一份草稿：那边删字这边跟着删（S276）"
   assert.match(CLIENT, /if \(touchedRef\.current !== true\) return;/u);
 });
 
+test("两个方向都靠持续镜像，不靠切页签时的事件（S277）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 这边打字 → 120 ms 防抖后整篇镜像到宿主；宿主切页签既不卸载本视图也不改 visibilityState。
+  assert.match(CLIENT, /timerRef\.current = window\.setTimeout\(writeNow, 120\);/u);
+  assert.match(CLIENT, /writeChatDraft\(chatSessionId, next\);\s*\n\s*pushComposer\(\);/u);
+  // 往宿主写会临时抢焦点，写完要把这边输入框的插入点放回去。
+  assert.match(CLIENT, /function captureCaret\(node\)/u);
+  assert.match(CLIENT, /restoreCaret\(previous, caret\);/u);
+});
+
 test("右栏就是本会话的镜像：读宿主会话事件、发送走会话自己那条路（S242）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   // 视图拿不到会话 id，只能从宿主留在 DOM 上的标记读；读不到就等一帧再读一次。
