@@ -37,7 +37,7 @@ test("源码超限时以选区为中心截断，偏移跟着缩小", () => {
   assert.equal(context.text.slice(context.from, context.to), "TARGET");
 });
 
-test("payload 里同时带源码、偏移与选中原文", () => {
+test("payload 里带行号与选中原文，模型不用自己算偏移（S285）", () => {
   const payload = JSON.parse(
     assistPayload(
       { file: "program/demo.ioc", text: SOURCE, from: 7, to: 13, instruction: "这是什么", history: [] },
@@ -46,8 +46,17 @@ test("payload 里同时带源码、偏移与选中原文", () => {
   );
   assert.equal(payload.file, "program/demo.ioc");
   assert.equal(payload.source, SOURCE);
-  assert.deepEqual(payload.selection, { from: 7, to: 13, text: "line-2" });
+  assert.deepEqual(payload.selection, { fromLine: 2, toLine: 2, text: "line-2" });
   assert.equal(payload.instruction, "这是什么");
+});
+
+test("行号从 1 起，跨行选区给到末行（S285）", () => {
+  const source = "a\nb\nc\nd\n";
+  // 选中 b 行开头到 c 行末尾（offset 2..6）
+  const payload = JSON.parse(
+    assistPayload({ file: "x.c", text: source, from: 2, to: 6, instruction: "?", history: [] }, selectionContext(source, 2, 6)),
+  );
+  assert.deepEqual(payload.selection, { fromLine: 2, toLine: 3, text: "b\nc\n" });
 });
 
 test("没有运行时就明确说不支持，而不是抛异常", async () => {
