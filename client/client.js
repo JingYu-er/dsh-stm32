@@ -1025,7 +1025,9 @@ window.__ModuleLoader__.load({
   ".d32-file[data-on=\"1\"] { background: var(--d32-sel); color: #ffffff; }",
   ".d32-file .codicon, .d32-group .codicon { font-size: 14px; flex: 0 0 auto; }",
   /* 编辑器页签 */
-  ".d32-editor-tabs { display: flex; align-items: stretch; border-bottom: 1px solid var(--d32-line); background: var(--d32-panel); }",
+  ".d32-editor-tabs { display: flex; align-items: stretch; border-bottom: 1px solid var(--d32-line); background: var(--d32-panel); scrollbar-width: none; overflow-y: hidden; }",
+  ".d32-editor-tabs::-webkit-scrollbar { height: 0; width: 0; display: none; }",
+  ".d32-editor-tabs [data-tab] { align-self: stretch; }",
   ".d32-editor-tabs [data-tab] { display: flex; align-items: center; gap: 6px; border: 0; border-right: 1px solid var(--d32-line); border-top: 1px solid transparent; border-radius: 0; background: var(--d32-panel); color: var(--d32-text-2); font-size: 12px; padding: 0 10px; }",
   ".d32-editor-tabs [data-tab]:hover { background: var(--d32-hover); }",
   ".d32-editor-tabs [data-tab][data-on=\"1\"] { background: var(--d32-bg); color: var(--d32-text); border-top-color: var(--d32-accent); }",

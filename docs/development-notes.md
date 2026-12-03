@@ -9318,3 +9318,21 @@ v0.1.7（2026-11-12）之后仓库里积了 100 个提交、S1–S89 一整条�
 4. 草稿同步补了边界写回：`pagehide` 与 `visibilitychange` 时把 `latestDraftRef` 整篇写回宿主（宿主内容相同就跳过），对应「切到对话页时把调试台的内容完整带过去」。
 
 验收：对照组装置量到 `activity 56 / sidebar 320 / editor 532 / right 340 / dock 240 / tabs 35 / status 22`，开 7 个文件后活动条仍是 56、侧栏仍是 320，页签条 `scrollWidth 794 > clientWidth 532` 正常横向滚动；全量 1204 pass。
+
+### 二百五十四、横向滚动条会把页签压矮（S272）
+
+现象：页签条固定 `flex: 0 0 35px`，但打开的文件一多、条开始横向滚动，页签本身肉眼变矮，看起来像「条高度跟着文件数变」。
+
+判断依据与取证：条高仍是 35px，可 `getBoundingClientRect().height` 里页签只有 23、而 `strip.clientWidth < strip.scrollWidth`。滚动条是横向的，占的却是**高度**：默认 12px（样式表里 `::-webkit-scrollbar { height: 12px }`），从条里扣掉，剩下的才分给页签。
+
+改法：
+
+| 目标 | 写法 |
+| --- | --- |
+| 滚动条不占高 | `.d32-editor-tabs { scrollbar-width: none; overflow-y: hidden; }` |
+| WebKit 不画条 | `.d32-editor-tabs::-webkit-scrollbar { height: 0; width: 0; display: none; }` |
+| 页签撑满 | `.d32-editor-tabs [data-tab] { align-self: stretch; }` |
+
+横向滚动本身保留（滚轮、触控板、拖拽仍可），只是不画条——VS Code 的页签条同样不画。
+
+教训：**固定尺寸的条里不允许出现滚动条**。要么让滚动条浮在内容上（overlay），要么干脆不画；否则「定高」只是外壳定高，内容照样被挤。判断方法是同时看 `clientHeight` 与 `scrollHeight`、以及子项的 `height`，三者不一致就说明滚动条在吃空间。实测修后：条 35 / 页签 34 / `scrollWidth 794 > clientWidth 532` 正常横滚。

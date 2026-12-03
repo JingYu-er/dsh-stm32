@@ -676,3 +676,11 @@ test("离开调试台时把草稿整篇写回宿主输入框（S271）", () => {
   assert.match(CLIENT, /document\.addEventListener\("visibilitychange", flush\)/u);
   assert.match(CLIENT, /latestDraftRef\.current = next;/u, "推送时记住最后一次草稿");
 });
+
+test("页签条高度不随文件数变：横向滚动条不占高度（S272）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 条一溢出就出现 12px 横向滚动条，把页签挤矮 —— 实测条高 35 但页签只剩 23。
+  assert.match(CLIENT, /scrollbar-width: none; overflow-y: hidden; \}/u, "页签条隐藏横向滚动条，纵向不许溢出");
+  assert.match(CLIENT, /\.d32-editor-tabs::-webkit-scrollbar \{ height: 0; width: 0; display: none; \}/u, "WebKit 下滚动条不占位");
+  assert.match(CLIENT, /\.d32-editor-tabs \[data-tab\] \{ align-self: stretch; \}/u, "页签自己撑满整条");
+});
