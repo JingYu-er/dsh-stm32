@@ -6858,6 +6858,8 @@ function ensureDebugStyleTag() {
       const quotes = Array.isArray(props.quotes) ? props.quotes : [];
       const dropQuote = props.onDropQuote;
       const [fail, setFail] = useState("");
+      /* 发送成功的回执（S287）：点了没反应时，至少要能看出「发出了」还是「被拒了」。 */
+      const [note, setNote] = useState("");
       const [busy, setBusy] = useState(false);
       const listRef = React.useRef(null);
       const inputRef = React.useRef(null);
@@ -6900,13 +6902,25 @@ function ensureDebugStyleTag() {
           })
           .join("");
         const text = (quoted + String(draft ?? "")).trim();
-        if (text === "" || busy === true || sessionId === "") return;
+        if (text === "") {
+          setFail("输入框是空的：先写一句话再发送。");
+          return;
+        }
+        if (busy === true) {
+          setFail("上一条还在发送：等它回来再发。");
+          return;
+        }
+        if (sessionId === "") {
+          setFail("还没拿到会话 id：把左侧「对话」页签点一下，再回到这里发送。");
+          return;
+        }
         if (text.length > CHAT_MAX_TEXT) {
           setFail("一条消息最多 " + String(CHAT_MAX_TEXT) + " 字。");
           return;
         }
         setBusy(true);
         setFail("");
+        setNote("");
         callApi("POST", "chat/send", { sessionId: sessionId, text: text })
           .then((result) => {
             setBusy(false);
@@ -6915,6 +6929,7 @@ function ensureDebugStyleTag() {
               return;
             }
             setDraft("");
+            setNote("已发送 · " + new Date().toLocaleTimeString("zh-CN", { hour12: false }));
             chat.reload();
             refocus();
           })
@@ -7009,6 +7024,7 @@ function ensureDebugStyleTag() {
         ),
         chat.log.error === "" ? null : e("div", { key: "err", style: { padding: "0 10px 6px", color: D32_ERR, fontSize: "12px" } }, chat.log.error),
         fail === "" ? null : e("div", { key: "fail", style: { padding: "0 10px 6px", color: D32_ERR, fontSize: "12px" } }, fail),
+        note === "" ? null : e("div", { key: "note", "data-d32-send-note": "1", style: { padding: "0 10px 6px", color: "var(--d32-text-3)", fontSize: "11px" } }, note),
         e(
           "div",
           { key: "input", style: { borderTop: D32_HAIR, padding: "10px", display: "flex", flexDirection: "column", gap: "6px" } },
@@ -7070,6 +7086,8 @@ function ensureDebugStyleTag() {
               {
                 type: "button",
                 onClick: submit,
+                "data-d32-send": "1",
+                title: "sessionId=" + (sessionId === "" ? "(空)" : String(sessionId).slice(0, 8)),
                 disabled: busy === true || sessionId === "",
                 style: Object.assign({}, DOCK_BTN, { opacity: busy === true || sessionId === "" ? 0.5 : 1 }),
               },

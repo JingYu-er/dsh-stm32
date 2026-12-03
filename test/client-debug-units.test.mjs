@@ -783,6 +783,19 @@ test("引用块的围栏语言与上下文行数按扩展名来（S281）", () =
   assert.ok(CLIENT.includes("contextOf(quoteAt.from, quoteAt.to, props.current)"), "上下文按当前文件类型切");
 });
 
+test("S287 点发送必须有回执：空字、在发、没有会话 id 都说明白", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 静默返回就是这次「点了没反应」的根因：三条早退路径都必须留下可见原因。
+  assert.match(source, /if \(text === ""\) \{\s*setFail\("输入框是空的/u);
+  assert.match(source, /if \(busy === true\) \{\s*setFail\("上一条还在发送/u);
+  assert.match(source, /if \(sessionId === ""\) \{\s*setFail\("还没拿到会话 id/u);
+  assert.doesNotMatch(source, /if \(text === "" \|\| busy === true \|\| sessionId === ""\) return;/u);
+  // 成功也要有回执，并且能在界面上读到。
+  assert.match(source, /setNote\("已发送 · "/u);
+  assert.match(source, /"data-d32-send-note": "1"/u);
+  assert.match(source, /"data-d32-send": "1"/u);
+});
+
 test("右侧活动条与直答记录：会话 / 问一下，记录按工程留在本机（S282）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.match(CLIENT, /function RightActivity\(props\)/u);
