@@ -767,3 +767,14 @@ test("进出调试台各抄一次：键入不再抢焦点（S273/S278）", () =>
   assert.equal(CLIENT.includes("pushComposer(next);"), false);
   assert.match(CLIENT, /window\.addEventListener\("pagehide", pushOnce\)/u, "离开时整篇写回");
 });
+
+test("引用块的围栏语言与上下文行数按扩展名来（S281）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.match(CLIENT, /const languageOf = \(path\) => \{/u, "围栏语言按扩展名给");
+  assert.ok(CLIENT.includes('if (ext === "ioc") return "ini";'), ".ioc 标 ini，不标 c");
+  assert.match(CLIENT, /const contextSpanOf = \(path\) =>/u, "上下文行数也按类型");
+  assert.ok(CLIENT.includes("(ioc|conf|ini|cfg|json|txt)$"), "配置文件取 2 行上下文");
+  assert.ok(CLIENT.includes("const fence = lang === \"\" ? \"~~~\" : \"~~~\" + lang;"), "语言为空就不带标记");
+  assert.ok(CLIENT.includes('"> 选中的这段：\\n\\n" + fence + "\\n"'), "选中段用同一套围栏");
+  assert.ok(CLIENT.includes("contextOf(quoteAt.from, quoteAt.to, props.current)"), "上下文按当前文件类型切");
+});

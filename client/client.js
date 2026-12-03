@@ -6803,11 +6803,14 @@ function ensureDebugStyleTag() {
               (item.to === item.from ? "" : "-L" + String(item.to)) +
               (String(item.sha ?? "") === "" ? "" : "（sha " + String(item.sha) + "）") +
               "\n";
+            const lang = languageOf(item.path);
+            const fence = lang === "" ? "~~~" : "~~~" + lang;
+            const span = contextSpanOf(item.path);
             const context =
               String(item.context ?? "") === ""
                 ? ""
-                : "> 上下文（第 " + String(Math.max(1, item.from - 5)) + "-" + String(item.to + 5) + " 行）\n\n~~~c\n" + String(item.context) + "\n~~~\n\n";
-            return head + "\n" + context + "> 选中的这段：\n\n~~~c\n" + String(item.text) + "\n~~~\n\n";
+                : "> 上下文（第 " + String(Math.max(1, item.from - span)) + "-" + String(item.to + span) + " 行）\n\n" + fence + "\n" + String(item.context) + "\n~~~\n\n";
+            return head + "\n" + context + "> 选中的这段：\n\n" + fence + "\n" + String(item.text) + "\n~~~\n\n";
           })
           .join("");
         const text = (quoted + String(draft ?? "")).trim();
@@ -7090,13 +7093,34 @@ function ensureDebugStyleTag() {
       const [failure, setFailure] = React.useState("");
       /* 框选后浮出的小按钮（S252）：选中的原文直接变成对话里的一条引用。 */
       const [quoteAt, setQuoteAt] = React.useState(null);
-      /* 引用块要带上下文（S280）：只看一行代码，主对话还得回来翻文件。取选区前后各 5 行。 */
-      const contextOf = (from, to) => {
+      /* 引用块要带上下文（S280）：只看一行代码，主对话还得回来翻文件。 */
+      /* 围栏语言与上下文行数按扩展名给（S281）：`.ioc`/`.conf` 这类键值文件标 c 会误导，18 行上下文也太长。 */
+      const languageOf = (path) => {
+        const name = String(path ?? "").toLowerCase();
+        const dot = name.lastIndexOf(".");
+        const ext = dot < 0 ? "" : name.slice(dot + 1);
+        if (ext === "ioc") return "ini";
+        if (ext === "c" || ext === "h") return "c";
+        if (ext === "cpp" || ext === "cc" || ext === "cxx" || ext === "hpp") return "cpp";
+        if (ext === "s" || ext === "asm") return "asm";
+        if (ext === "ld") return "ld";
+        if (ext === "md") return "markdown";
+        if (ext === "json") return "json";
+        if (ext === "cmake" || ext === "txt") return "cmake";
+        if (ext === "py") return "python";
+        if (ext === "sh" || ext === "bash") return "bash";
+        if (ext === "ts" || ext === "tsx") return "typescript";
+        if (ext === "js" || ext === "jsx" || ext === "mjs") return "javascript";
+        return "";
+      };
+      const contextSpanOf = (path) => (/\u002e(ioc|conf|ini|cfg|json|txt)$/u.test(String(path ?? "").toLowerCase()) ? 2 : 5);
+      const contextOf = (from, to, path) => {
         const view = viewRef.current;
         if (view === null || view === undefined) return "";
+        const span = contextSpanOf(path);
         const doc = view.state.doc;
-        const start = doc.line(Math.max(1, from - 5));
-        const end = doc.line(Math.min(doc.lines, to + 5));
+        const start = doc.line(Math.max(1, from - span));
+        const end = doc.line(Math.min(doc.lines, to + span));
         return doc.sliceString(start.from, end.to);
       };
 
@@ -7263,7 +7287,7 @@ function ensureDebugStyleTag() {
                       title: "把选中的代码引用到右侧对话",
                       onMouseDown: (event) => event.preventDefault(),
                       onClick: () => {
-                        props.onQuote(quoteAt.text, props.current, quoteAt.from, quoteAt.to, contextOf(quoteAt.from, quoteAt.to));
+                        props.onQuote(quoteAt.text, props.current, quoteAt.from, quoteAt.to, contextOf(quoteAt.from, quoteAt.to, props.current));
                         setQuoteAt(null);
                       },
                       style: Object.assign({}, D32_BUTTON, { fontSize: "11px", padding: "2px 8px" }),

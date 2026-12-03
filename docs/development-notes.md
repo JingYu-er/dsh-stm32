@@ -9537,3 +9537,17 @@ const runProps = (name) => {
 验收（真实渲染对照装置）：选中两行 → 点「问一下」→ 卡片出现（宽 380、距右 1、含 textarea）→ 输入问题 → 点「问一句」→ 420 ms 后卡片出现答案与模型名；`test/assist-units.test.mjs` 9 pass（含「直答模块里没有任何 fs 写入」这条契约）；`test/web-api-units.test.mjs` 51 pass；全量 1226 pass。
 
 不做的事：`edit` 模式、把答案写回文件、把直答写进主会话历史。理由是产品决定而不是技术限制——用户要求「修改必须还是主对话定死」。
+
+### 二百六十三、引用块别把 `.ioc` 标成 C，上下文也别给 18 行（S281）
+
+用户拿 `demo.ioc#L71-L79` 复测时指出两处：围栏写的是 `~~~c`，`.ioc` 根本不是 C；`> 上下文（第 66-84 行）` 对一个键值配置文件来说太长。
+
+改法（`client/client.js` 的 `CodeEditor`）：
+
+- `languageOf(path)`：按扩展名给围栏语言——`.ioc` → `ini`、`.c/.h` → `c`、`.cpp/.hpp/.cc/.cxx` → `cpp`、`.s/.asm` → `asm`、`.ld` → `ld`、`.txt/.cmake` → `cmake`、`.md` → `markdown`、`.json`、`.py`、`.sh`、`.ts/.tsx`、`.js/.jsx/.mjs`；认不出来就不带语言标记（`~~~`）。
+- `contextSpanOf(path)`：`.ioc/.conf/.ini/.cfg/.json/.txt` 取前后 2 行，源码仍 5 行；`contextOf(from, to, path)` 按这个跨度取，引用块表头的行号区间用同一个跨度（否则表头写 5 行、正文只给 2 行）。
+- 选中的那段与上下文段共用同一个 `fence`，收尾一律 `~~~`。
+
+取证：把两个函数从源码里按花括号配平抽出来直接跑（`C:/Users/Admin/AppData/Local/Temp/s281-check.cjs`）——`program/demo.ioc → ini/2`、`Core/Src/main.c → c/5`、`CMakeLists.txt → cmake/2`、`STM32F103XX_FLASH.ld → ld/5`、`startup_stm32f103xb.s → asm/5`、`dsh-stm32.conf → ""/2`、`notes.md → markdown/5`，8 条全过。`test/client-debug-units.test.mjs` 加一条把映射与「调用处带路径」钉住（39 pass）。
+
+教训：围栏语言是给读者看的类型声明，猜错比不写更糟；上下文行数应按「这类文件一段有多少行才有意义」来定，而不是一律 5 行。
