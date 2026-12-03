@@ -814,6 +814,8 @@ test("右侧活动条与直答记录：会话 / 问一下，记录按工程留�
   assert.equal(CLIENT.includes("props.onThreads(next);"), true, "答完写回记录");
   assert.equal(CLIENT.includes("className: \"d32-assist-select\""), true, "历史会话可切换");
   assert.equal(CLIENT.includes("问过的记录会留在这里，关掉面板也不会丢。"), true, "空态说明记录会留");
+});
+
 test("引用块的两个辅助函数必须活在模块级，ChatDock 才够得到（S288）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   const dockAt = CLIENT.indexOf("    function ChatDock(props) {");
@@ -826,4 +828,14 @@ test("引用块的两个辅助函数必须活在模块级，ChatDock 才够得�
     "发送成功要清掉引用块",
   );
 });
+test("S290 状态页只报状态，串口配置挪到通道页", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes('e(ProjectStatusCard, { key: "project-card"'), "状态页要有工程只读卡");
+  assert.ok(CLIENT.includes("ChannelStatusCard, {"), "状态页要有通道只读卡");
+  assert.ok(CLIENT.includes("去通道页"), "通道卡要能跳到通道页");
+  const serialUses = CLIENT.split("e(SerialCard, {").length - 1;
+  assert.equal(serialUses, 1, "串口配置卡只应在一个地方渲染");
+  const dockAt = CLIENT.indexOf('dockDef.key === "serial"');
+  const cardAt = CLIENT.indexOf("e(SerialCard, {");
+  assert.ok(dockAt > 0 && cardAt > dockAt, "串口配置卡要挂在通道页的串口页签下");
 });

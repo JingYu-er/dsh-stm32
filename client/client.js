@@ -4385,6 +4385,89 @@ function ensureDebugStyleTag() {
       );
     }
 
+    /* 状态页只回答「现在能不能干活」（S290）：工程是什么、芯片多少、上次构建烧录成不成，
+       串口/RTT/监视只给只读结论，配置统一放通道页。 */
+    function ProjectStatusCard(props) {
+      const projectDir = typeof props.projectDir === "string" ? props.projectDir : "";
+      const pinout = usePinout(projectDir, 15000);
+      const clocks = useClockTree(projectDir, 15000);
+      const artifacts = useArtifacts(projectDir, 15000);
+      const mcu = pinout.pinout?.mcu;
+      const sysclk = (clocks.clocks?.nodes ?? []).find((node) => node.label === "SYSCLK");
+      const chip = artifacts.artifacts?.chip ?? null;
+      const build = lastEventOf(props.events ?? [], "stm32_build");
+      const flash = lastEventOf(props.events ?? [], "stm32_flash");
+      const failed = (props.events ?? []).filter((event) => event.status === "fail").length;
+      const row = (label, value, tone) =>
+        e(
+          "div",
+          { key: "st-" + label, style: { display: "flex", gap: "8px", fontSize: "12px", padding: "1px 0" } },
+          e("span", { style: { flex: "0 0 62px", opacity: 0.65 } }, label),
+          e(
+            "span",
+            {
+              style: { flex: "1 1 auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "ui-monospace", color: tone },
+              title: String(value),
+            },
+            String(value),
+          ),
+        );
+      return e(
+        "div",
+        { style: { padding: "8px 10px", border: "1px solid var(--d32-line)", borderRadius: "var(--d32-r)", background: "var(--d32-panel)", display: "flex", flexDirection: "column", gap: "2px" } },
+        e("div", { style: { fontSize: "12px", fontWeight: 600, marginBottom: "2px" } }, "工程"),
+        row("路径", projectDir === "" ? "未绑定：先打开调试会话" : projectDir),
+        row("型号", mcu === undefined || mcu === null ? "—" : (mcu.cpn ?? "—") + (mcu.package ? " / " + mcu.package : "")),
+        row("SYSCLK", sysclk === undefined ? "—" : mhzText(sysclk.hz)),
+        row("容量", chip === null ? "—" : "Flash " + bytesText(chip.flashBytes) + " / RAM " + bytesText(chip.ramBytes)),
+        row("上次构建", build === null ? "—" : clockText(build.time) + " · " + (build.status === "ok" ? "通过" : "失败")),
+        row("上次烧录", flash === null ? "—" : clockText(flash.time) + " · " + (flash.status === "ok" ? "成功" : "失败")),
+        row("失败事件", String(failed) + " 条", failed > 0 ? "var(--d32-err)" : undefined),
+      );
+    }
+
+    function ChannelStatusCard(props) {
+      const serial = props.serial ?? null;
+      const taps = props.taps ?? [];
+      const tapOf = (key) => taps.find((item) => item.name === key);
+      const row = (label, value, tone) =>
+        e(
+          "div",
+          { key: "ch-" + label, style: { display: "flex", gap: "8px", fontSize: "12px", padding: "1px 0" } },
+          e("span", { style: { flex: "0 0 62px", opacity: 0.65 } }, label),
+          e("span", { style: { flex: "1 1 auto", fontFamily: "ui-monospace", color: tone } }, String(value)),
+        );
+      const serialText = serial === null || serial.open !== true
+        ? "未打开"
+        : String(serial.port) + " · " + String(serial.baudRate) + " 8N1";
+      const rtt = tapOf("rtt");
+      const watch = tapOf("watch");
+      return e(
+        "div",
+        { style: { padding: "8px 10px", border: "1px solid var(--d32-line)", borderRadius: "var(--d32-r)", background: "var(--d32-panel)", display: "flex", flexDirection: "column", gap: "2px" } },
+        e("div", { style: { fontSize: "12px", fontWeight: 600, marginBottom: "2px" } }, "通道"),
+        row("串口", serialText),
+        row("RTT", rtt === undefined || rtt.active !== true ? "常驻关" : "常驻开 · " + String(rtt.lines) + " 行"),
+        row("监视", watch === undefined || watch.active !== true ? "空闲" : "常驻开 · " + String(watch.lines) + " 行"),
+        e(
+          "div",
+          { style: { fontSize: "11.5px", opacity: 0.62, marginTop: "4px" } },
+          "串口参数、RTT 与监视的开关都在「通道」页。",
+        ),
+        e(
+          "button",
+          {
+            type: "button",
+            style: Object.assign({}, debugStyles.button, { alignSelf: "flex-start", marginTop: "2px" }),
+            onClick: () => {
+              if (typeof props.onOpenChannels === "function") props.onOpenChannels();
+            },
+          },
+          "去通道页",
+        ),
+      );
+    }
+
     function SerialCard(props) {
       const [port, setPort] = useState("");
       const [baudRate, setBaudRate] = useState("115200");
@@ -4658,7 +4741,13 @@ function ensureDebugStyleTag() {
       const body = [
         e(SessionCard, { key: "session", debug: debugInfo.debug, error: debugInfo.error, onTouch: touchSession, touchMessage: touchMessage, onClose: closeSession }),
         e(ProbeCard, { key: "probe-card" }),
-        e(SerialCard, { key: "serial-card", serial: serialState.serial, error: serialState.error, onChanged: serialState.reload }),
+        e(ProjectStatusCard, { key: "project-card", projectDir: projectDir, events: props.events }),
+        e(ChannelStatusCard, {
+          key: "channel-card",
+          serial: serialState.serial,
+          taps: taps.channels,
+          onOpenChannels: () => wb.update({ dockOpen: true }),
+        }),
         e(BuildCard, { key: "build-card", projectDir: projectDir }),
       ];
       const channelBlock = (def) =>
@@ -4966,7 +5055,17 @@ function ensureDebugStyleTag() {
                       height: "var(--d32-h-dock, 240px)",
                       onToggle: () => wb.update({ dockOpen: false }),
                     },
-                    channelBlock(dockDef),
+                    [
+                      dockDef.key === "serial"
+                        ? e(SerialCard, {
+                            key: "serial-card",
+                            serial: serialState.serial,
+                            error: serialState.error,
+                            onChanged: serialState.reload,
+                          })
+                        : null,
+                      channelBlock(dockDef),
+                    ],
                   ),
                 ]
               : null,
