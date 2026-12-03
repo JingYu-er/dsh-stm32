@@ -420,7 +420,7 @@ test("右栏就是本会话的镜像：读宿主会话事件、发送走会话�
   assert.match(CLIENT, /window\.setTimeout\(read, 400\)/u);
 
   // 宿主在会话区下面只画一个输入框，所有视图共用：只能藏，不能拿走。
-  assert.match(CLIENT, /function useHostComposerSync\(shellRef, onAdopt\)/u);
+  assert.match(CLIENT, /function useComposerBridge\(shellRef, onAdopt, getDraft, sessionKey\)/u);
   assert.match(CLIENT, /closest\("\[data-conversation-content\]"\)/u);
   assert.match(CLIENT, /querySelector\("\[data-composer-seat\]"\)/u);
   assert.match(CLIENT, /seat\.style\.display = "none";/u);
@@ -483,15 +483,17 @@ test("右栏的草稿按会话存下来，并与宿主输入框双向同步（S2
   assert.match(CLIENT, /range\.selectNodeContents\(editor\);/u);
   assert.match(CLIENT, /editor\.dispatchEvent\(new window\.ClipboardEvent\("paste", \{ clipboardData: data, bubbles: true, cancelable: true \}\)\);/u);
   // 两边都能改（S270）：挂载时把宿主已有的字记成基线，之后只有「不是我推过去的」才接管。
-  assert.match(CLIENT, /function useHostComposerSync\(shellRef, onAdopt\)/u);
-  assert.match(CLIENT, /const inherited = readComposerText\(seat\);/u);
-  assert.match(CLIENT, /observedRef\.current = inherited;/u);
-  assert.match(CLIENT, /if \(composerTypingHere\(\)\) return;/u);
+  assert.match(CLIENT, /function useComposerBridge\(shellRef, onAdopt, getDraft, sessionKey\)/u);
+  assert.match(CLIENT, /if \(hostText !== ""\) \{\s*adoptRef\.current\(hostText\);/u);
+  assert.match(CLIENT, /const flush = \(\) => \{/u, "离开时整篇写回");
+  assert.match(CLIENT, /const text = String\(draftRef\.current\(\) \?\? ""\);/u, "写回取最新草稿");
   // 反向：不允许再把 draft 整篇推给宿主——那是把宿主内容覆盖成空串的元凶。
-  assert.equal(CLIENT.includes("useHostComposerSync(shellRef, chatDraft"), false, "同步钩子不再吃 draft");
+  assert.equal(CLIENT.includes("useComposerBridge(shellRef, chatDraft"), false, "桥不吃 draft");
+  // 打字期间不许再逐字写宿主：focus + paste 会把焦点抢走，宿主一重渲染就回不来（S273）。
+  assert.equal(CLIENT.includes("pushComposer(next);"), false, "onChange 里不再推宿主");
+  assert.match(CLIENT, /const pushComposer = useComposerBridge\(shellRef, \(inherited\) => \{/u);
   assert.equal(CLIENT.includes("writeComposer(composerSeatOf(shellRef), draft)"), false, "没有 draft→宿主的推送 effect");
-  assert.match(CLIENT, /const pushComposer = useHostComposerSync\(shellRef, \(inherited\) => \{/u);
-  assert.match(CLIENT, /pushComposer\(next\);/u);
+  assert.equal(CLIENT.includes("pushComposer(next);"), false, "打字时不再逐字推宿主（S273）");
 });
 test("工作台按宿主给的那块矩形铺满，尺寸按视口收口，不再跑到屏幕外（S255 → S258）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
@@ -673,8 +675,10 @@ test("底栏高度吃的是 CSS 变量，拼 px 会让整条 flex 声明失效�
 test("离开调试台时把草稿整篇写回宿主输入框（S271）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.match(CLIENT, /window\.addEventListener\("pagehide", flush\)/u);
-  assert.match(CLIENT, /document\.addEventListener\("visibilitychange", flush\)/u);
-  assert.match(CLIENT, /latestDraftRef\.current = next;/u, "推送时记住最后一次草稿");
+  assert.match(CLIENT, /const pull = \(\) => \{/u, "进入时把宿主内容整篇接过来");
+  assert.match(CLIENT, /adoptRef\.current\(hostText\)/u);
+  assert.match(CLIENT, /document\.addEventListener\("visibilitychange", onVisible\)/u);
+  assert.match(CLIENT, /draftRef\.current\(\).*\?\? ""/u, "离开时从 draftRef 取最新草稿");
 });
 
 test("页签条高度不随文件数变：横向滚动条不占高度（S272）", () => {
@@ -683,4 +687,14 @@ test("页签条高度不随文件数变：横向滚动条不占高度（S272）"
   assert.match(CLIENT, /scrollbar-width: none; overflow-y: hidden; \}/u, "页签条隐藏横向滚动条，纵向不许溢出");
   assert.match(CLIENT, /\.d32-editor-tabs::-webkit-scrollbar \{ height: 0; width: 0; display: none; \}/u, "WebKit 下滚动条不占位");
   assert.match(CLIENT, /\.d32-editor-tabs \[data-tab\] \{ align-self: stretch; \}/u, "页签自己撑满整条");
+});
+
+test("进出调试台各抄一次：键入不再抢焦点（S273）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.match(CLIENT, /const hostText = readComposerText\(seat\);/u);
+  assert.match(CLIENT, /if \(hostText !== ""\) \{\s*adoptRef\.current\(hostText\);/u);
+  assert.match(CLIENT, /\}, \[sessionKey\]\);/u, "会话 id 晚到也算一次进入");
+  assert.match(CLIENT, /chatDraftRef\.current\), chatSessionId\);/u);
+  assert.equal(CLIENT.includes("pushComposer(next);"), false);
+  assert.match(CLIENT, /window\.addEventListener\("pagehide", flush\)/u, "离开时整篇写回");
 });

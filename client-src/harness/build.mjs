@@ -92,6 +92,12 @@ const html = `<!doctype html>
     event.preventDefault();
     seatInput.textContent = "";
   });
+  /* 刷新后还想模拟「对话页已经打了字」：内容存 localStorage，否则每次导航都被清空（S273 验证用）。 */
+  const storedComposer = localStorage.getItem("harness:composer");
+  if (storedComposer) seatInput.textContent = storedComposer;
+  const saveComposer = () => localStorage.setItem("harness:composer", seatInput.textContent || "");
+  seatInput.addEventListener("paste", () => setTimeout(saveComposer, 0));
+  seatInput.addEventListener("keydown", () => setTimeout(saveComposer, 0));
 </script>
 <script src="host.js"></script>
 </body>
