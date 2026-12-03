@@ -84,7 +84,7 @@ test("调试台按 VSCode 的习惯给了快捷键，设置页能显示与调整
   assert.ok(source.includes('{ key: "Mod-s", preventDefault: true'), "Ctrl+S 真接了处理");
   assert.ok(source.includes('{ key: "Mod-w", preventDefault: true'), "Ctrl+W 真接了处理");
   assert.ok(source.includes('{ key: "Mod-Tab", preventDefault: true'), "Ctrl+Tab 真接了处理");
-  assert.ok(source.includes("handler.onCloseTab()"), "关页签走回调，不自己算");
+  assert.ok(source.includes('runProps("onCloseTab")'), "关页签走回调，不自己算");
   assert.ok(source.includes("api.indentWithTab"), "Tab 缩进交给内核，不再手写插空格");
   assert.ok(source.includes("const WB_KEYS_KEY ="), "Tab 宽度单独存一份");
   assert.ok(source.includes("dsh-stm32: settings section"), "设置节仍然注册");
@@ -148,9 +148,26 @@ test("代码区能编辑：草稿、脏标记、Ctrl+S 保存（S233 → S249）
   assert.ok(source.includes("api.EditorView.updateListener.of((update) => {"), "输入从内核的文档变动里读回来");
   assert.ok(source.includes("if (update.docChanged === true && next !== lastSentRef.current)"), "只有真改了才写回草稿");
   assert.ok(source.includes("propsRef.current.onChange(next);"), "写回的是当前文件的那份草稿");
-  assert.ok(source.includes('{ key: "Mod-s", preventDefault: true, run: () => { handler.onSave(); return true; } }'), "Ctrl+S 直接保存");
+  assert.ok(source.includes('{ key: "Mod-s", preventDefault: true, run: () => { runProps("onSave"); return true; } }'), "Ctrl+S 直接保存");
   assert.ok(source.includes("props.dirty.indexOf(path) >= 0 ? \" ●\" : \"\""), "未保存的页签要打点");
   assert.ok(source.includes("files.dirtyFiles.indexOf(files.current) >= 0"), "面包屑也要显示未保存");
+});
+
+test("快捷键读的是此刻的 props，焦点不在编辑器也能保存（S274）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.indexOf("const handler = Object.assign({}, propsRef.current)") < 0, "不再用建视图那一刻的快照，否则 onSave 记得的是空草稿");
+  assert.ok(source.includes("const runProps = (name) => {"), "快捷键统一经过 runProps 取最新回调");
+  assert.ok(source.includes("const fn = propsRef.current[name];"), "取的是 ref 里的当前值");
+  assert.ok(source.includes('runProps("onSave")') && source.includes('runProps("onNextTab")'), "保存与切页签都走 runProps");
+  assert.ok(source.includes('{ key: "Ctrl-PageDown"') && source.includes('{ key: "Ctrl-PageUp"'), "VS Code 的 Ctrl+PageUp/PageDown 也接上");
+  assert.ok(source.includes("const onPrevTab = () => {") || source.includes("onPrevTab: () => {"), "反向切页签要有实现");
+  assert.ok(source.includes("window.addEventListener(\"keydown\", onKey)"), "焦点在文件树时 Ctrl+S 也能保存");
+  assert.ok(source.includes("if (event.defaultPrevented === true) return;"), "编辑器已经处理过就不再重复保存");
+  assert.ok(source.includes("没有需要保存的改动"), "没有改动也要给回话，不能看起来没反应");
+  assert.ok(source.includes("先在左栏打开一个文件"), "没打开文件时说清楚该做什么");
+  assert.ok(source.includes("wantFocusRef"), "切页签重建视图后把焦点还给编辑器");
+  assert.ok(source.includes("if (view.hasFocus === true) wantFocusRef.current = true;"), "重建前记下有没有焦点");
+  assert.ok(source.includes("savedTextRef.current"), "保存后按同一 tick 的磁盘正文判断是否还脏");
 });
 
 test("client.js：注册设置面板与调试台两个槽位，调试台可渲染", async () => {

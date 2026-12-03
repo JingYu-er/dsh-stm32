@@ -78,7 +78,8 @@ const answer = (url) => {
   }
   if (path === "/file") {
     const file = listsToText(MAIN_C);
-    return { ok: true, file: { path: "Core/Src/main.c", ...file } };
+    /* GET 读正文、POST 写正文走同一个路径：写回执也要给齐，否则保存后的提示与「未保存」标记走不到（S274）。 */
+    return { ok: true, file: { path: "Core/Src/main.c", ...file }, write: { changed: true, warnings: [] } };
   }
   if (path === "/debug") {
     return { ok: true, session: { active: false }, breakpoints: [] };
@@ -105,8 +106,12 @@ const answer = (url) => {
 };
 
 const originalFetch = window.fetch.bind(window);
+/* 记下每次面板接口调用：验证快捷键这类"看不见的动作"只能看它有没有真发请求（S274）。 */
+window.__HARNESS_CALLS__ = [];
 window.fetch = async (input, init) => {
   const url = new URL(typeof input === "string" ? input : input.url, document.baseURI);
+  const method = (init && init.method) || "GET";
+  window.__HARNESS_CALLS__.push({ method: method, path: url.pathname + url.search, body: init && init.body ? String(init.body) : "" });
   if (url.pathname.includes("/dsh-stm32/api")) return jsonResponse(answer(url));
   return originalFetch(input, init);
 };

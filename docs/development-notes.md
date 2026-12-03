@@ -9356,3 +9356,53 @@ v0.1.7（2026-11-12）之后仓库里积了 100 个提交、S1–S89 一整条�
 判断依据与取证：对照装置里在调试台输入后 `document.activeElement` 仍是该 textarea、宿主内容仍为空；离开后宿主内容等于整篇；再次进入，textarea 与宿主一致。
 
 教训：**跨组件的「双向同步」不要做成每次按键都推**。输入框是有焦点状态的独立控件，写别人的输入框必然要夺焦点；正确做法是按「进入/离开」这类边界搬运整篇，中间过程留给自己。确需实时镜像，也只能在「对面没有焦点」时单向写。
+
+### 二百五十六、快捷键失灵：绑的是建视图那一刻的回调（S274）
+
+用户反馈 Ctrl+S 没反应。逐层取证（对照装置 `client-src/harness`，每次 API 调用都记在 `__HARNESS_CALLS__` 里）：
+
+| 检查 | 结果 | 说明 |
+| --- | --- | --- |
+| 按键有没有到编辑器 | 到了，`target` 是 `cm-content` | 不是 DOM 层被吃掉 |
+| keymap 挂没挂上 | Tab 能插入两个空格 | 扩展是活的 |
+| 点「保存」按钮 | 产生 `POST /file` | `files.save` 本身没问题 |
+| 按 Ctrl+S | 没有请求，也没有异常 | 键匹配上了，但回调是「空挡」 |
+
+根因在 `client/client.js` 的 keymap：
+
+```js
+const handler = Object.assign({}, propsRef.current);   // 建视图时的快照
+{ key: "Mod-s", run: () => { handler.onSave(); return true; } }
+```
+
+快照里的 `onSave` 是 `files.save` 在挂载那一刻的闭包，而那一刻 `draft === savedText`（还没打开文件、也没有改动），所以 `save()` 每次都走第一行早退，Ctrl+S 变成永远的空操作。Ctrl+W / Ctrl+Tab 同理：`handler.onCloseTab` 记的是挂载时的 `current`，关的可能是错的页签。
+
+修法：快捷键一律经 `runProps(name)` 读 `propsRef.current`，不再用快照。
+
+```js
+const runProps = (name) => {
+  const fn = propsRef.current[name];
+  if (typeof fn !== "function") return false;
+  fn();
+  return true;
+};
+```
+
+同一轮修掉的四个连带问题：
+
+1. **焦点在文件树时 Ctrl+S 无效**：编辑器里的按键由 CM6 的 keymap 处理，焦点不在编辑器就没人管。补一个 `window` 级 keydown 兜底，遇到 `event.defaultPrevented === true` 就跳过，避免和 CM6 各存一次。
+2. **切页签后焦点掉到 body**：换文件会重建 `EditorView`，销毁前用 `view.hasFocus` 记一下，建好后 `view.focus()` 还回去。
+3. **Ctrl+S 没有改动时静默**：现在会显示「没有需要保存的改动」；没打开文件时提示「先在左栏打开一个文件」。
+4. **保存完页签还带点**：`load()` 重新灌正文会再触发一次 `onChange`，而 `changeDraft` 闭包里的 `savedText` 还是上一轮的值，于是又把草稿写回去。改用 `savedTextRef` 取同一 tick 的磁盘正文判断。
+
+另外补了 VS Code 的 `Ctrl+PageDown / Ctrl+PageUp` 切页签（`Ctrl+Tab` 在浏览器里常被 Chrome 自己接管，不能当唯一入口），设置页的快捷键表也如实标注了这一点。
+
+| 快捷键 | 改前 | 改后 |
+| --- | --- | --- |
+| Ctrl+S | 静默无反应 | 有改动即保存；无改动给提示；焦点不在编辑器也有效 |
+| Ctrl+W | 关的是挂载时的那个页签 | 关当前页签 |
+| Ctrl+Tab | 同上 | 切页签（被浏览器占用时用 Ctrl+PageDown） |
+| Ctrl+PageDown / PageUp | 未绑定 | 切下一个 / 上一个页签 |
+| Ctrl+F / Ctrl+Z / Tab / Ctrl+Home、Ctrl+End | 正常 | 保持 |
+
+教训：**在 React 里往第三方内核（CodeMirror）塞回调，不能靠建实例那一刻的快照**。回调要用 ref 取当前值；同理，「是否该早退」的判断变量也要用 ref，否则保存后的重灌会把自己标脏。判断快捷键有没有接上，别只看源码里有没有 `key: "Mod-s"`——要在真渲染里按一次，看有没有真的产生那次请求。
