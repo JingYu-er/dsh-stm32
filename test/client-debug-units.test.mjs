@@ -440,6 +440,16 @@ test("单页铺满一列，内容列不自建滚动（S224 → S228）", () => {
   assert.equal(mainRule.includes("overflow: auto"), false, "内容列不再自建滚动区，滚动交给宿主");
 });
 
+test("两个输入框是同一份草稿：那边删字这边跟着删（S276）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 350 ms 对表：宿主那侧改了内容（删字/加字）而这边没在打字，就接管过来。
+  assert.match(CLIENT, /const timer = window\.setInterval\(tick, 350\);/u);
+  assert.match(CLIENT, /if \(composerTypingHere\(\)\) return;/u);
+  assert.match(CLIENT, /adoptRef\.current\(hostText\);/u);
+  // 没在这边动过，离开时不许把旧内容写回宿主（否则会把对话里刚删掉的字贴回去）。
+  assert.match(CLIENT, /if \(touchedRef\.current !== true\) return;/u);
+});
+
 test("右栏就是本会话的镜像：读宿主会话事件、发送走会话自己那条路（S242）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   // 视图拿不到会话 id，只能从宿主留在 DOM 上的标记读；读不到就等一帧再读一次。
