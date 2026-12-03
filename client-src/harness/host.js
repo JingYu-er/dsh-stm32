@@ -56,7 +56,13 @@ const listsToText = (text) => {
 const jsonResponse = (body) =>
   new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 
-const answer = (url) => {
+const answer = (url, requestBody) => {
+  let body = null;
+  try {
+    body = requestBody === undefined || requestBody === "" ? null : JSON.parse(String(requestBody));
+  } catch (error) {
+    body = null;
+  }
   const path = url.pathname.replace(/^.*\/dsh-stm32\/api/gu, "");
   if (path === "/status") {
     return {
@@ -82,12 +88,15 @@ const answer = (url) => {
     return { ok: true, file: { path: "Core/Src/main.c", ...file }, write: { changed: true, warnings: [] } };
   }
   if (path === "/assist") {
+    /* 回显问题，便于在装置里分辨「第几轮」，也验证 history 真的带上了（S282）。 */
+    const asked = Number(body && body.history ? body.history.length / 2 : 0) + 1;
+    const question = String((body && body.instruction) || "");
     return {
       ok: true,
       answer: {
-        text: "这一段在打开 PWR 时钟：RTC 与备份域寄存器挂在那条总线上，不开时钟读出来是 0。",
+        text: "第 " + String(asked) + " 轮回答：" + question + "（选区 " + String(body && body.file) + "#L" + String(body && body.from) + "-L" + String(body && body.to) + "）",
         model: "harness · fake",
-        elapsedMs: 420,
+        elapsedMs: 200 + asked * 100,
       },
     };
   }
@@ -122,7 +131,7 @@ window.fetch = async (input, init) => {
   const url = new URL(typeof input === "string" ? input : input.url, document.baseURI);
   const method = (init && init.method) || "GET";
   window.__HARNESS_CALLS__.push({ method: method, path: url.pathname + url.search, body: init && init.body ? String(init.body) : "" });
-  if (url.pathname.includes("/dsh-stm32/api")) return jsonResponse(answer(url));
+  if (url.pathname.includes("/dsh-stm32/api")) return jsonResponse(answer(url, init && init.body ? String(init.body) : ""));
   return originalFetch(input, init);
 };
 

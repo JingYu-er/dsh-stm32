@@ -9551,3 +9551,26 @@ const runProps = (name) => {
 取证：把两个函数从源码里按花括号配平抽出来直接跑（`C:/Users/Admin/AppData/Local/Temp/s281-check.cjs`）——`program/demo.ioc → ini/2`、`Core/Src/main.c → c/5`、`CMakeLists.txt → cmake/2`、`STM32F103XX_FLASH.ld → ld/5`、`startup_stm32f103xb.s → asm/5`、`dsh-stm32.conf → ""/2`、`notes.md → markdown/5`，8 条全过。`test/client-debug-units.test.mjs` 加一条把映射与「调用处带路径」钉住（39 pass）。
 
 教训：围栏语言是给读者看的类型声明，猜错比不写更糟；上下文行数应按「这类文件一段有多少行才有意义」来定，而不是一律 5 行。
+
+### 二百六十四、右侧也来一条活动条：会话 / 问一下，记录留下来（S282）
+
+用户要的是「问过的东西别关掉就找不到了」：右侧加一条和左栏同款的活动条，两个面板互斥——`会话`（原来的主对话镜像）与 `问一下`（选区只读直答），后者带一个下拉，能翻历史记录、能接着追问。左栏宽度那条教训同样适用：活动条写死 `flex: 0 0 44px`，不随内容伸缩。
+
+状态模型：
+
+- `rightMode`（`chat` / `assist`）落 `localStorage["dsh-stm32:right-mode"]`，下次打开还是上次的面板。
+- 直答记录是一条条 `thread`，按工程存 `localStorage["dsh-stm32:assist-threads:<projectDir>"]`，最多 20 条：`{id, file, from, to, text, sha, turns[], createdAt, updatedAt}`，每条 `turns` 里是 `{question, answer, model, elapsedMs}`。
+- 「问一下」不再弹浮层卡片，而是**新建一条 thread**、切到 `assist`、把右栏打开；面板顶部 `<select>` 列出所有 thread（`文件名 · L起-L止 · 首问摘要`），切换就换线程。
+- 追问把 `turns` 摊平成 `[{role:"user"},{role:"assistant"}…]` 取最近 6 条塞进 `/assist` 的 `history`；答完写回该 thread 并落盘。
+- 关面板只是 `rightOpen:false`，记录不动；重开还是 `assist` 模式、还是那条线程、轮数还在。
+
+真渲染装置验证（`client-src/harness`，`/assist` 桩改成回显问题与轮次）：
+
+1. 选中 `main.c` 两行 → 点「问一下」→ 右栏切到直答、活动条 `问一下` 高亮并出现计数 `1`、`localStorage` 里出现一条 thread。
+2. 问「这段为什么要开 PWR 时钟？」→ 记录 1 轮、答案里带「第 1 轮」；再问「那不开会怎样？」→ 答案变「第 2 轮」，证明 `history` 真的带过去了（桩按 `history.length / 2 + 1` 算轮次）。
+3. 关掉面板 → 从标题栏「会话」重开 → 模式仍是 `assist`、`共 2 轮` 还在。
+4. 切到 `demo.ioc` 再问一条 → 下拉里两条、计数变 `2`；把下拉切回第一条 → 回到 2 轮那条。
+
+测试：`test/client-debug-units.test.mjs` 新增 1 条把「活动条两件、工程键、20 条上限、history 最近 6 条、答完写回、下拉切换、空态文案」钉住（40 pass）；顺带把 S279 那条里 `AssistCard` 的断言改成 `AssistPanel`（组件被替换，不是失效）。
+
+教训：只要「关掉就没了」的东西会被用户当 bug，就用「记录 + 选择器」把它变成可回访的对象；存储键一定要带工程维度，否则换个工程会看到别的工程的问答。

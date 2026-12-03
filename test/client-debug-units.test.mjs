@@ -740,8 +740,10 @@ test("选区只读直答：按钮、卡片与「不改文件」的提示都在�
   assert.match(CLIENT, /"问一下"/u);
   assert.match(CLIENT, /props\.onAsk\(quoteAt\.text, props\.current, quoteAt\.from, quoteAt\.to\)/u);
   // 卡片组件与它的边界声明。
-  assert.match(CLIENT, /function AssistCard\(props\)/u);
+  // 卡片先做成弹层，S282 改成右栏面板；组件名换成 AssistPanel。
+  assert.match(CLIENT, /function AssistPanel\(props\)/u);
   assert.match(CLIENT, /"选区直答"/u);
+  assert.match(CLIENT, /className: "d32-assist",/u);
   assert.match(CLIENT, /只回答，不改文件/u);
   // 请求只带选区与问题，不带任何写文件的动作。
   assert.match(CLIENT, /callApi\("POST", "assist", \{/u);
@@ -777,4 +779,24 @@ test("引用块的围栏语言与上下文行数按扩展名来（S281）", () =
   assert.ok(CLIENT.includes("const fence = lang === \"\" ? \"~~~\" : \"~~~\" + lang;"), "语言为空就不带标记");
   assert.ok(CLIENT.includes('"> 选中的这段：\\n\\n" + fence + "\\n"'), "选中段用同一套围栏");
   assert.ok(CLIENT.includes("contextOf(quoteAt.from, quoteAt.to, props.current)"), "上下文按当前文件类型切");
+});
+
+test("右侧活动条与直答记录：会话 / 问一下，记录按工程留在本机（S282）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.match(CLIENT, /function RightActivity\(props\)/u);
+  assert.equal(CLIENT.includes('{ key: "chat", icon: "comment-discussion", label: "会话" }'), true, "会话面板");
+  assert.equal(CLIENT.includes('{ key: "assist", icon: "lightbulb", label: "问一下" }'), true, "直答面板");
+  assert.equal(CLIENT.includes('className: "d32-activity d32-right-activity"'), true, "和左栏同款活动条");
+  assert.match(CLIENT, /rightMode === "assist"\s*\n\s*\? e\(AssistPanel/u);
+  assert.match(CLIENT, /function AssistPanel\(props\)/u);
+  /* 记录按工程存，关掉面板再打开还在。 */
+  assert.match(CLIENT, /"dsh-stm32:assist-threads:" \+ String\(projectDir \?\? ""\)/u);
+  assert.match(CLIENT, /function writeAssistThreads\(projectDir, threads\)/u);
+  assert.equal(CLIENT.includes("const ASSIST_THREADS_LIMIT = 20;"), true, "最多留 20 条");
+  assert.match(CLIENT, /dsh-stm32:right-mode/u);
+  /* 追问要把历史带上，否则模型不知道前面聊过什么。 */
+  assert.equal(CLIENT.includes("history: history.slice(-6),"), true, "追问带最近 3 轮");
+  assert.equal(CLIENT.includes("props.onThreads(next);"), true, "答完写回记录");
+  assert.equal(CLIENT.includes("className: \"d32-assist-select\""), true, "历史会话可切换");
+  assert.equal(CLIENT.includes("问过的记录会留在这里，关掉面板也不会丢。"), true, "空态说明记录会留");
 });
