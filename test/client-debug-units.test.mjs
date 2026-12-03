@@ -170,6 +170,17 @@ test("快捷键读的是此刻的 props，焦点不在编辑器也能保存（S2
   assert.ok(source.includes("savedTextRef.current"), "保存后按同一 tick 的磁盘正文判断是否还脏");
 });
 
+test("同一段文字不会粘两遍：写宿主有去重记号，隐藏也用离屏（S275）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes("const composerWrites = new WeakMap();"), "每个宿主输入框记一份「我上次写进去的文字」");
+  assert.ok(source.includes("if (composerWrites.get(seat) === value) return;"), "同一份文字不重复写，视图被挂两次也只粘一次");
+  assert.ok(source.includes("let lastPushed = null;"), "两次边界触发（页面隐藏 + 卸载）只推一次");
+  assert.ok(source.includes("if (text === lastPushed) return;"), "同一份草稿不重复推");
+  assert.ok(source.includes("seat.style.position = \"fixed\";"), "隐藏宿主用离屏定位，隐藏元素没有选区，paste 会变成追加");
+  assert.ok(source.indexOf("seat.style.display = \"none\";") < 0, "不再用 display:none 藏输入框");
+  assert.ok(source.includes("if (readComposerText(seat) === value) return;\n          const again = window.getSelection();"), "paste 异步落地，下一帧先复核再决定要不要补一次");
+});
+
 test("client.js：注册设置面板与调试台两个槽位，调试台可渲染", async () => {
   const registered = [];
   let loaded = null;
@@ -440,8 +451,9 @@ test("右栏就是本会话的镜像：读宿主会话事件、发送走会话�
   assert.match(CLIENT, /function useComposerBridge\(shellRef, onAdopt, getDraft, sessionKey\)/u);
   assert.match(CLIENT, /closest\("\[data-conversation-content\]"\)/u);
   assert.match(CLIENT, /querySelector\("\[data-composer-seat\]"\)/u);
-  assert.match(CLIENT, /seat\.style\.display = "none";/u);
-  assert.match(CLIENT, /seat\.style\.display = before;/u);
+  // 隐藏方式在 S275 改过：display:none 拿不到选区，paste 会变成追加；改成离屏并保留原样式还原。
+  assert.match(CLIENT, /seat\.style\.position = "fixed";/u);
+  assert.match(CLIENT, /seat\.removeAttribute\("style"\)/u);
 
   assert.match(CLIENT, /callApi\("GET", "chat\/events\?sessionId=" \+ encodeURIComponent\(sessionId\)\)/u);
   assert.match(CLIENT, /callApi\("POST", "chat\/send", \{ sessionId: sessionId, text: text \}\)/u);

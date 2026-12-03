@@ -82,10 +82,18 @@ const html = `<!doctype html>
   /* 宿主那个输入框是 Lexical：DOM 上直接改文字会被它的模型覆盖，只有 paste 事件才算数（S253）。
      真实宿主已经验证过；这里补一个最小等价物，让对照装置的写入路径和线上一致。 */
   const seatInput = document.querySelector("[data-composer-input]");
+  window.__PASTES__ = [];
+  /* 真实宿主是 Lexical：paste 排到微任务里落地，隐藏元素还拿不到选区（会变成追加）。
+     这里照抄这两个特征，否则「连续两次写就翻倍」在装置里永远复现不出来（S275）。 */
   seatInput.addEventListener("paste", (event) => {
     event.preventDefault();
     const text = event.clipboardData ? event.clipboardData.getData("text/plain") : "";
-    seatInput.textContent = text;
+    const visible = seatInput.offsetParent !== null && seatInput.getClientRects().length > 0;
+    window.__PASTES__.push({ text, visible });
+    const apply = () => {
+      seatInput.textContent = visible ? text : String(seatInput.textContent || "") + text;
+    };
+    setTimeout(apply, 0);
   });
   seatInput.addEventListener("keydown", (event) => {
     if (event.key !== "Backspace") return;

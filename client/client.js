@@ -6224,10 +6224,18 @@ function ensureDebugStyleTag() {
       }
     }
 
+    /* 同一个 seat 最近一次写进去的文字：视图可能被挂两次（旧实例还没卸载、新实例已经挂上），
+       没有这个记号，两边各 flush 一次就会把同一段文字粘两遍（S275）。 */
+    const composerWrites = new WeakMap();
     function writeComposer(seat, text) {
       if (seat === null || seat === undefined) return;
       const value = String(text ?? "");
-      if (readComposerText(seat) === value) return;
+      if (composerWrites.get(seat) === value) return;
+      if (readComposerText(seat) === value) {
+        composerWrites.set(seat, value);
+        return;
+      }
+      composerWrites.set(seat, value);
       const previous = document.activeElement;
       const editor = typeof seat.querySelector === "function" ? seat.querySelector("[data-composer-input]") : null;
       if (editor !== null && editor !== undefined) {
@@ -6248,6 +6256,22 @@ function ensureDebugStyleTag() {
         data.setData("text/plain", value);
         editor.dispatchEvent(new window.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
         restoreFocus(previous);
+        /* Lexical 可能把这次 paste 排到微任务里，DOM 上的文字稍后才变（S275）；下一帧只复核一次，不再重写，避免内容翻倍。 */
+        window.setTimeout(() => {
+          if (readComposerText(seat) === value) return;
+          const again = window.getSelection();
+          if (again !== null) {
+            if (typeof editor.focus === "function") editor.focus();
+            const range = document.createRange();
+            range.selectNodeContents(editor);
+            again.removeAllRanges();
+            again.addRange(range);
+          }
+          const retry = new window.DataTransfer();
+          retry.setData("text/plain", value);
+          editor.dispatchEvent(new window.ClipboardEvent("paste", { clipboardData: retry, bubbles: true, cancelable: true }));
+          restoreFocus(previous);
+        }, 0);
         return;
       }
       const area = typeof seat.querySelector === "function" ? seat.querySelector("textarea") : null;
@@ -6309,15 +6333,24 @@ function ensureDebugStyleTag() {
       useEffect(() => {
         const seat = composerSeatOf(shellRef);
         if (seat === null || seat === undefined) return undefined;
+        let lastPushed = null;
         const flush = () => {
           const seatNow = composerSeatOf(shellRef);
           if (seatNow === null || seatNow === undefined) return;
           const text = String(draftRef.current() ?? "");
+          if (text === lastPushed) return;
+          lastPushed = text;
           if (readComposerText(seatNow) === text) return;
           writeComposer(seatNow, text);
         };
-        const before = seat.style.display;
-        seat.style.display = "none";
+        /* 离屏而不是 display:none：隐藏元素没有选区，paste 会变成追加（S275）。 */
+        const before = seat.getAttribute("style");
+        seat.style.position = "fixed";
+        seat.style.left = "-10000px";
+        seat.style.top = "0px";
+        seat.style.width = "600px";
+        seat.style.opacity = "0";
+        seat.style.pointerEvents = "none";
         const onVisible = () => {
           if (document.visibilityState === "hidden") flush();
         };
@@ -6327,7 +6360,8 @@ function ensureDebugStyleTag() {
           document.removeEventListener("visibilitychange", onVisible);
           window.removeEventListener("pagehide", flush);
           flush();
-          seat.style.display = before;
+          if (before === null) seat.removeAttribute("style");
+          else seat.setAttribute("style", before);
         };
       }, []);
       return useCallback(() => {
