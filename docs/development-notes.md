@@ -9660,3 +9660,25 @@ const runProps = (name) => {
 - 全量 `npm test` 通过。
 
 教训：用户说「没反应」时，先去找代码里静默 return 的分支——每一个 `return;` 都应该回答「那我该看到什么」。
+
+### 二百七十、带引用就发不出去：两个函数写在了别的组件里（S288）
+
+**现象**：右栏输入框留着刚打的字、引用块还在，点「发送」什么都不发生；连 S287 加的三条提示和「已发送」回执都不出现。消息其实发出去了——主对话里能收到。
+
+**取证**：面板只报 `Script error.`（跨域无堆栈）。读 `client/client.js` 的 `submit()`：
+
+```js
+const lang = languageOf(item.path);
+const span = contextSpanOf(item.path);
+```
+
+而这两个函数当时定义在 `client/client.js:7204`、`:7222` 的 **`CodeEditor` 内部**。ChatDock 是另一个组件，够不到它们 → 带引用时抛 `ReferenceError`，onClick 直接中断：不发请求、不进 setFail、不出回执。不带引用时压根不碰这两个函数，所以「不引用能发、引用就哑」。
+
+**修法**：
+
+1. `languageOf` / `contextSpanOf` 搬到模块级（`client/client.js:6853`、`:6871`）；`contextOf` 依赖 `viewRef`，留在编辑器里。
+2. 发送成功只清了草稿、没清引用块 → 骨架新增 `onClearQuotes: () => setChatQuotes([])`，ChatDock 成功后调用。
+
+**判据**：harness 真渲染里选 3–5 行 → 引用（1 块）→ 填字 → 发送，得到 `chips 1 → 0`、草稿清空、「已发送 · 00:05:46」、请求含 `chat/send`。
+
+**教训**：组件内的辅助函数被「看起来在同一文件」的另一个组件调用时，编译期不会报错，运行期只在特定分支炸；凡是跨组件共用的纯函数，一开始就放模块级。

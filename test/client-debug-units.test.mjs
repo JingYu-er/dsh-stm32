@@ -814,4 +814,16 @@ test("右侧活动条与直答记录：会话 / 问一下，记录按工程留�
   assert.equal(CLIENT.includes("props.onThreads(next);"), true, "答完写回记录");
   assert.equal(CLIENT.includes("className: \"d32-assist-select\""), true, "历史会话可切换");
   assert.equal(CLIENT.includes("问过的记录会留在这里，关掉面板也不会丢。"), true, "空态说明记录会留");
+test("引用块的两个辅助函数必须活在模块级，ChatDock 才够得到（S288）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const dockAt = CLIENT.indexOf("    function ChatDock(props) {");
+  const langAt = CLIENT.indexOf("  const languageOf = (path) => {");
+  assert.ok(dockAt > 0, "ChatDock 应在源码里");
+  assert.ok(langAt > 0 && langAt < dockAt, "languageOf 要在 ChatDock 之前、模块级定义");
+  assert.ok(CLIENT.indexOf("  const contextSpanOf = (path) => (") < dockAt, "contextSpanOf 也要在模块级");
+  assert.ok(
+    CLIENT.includes("if (typeof props.onClearQuotes === \"function\") props.onClearQuotes();"),
+    "发送成功要清掉引用块",
+  );
+});
 });
