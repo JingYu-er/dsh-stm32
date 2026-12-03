@@ -174,8 +174,7 @@ test("同一段文字不会粘两遍：写宿主有去重记号，隐藏也用�
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(source.includes("const composerWrites = new WeakMap();"), "每个宿主输入框记一份「我上次写进去的文字」");
   assert.ok(source.includes("if (composerWrites.get(seat) === value) return;"), "同一份文字不重复写，视图被挂两次也只粘一次");
-  assert.ok(source.includes("let lastPushed = null;"), "两次边界触发（页面隐藏 + 卸载）只推一次");
-  assert.ok(source.includes("if (text === lastPushed) return;"), "同一份草稿不重复推");
+  assert.ok(source.includes("composerWrites.set(seat, value);"), "写之前先落记号，异步落地时也不会重复粘");
   assert.ok(source.includes("seat.style.position = \"fixed\";"), "隐藏宿主用离屏定位，隐藏元素没有选区，paste 会变成追加");
   assert.ok(source.indexOf("seat.style.display = \"none\";") < 0, "不再用 display:none 藏输入框");
   assert.ok(source.includes("if (readComposerText(seat) === value) return;\n          const again = window.getSelection();"), "paste 异步落地，下一帧先复核再决定要不要补一次");
@@ -440,24 +439,20 @@ test("单页铺满一列，内容列不自建滚动（S224 → S228）", () => {
   assert.equal(mainRule.includes("overflow: auto"), false, "内容列不再自建滚动区，滚动交给宿主");
 });
 
-test("两个输入框是同一份草稿：那边删字这边跟着删（S276）", () => {
-  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  // 350 ms 对表：宿主那侧改了内容（删字/加字）而这边没在打字，就接管过来。
-  assert.match(CLIENT, /const timer = window\.setInterval\(tick, 350\);/u);
-  assert.match(CLIENT, /if \(composerTypingHere\(\)\) return;/u);
-  assert.match(CLIENT, /adoptRef\.current\(hostText\);/u);
-  // 没在这边动过，离开时不许把旧内容写回宿主（否则会把对话里刚删掉的字贴回去）。
-  assert.match(CLIENT, /if \(touchedRef\.current !== true\) return;/u);
-});
 
-test("两个方向都靠持续镜像，不靠切页签时的事件（S277）", () => {
+
+test("两个输入框只在切页签那一下互换内容（S278）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  // 这边打字 → 120 ms 防抖后整篇镜像到宿主；宿主切页签既不卸载本视图也不改 visibilityState。
-  assert.match(CLIENT, /timerRef\.current = window\.setTimeout\(writeNow, 120\);/u);
-  assert.match(CLIENT, /writeChatDraft\(chatSessionId, next\);\s*\n\s*pushComposer\(\);/u);
-  // 往宿主写会临时抢焦点，写完要把这边输入框的插入点放回去。
-  assert.match(CLIENT, /function captureCaret\(node\)/u);
-  assert.match(CLIENT, /restoreCaret\(previous, caret\);/u);
+  // 判据是「面板输入框自己还有没有盒子」：宿主切页签不卸载本视图、也不改 visibilityState。
+  assert.match(CLIENT, /node\.getClientRects\(\)\.length > 0/u);
+  assert.match(CLIENT, /const timer = window\.setInterval\(tick, 200\);/u);
+  // 进：整篇抄过来；出：只在这边真的编辑过时才写回，避免盖掉对话里刚打的字。
+  assert.match(CLIENT, /if \(visible\) \{\s*\n\s*adoptOnce\(\);/u);
+  assert.match(CLIENT, /if \(touchedRef\.current !== true\) return;/u);
+  assert.match(CLIENT, /target\.matches\("\[data-d32-composer\]"\)/u);
+  // 逐字同步与轮询判断已经删掉，避免回到 S270–S277 的老路。
+  assert.equal(CLIENT.includes("composerTypingHere"), false);
+  assert.equal(CLIENT.includes("window.setTimeout(writeNow, 120)"), false);
 });
 
 test("右栏就是本会话的镜像：读宿主会话事件、发送走会话自己那条路（S242）", () => {
@@ -533,9 +528,9 @@ test("右栏的草稿按会话存下来，并与宿主输入框双向同步（S2
   assert.match(CLIENT, /editor\.dispatchEvent\(new window\.ClipboardEvent\("paste", \{ clipboardData: data, bubbles: true, cancelable: true \}\)\);/u);
   // 两边都能改（S270）：挂载时把宿主已有的字记成基线，之后只有「不是我推过去的」才接管。
   assert.match(CLIENT, /function useComposerBridge\(shellRef, onAdopt, getDraft, sessionKey\)/u);
-  assert.match(CLIENT, /if \(hostText !== ""\) \{\s*adoptRef\.current\(hostText\);/u);
-  assert.match(CLIENT, /const flush = \(\) => \{/u, "离开时整篇写回");
-  assert.match(CLIENT, /const text = String\(draftRef\.current\(\) \?\? ""\);/u, "写回取最新草稿");
+  assert.match(CLIENT, /adoptRef\.current\(readComposerText\(seat\)\);/u);
+  assert.match(CLIENT, /const pushOnce = useCallback\(\(\) => \{/u, "离开时整篇写回");
+  assert.match(CLIENT, /writeComposer\(seat, String\(draftRef\.current\(\) \?\? ""\)\);/, "写回取最新草稿");
   // 反向：不允许再把 draft 整篇推给宿主——那是把宿主内容覆盖成空串的元凶。
   assert.equal(CLIENT.includes("useComposerBridge(shellRef, chatDraft"), false, "桥不吃 draft");
   // 打字期间不许再逐字写宿主：focus + paste 会把焦点抢走，宿主一重渲染就回不来（S273）。
@@ -723,10 +718,10 @@ test("底栏高度吃的是 CSS 变量，拼 px 会让整条 flex 声明失效�
 
 test("离开调试台时把草稿整篇写回宿主输入框（S271）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.match(CLIENT, /window\.addEventListener\("pagehide", flush\)/u);
-  assert.match(CLIENT, /const pull = \(\) => \{/u, "进入时把宿主内容整篇接过来");
-  assert.match(CLIENT, /adoptRef\.current\(hostText\)/u);
-  assert.match(CLIENT, /document\.addEventListener\("visibilitychange", onVisible\)/u);
+  assert.match(CLIENT, /window\.addEventListener\("pagehide", pushOnce\)/u);
+  assert.match(CLIENT, /const adoptOnce = useCallback\(\(\) => \{/u, "进入时把宿主内容整篇接过来");
+  assert.match(CLIENT, /adoptRef\.current\(readComposerText\(seat\)\);/u);
+  assert.match(CLIENT, /document\.addEventListener\("visibilitychange", onHidden\)/u);
   assert.match(CLIENT, /draftRef\.current\(\).*\?\? ""/u, "离开时从 draftRef 取最新草稿");
 });
 
@@ -738,12 +733,12 @@ test("页签条高度不随文件数变：横向滚动条不占高度（S272）"
   assert.match(CLIENT, /\.d32-editor-tabs \[data-tab\] \{ align-self: stretch; \}/u, "页签自己撑满整条");
 });
 
-test("进出调试台各抄一次：键入不再抢焦点（S273）", () => {
+test("进出调试台各抄一次：键入不再抢焦点（S273/S278）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.match(CLIENT, /const hostText = readComposerText\(seat\);/u);
-  assert.match(CLIENT, /if \(hostText !== ""\) \{\s*adoptRef\.current\(hostText\);/u);
+  // 进入：整篇抄宿主的；离开：整篇写回；两头都由同一个桥负责。
+  assert.match(CLIENT, /adoptRef\.current\(readComposerText\(seat\)\);/u);
   assert.match(CLIENT, /\}, \[sessionKey\]\);/u, "会话 id 晚到也算一次进入");
   assert.match(CLIENT, /chatDraftRef\.current\), chatSessionId\);/u);
   assert.equal(CLIENT.includes("pushComposer(next);"), false);
-  assert.match(CLIENT, /window\.addEventListener\("pagehide", flush\)/u, "离开时整篇写回");
+  assert.match(CLIENT, /window\.addEventListener\("pagehide", pushOnce\)/u, "离开时整篇写回");
 });
