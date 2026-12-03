@@ -67,6 +67,8 @@ const suites = [
     "source-slice-units.test.mjs",
   "static-files-units.test.mjs",
   "client-debug-units.test.mjs",
+  "file-guard-units.test.mjs",
+  "assist-units.test.mjs",
   "cache-gc-units.test.mjs",
   "assets-units.test.mjs",
   "probe-error-units.test.mjs",
