@@ -81,6 +81,16 @@ const answer = (url) => {
     /* GET 读正文、POST 写正文走同一个路径：写回执也要给齐，否则保存后的提示与「未保存」标记走不到（S274）。 */
     return { ok: true, file: { path: "Core/Src/main.c", ...file }, write: { changed: true, warnings: [] } };
   }
+  if (path === "/assist") {
+    return {
+      ok: true,
+      answer: {
+        text: "这一段在打开 PWR 时钟：RTC 与备份域寄存器挂在那条总线上，不开时钟读出来是 0。",
+        model: "harness · fake",
+        elapsedMs: 420,
+      },
+    };
+  }
   if (path === "/debug") {
     return { ok: true, session: { active: false }, breakpoints: [] };
   }

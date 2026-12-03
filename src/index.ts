@@ -44,6 +44,7 @@ import { registerDatasheetTools } from "./tools/datasheet.js";
 import { registerRtt } from "./tools/rtt.js";
 import { registerSerial } from "./tools/serial.js";
 import { registerWatchTool } from "./tools/watch.js";
+import { setAssistRuntime, type AssistLlm, type AssistModelRoute } from "./engine/assist.js";
 import { registerWebRoutes } from "./engine/web-routes.js";
 import { setSessionWorkspaceResolver } from "./engine/web-api.js";
 import { agentIdOf, agentOfSession, noteSessionAgent, noteSessionDir, sessionDirOf } from "./engine/session-context.js";
@@ -185,6 +186,23 @@ export function apply(ctx: DshContext): void {
     });
     ctx.inject(["skills"], (scope) => {
       registerStm32Skill(scope);
+    });
+    // 选区只读直答（S279）：面板要一次「秒回」的解释，所以单独拿 llm 服务，
+    // 不挂工具、不带主会话历史。模型取宿主的默认选择，跟着主对话当前模型走。
+    ctx.inject(["llm"], (scope) => {
+      const llm = (scope as unknown as { llm: AssistLlm }).llm;
+      const defaults =
+        typeof ctx.get === "function"
+          ? ctx.get<{ currentSelection?: () => { provider?: string; model?: string } | undefined }>("agentDefaultModel")
+          : undefined;
+      setAssistRuntime({
+        llm,
+        model: (): AssistModelRoute | undefined => {
+          const selection = defaults?.currentSelection?.();
+          if (typeof selection?.provider !== "string" || typeof selection.model !== "string") return undefined;
+          return { provider: selection.provider, model: selection.model };
+        },
+      });
     });
   } else {
     registerCommands(ctx);

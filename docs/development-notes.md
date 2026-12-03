@@ -9504,3 +9504,36 @@ const runProps = (name) => {
 | 只显示不编辑就切走（宿主同时刚被改过） | 宿主保持「宿主最后的字」，没有被盖回 |
 
 教训：**当两边不需要同时存在时，别做双向同步**。同步的难点全在"同时看到两个副本"，而用户的工作流本来就没有这个时刻；把问题重新表述成「切换时整份搬家」，四个 bug（抢焦点、重复、过期、漏方向）一起消失。
+
+### 二百六十一、切页签回灌会把 `.ioc` 写成 C 代码（S279）
+
+现象：用户引用 `program/demo.ioc` 第 62 行，引用块里的内容是 `__HAL_RCC_PWR_CLK_ENABLE();`。查下去，文件本身已经被覆盖成 `stm32f1xx_hal_msp.c` 的内容（75 行 / 2225 B），原始 119 行的 `.ioc` 只剩在 `~/.dsh-stm32/file-backups/1796262083411-demo.ioc` 里。
+
+链路是这样的：宿主机切调试台页签**既不卸载本视图、也不改 `document.visibilityState`**，所以「切走 → 切回」期间 CodeMirror 文档会被程序换一遍正文（`props.text` 变），那次 dispatch 既触发 `updateListener` 的 `docChanged`，又因为视图里还留着**上一个文件**的内容，把这份正文写进了「当前文件」的草稿；接着 `onChange` 又被当成用户编辑，下一次保存就把错内容落了盘。
+
+三道闸一起上：
+
+- `suppressRef`：程序换正文不算用户编辑。`dispatch` 前置位、之后复位，`updateListener` 看到标记就只清标记不回调（`client/client.js` 的 `Cm6Editor`）。
+- `docPathRef`：`onChange(next, path)` 带上「这份正文属于哪个文件」，父组件的 `changeDraft(next, path)` 在 `path !== current` 时直接丢弃。
+- `baseSha`：`GET /file` 回 `sha256`，`POST /file` 带 `baseSha`；`writeProjectFile` 写前比对磁盘现状，不一致回 400「文件在打开之后被改过，已拒绝覆盖」。这条不只防这个 bug，也防「两个窗口同时改同一个文件」。
+
+取证：`node --test test/client-debug-units.test.mjs` 38 pass；`npx tsc --noEmit` 通过；把 `demo.ioc` 从备份恢复后，`grep -c "PA9" program/demo.ioc` 与备份一致。
+
+教训：只要视图可能「留着旧文档被复用」，就必须同时知道「这段正文属于谁」和「磁盘上还是不是你读到的那份」——缺一个都会静默写错文件。
+
+### 二百六十二、选区只读直答：不挂工具、不带历史、关掉思考（S279）
+
+用户要的是「选中一行，问一句，秒回」；改代码仍然只能走主对话（否则 Agent 不知道工程被改过什么，用户明确否掉了编辑模式）。
+
+取证（`dsh-super-code` 的工作台）：`assistantRequest()` 只发一条 user 消息，内容是 `JSON.stringify({file, source, selection:{from,to,text}, instruction})`；system 两行；`resolveWorkbenchModel(llm, selected, signal, "off")` 把思考关掉。秒回的原因不是模型快，而是**没有会话历史、没有工具、system 极短、思考关闭**。
+
+落地：
+
+- `src/engine/assist.ts`：`selectionContext()` 以选区为中心把源码截到 256 KB（偏移跟着回算）、`runAssist()` 走 `llm.stream({provider, model, reasoningEffort:"off", messages, system})` 累加 `text-delta`；模型取 `ctx.get("agentDefaultModel").currentSelection()`，跟着主对话当前模型走。
+- `POST /assist`：客户端只给 `file/from/to/instruction/history`，**源码由服务端自己读**（`readProjectFileRaw` 复用工程内路径守卫）；偏移非法在路由层回 400，运行时缺失回 503，不冒充 404。
+- 面板：选区浮层两个按钮——`问一下` 开右侧「选区直答」卡片（选区预览 + 问答 + 上次耗时），`引用到对话` 走原来的通道。卡片底部固定一句「只回答，不改文件」。
+- 引用块加料（S280）：`> path#L62-L62（sha 12 位）` + 前后 5 行上下文 + 选中段，主对话不必回头翻文件。
+
+验收（真实渲染对照装置）：选中两行 → 点「问一下」→ 卡片出现（宽 380、距右 1、含 textarea）→ 输入问题 → 点「问一句」→ 420 ms 后卡片出现答案与模型名；`test/assist-units.test.mjs` 9 pass（含「直答模块里没有任何 fs 写入」这条契约）；`test/web-api-units.test.mjs` 51 pass；全量 1226 pass。
+
+不做的事：`edit` 模式、把答案写回文件、把直答写进主会话历史。理由是产品决定而不是技术限制——用户要求「修改必须还是主对话定死」。

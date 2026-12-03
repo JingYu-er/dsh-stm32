@@ -36,6 +36,7 @@ import {
   type DebugEvent,
 } from "./event-bus.js";
 import { evidencePolicy, evidenceRoot, pruneEvidence } from "./event-log.js";
+import { runAssist, type AssistHistoryItem } from "./assist.js";
 import { readProjectConf, readWorkspaceIndex, scanWorkspaceProjects } from "./project-conf.js";
 import type { WorkspaceProject } from "./project-conf.js";
 import { resolveProjectLayout } from "./project-layout.js";
@@ -52,7 +53,7 @@ import { readIocSync } from "./ioc-sync.js";
 import { addWatches, clearWatches, listWatches, removeWatches } from "./watch-admin.js";
 import { buildFromPanel, flashFromPanel } from "./panel-actions.js";
 import { readSourceSlice } from "./source-slice.js";
-import { listProjectFiles, readProjectFile, writeProjectFile } from "./file-tree.js";
+import { listProjectFiles, readProjectFile, readProjectFileRaw, writeProjectFile } from "./file-tree.js";
 import { readProbeInfo } from "./probe-info.js";
 import { debugSessions } from "./debug-session.js";
 import { readClockTree } from "./clocks.js";
@@ -558,6 +559,8 @@ export const WEB_API_PATHS: readonly string[] = [
   CHAT_EVENTS_PATH,
   CHAT_SEND_PATH,
   WEB_API_PREFIX + "/file",
+  /* 选区只读直答（S279）：POST /assist，一次请求一次回答，不写盘。 */
+  WEB_API_PREFIX + "/assist",
   /* 代码区的编辑器内核（S249）：exact 路由 + ?path=，不依赖 host 的 prefix 路由。 */
   STATIC_PATH,
   WEB_API_PREFIX + "/probe-info",
@@ -981,13 +984,48 @@ export async function handleWebApi(input: {
     if (method === "POST") {
       const text = typeof parsed.value["text"] === "string" ? parsed.value["text"] : null;
       if (text === null) return fail(400, "text 必须是字符串");
-      const written = writeProjectFile(projectDir, file, text);
+      // 客户端带上「我读到的那份」的指纹：磁盘被别处改过就不许盲写（S279）。
+      const baseSha = typeof parsed.value["baseSha"] === "string" ? parsed.value["baseSha"] : "";
+      const written = writeProjectFile(projectDir, file, text, baseSha);
       if (!written.ok) return fail(400, written.error);
       return ok({ write: written.write });
     }
     const read = readProjectFile(projectDir, file);
     if (!read.ok) return fail(400, read.error);
     return ok({ file: read.file });
+  }
+  if (path === WEB_API_PREFIX + "/assist") {
+    // 选区直答（S279）：源码由服务端按工程内路径自己读，客户端只给偏移与问题。
+    // 这条通道没有写盘能力，改代码仍然只能走主对话。
+    const projectDir = firmwareProject(typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"] : "");
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    const file = typeof parsed.value["file"] === "string" ? parsed.value["file"] : "";
+    if (file.trim() === "") return fail(400, "file 不能为空");
+    const instruction = typeof parsed.value["instruction"] === "string" ? parsed.value["instruction"] : "";
+    if (instruction.trim() === "") return fail(400, "先说一句要问什么");
+    const read = readProjectFileRaw(projectDir, file);
+    if (!read.ok) return fail(400, read.error);
+    const from = Number(parsed.value["from"]);
+    const to = Number(parsed.value["to"]);
+    /* 偏移在路由层就校验：越界属于请求问题（400），不该等到模型那边再报成 503。 */
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to <= from || to > read.text.length) {
+      return fail(400, "选区偏移不合法：重新选一段再问");
+    }
+    const rawHistory = Array.isArray(parsed.value["history"]) ? parsed.value["history"] : [];
+    const history: AssistHistoryItem[] = [];
+    for (const item of rawHistory) {
+      if (item === null || typeof item !== "object") continue;
+      const role = (item as Record<string, unknown>)["role"];
+      const text = (item as Record<string, unknown>)["text"];
+      if ((role !== "user" && role !== "assistant") || typeof text !== "string") continue;
+      history.push({ role, text });
+    }
+    const result = await runAssist(
+      { file, text: read.text, from, to, instruction, history },
+      new AbortController().signal,
+    );
+    if (!result.ok) return fail(503, result.error);
+    return ok({ answer: { text: result.text, model: result.model, elapsedMs: result.elapsedMs } });
   }
   if (path === WEB_API_PREFIX + "/watch") {
     // 监视登记表：与 stm32_watch 共用同一份状态；硬件观察点要活动会话。

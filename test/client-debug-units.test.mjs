@@ -141,13 +141,14 @@ test("代码区能编辑：草稿、脏标记、Ctrl+S 保存（S233 → S249）
   assert.ok(source.includes("const [drafts, setDrafts] = useState({});"), "草稿按文件存");
   assert.ok(source.includes("dirty: editing && draft !== savedText"), "没保存过才算脏");
   assert.ok(source.includes('callApi("POST", "file?projectDir="'), "保存走 POST /file（带工程目录）");
-  assert.ok(source.includes("{ file: current, text: draft }"), "保存要带文件名与草稿");
+  assert.ok(source.includes("file: current,") && source.includes("text: draft,"), "保存要带文件名与草稿");
+  assert.ok(source.includes("baseSha: shas[current] ?? \"\""), "带上打开时读到的指纹，磁盘变过就拒绝覆盖（S279）");
   assert.ok(source.includes("dirtyFiles: Object.keys(drafts)"), "每个文件各自记脏");
   assert.ok(source.includes("delete next[path];"), "关页签要把那份草稿一起丢掉");
   assert.ok(source.includes("if (props.text !== null) {"), "打开文件就能直接编辑，不需要先点「编辑」");
   assert.ok(source.includes("api.EditorView.updateListener.of((update) => {"), "输入从内核的文档变动里读回来");
   assert.ok(source.includes("if (update.docChanged === true && next !== lastSentRef.current)"), "只有真改了才写回草稿");
-  assert.ok(source.includes("propsRef.current.onChange(next);"), "写回的是当前文件的那份草稿");
+  assert.ok(source.includes("propsRef.current.onChange(next, docPathRef.current);"), "写回的是当前文件的那份草稿");
   assert.ok(source.includes('{ key: "Mod-s", preventDefault: true, run: () => { runProps("onSave"); return true; } }'), "Ctrl+S 直接保存");
   assert.ok(source.includes("props.dirty.indexOf(path) >= 0 ? \" ●\" : \"\""), "未保存的页签要打点");
   assert.ok(source.includes("files.dirtyFiles.indexOf(files.current) >= 0"), "面包屑也要显示未保存");
@@ -561,7 +562,7 @@ test("工作台按宿主给的那块矩形铺满，尺寸按视口收口，不�
   assert.equal(CLIENT.includes("const height = Math.max(0, Math.round(window.innerHeight - topEdge));"), true, "高度到视口底");
   assert.equal(CLIENT.includes('put("width", width + "px");'), true, "宽度按视口算");
   assert.equal(CLIENT.includes('put("height", height + "px");'), true, "高度按视口算");
-  assert.equal(CLIENT.includes(".d32-app { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;"), true, "样式表不再抢尺寸（S262 只留一层，没有 !important）");
+  assert.equal(CLIENT.includes(".d32-app { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;"), true, "样式表不再抢尺寸（S262 只留一层，没有 !important）");
   assert.match(CLIENT, /new window\.ResizeObserver\(measure\)/u);
   assert.equal(CLIENT.includes("if (!(box.width > 0) || !(box.height > 0)) {"), true, "量不到尺寸就退回自适应高度");
   // 量到之后，根节点用固定定位顶上去。
@@ -578,7 +579,7 @@ test("框选代码后浮出「引用到对话」，点一下变成对话里的�
   // 按钮本身：mousedown 不让编辑器丢选区，点一下把引用交给上层。
   assert.match(CLIENT, /className: "d32-quote",/u);
   assert.match(CLIENT, /onMouseDown: \(event\) => event\.preventDefault\(\),/u);
-  assert.match(CLIENT, /props\.onQuote\(quoteAt\.text, props\.current, quoteAt\.from, quoteAt\.to\);/u);
+  assert.match(CLIENT, /props\.onQuote\(quoteAt\.text, props\.current, quoteAt\.from, quoteAt\.to, contextOf\(/u);
   assert.match(CLIENT, /"引用到对话",/u);
   // CodeView 要把这个回调透给内核，否则按钮永远不渲染（S252.3）。
   assert.match(CLIENT, /onQuote: props\.onQuote,/u);
@@ -731,6 +732,30 @@ test("页签条高度不随文件数变：横向滚动条不占高度（S272）"
   assert.match(CLIENT, /scrollbar-width: none; overflow-y: hidden; \}/u, "页签条隐藏横向滚动条，纵向不许溢出");
   assert.match(CLIENT, /\.d32-editor-tabs::-webkit-scrollbar \{ height: 0; width: 0; display: none; \}/u, "WebKit 下滚动条不占位");
   assert.match(CLIENT, /\.d32-editor-tabs \[data-tab\] \{ align-self: stretch; \}/u, "页签自己撑满整条");
+});
+
+test("选区只读直答：按钮、卡片与「不改文件」的提示都在（S279/S280）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 选区浮层两个按钮：问一下 + 引用到对话。
+  assert.match(CLIENT, /"问一下"/u);
+  assert.match(CLIENT, /props\.onAsk\(quoteAt\.text, props\.current, quoteAt\.from, quoteAt\.to\)/u);
+  // 卡片组件与它的边界声明。
+  assert.match(CLIENT, /function AssistCard\(props\)/u);
+  assert.match(CLIENT, /"选区直答"/u);
+  assert.match(CLIENT, /只回答，不改文件/u);
+  // 请求只带选区与问题，不带任何写文件的动作。
+  assert.match(CLIENT, /callApi\("POST", "assist", \{/u);
+  assert.equal(/callApi\("POST", "assist", \{[^}]*"text":/u.test(CLIENT), false);
+  // 引用块加料：锚点 + 指纹 + 上下文。
+  assert.match(CLIENT, /"#L" \+\n\s*String\(item\.from\)/u);
+  assert.match(CLIENT, /sha " \+ String\(item\.sha\)/u);
+  assert.match(CLIENT, /上下文（第 /u);
+});
+
+test("引用块带文件指纹：useFiles 把 sha 暴露给调用方（S280）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.match(CLIENT, /\n        shas: shas,\n/u);
+  assert.match(CLIENT, /sha: String\(\(files\.shas && files\.shas\[String\(path\)\]\) \|\| ""\)\.slice\(0, 12\)/u);
 });
 
 test("进出调试台各抄一次：键入不再抢焦点（S273/S278）", () => {

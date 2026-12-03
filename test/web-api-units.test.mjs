@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { registerWebRoutes } from "../lib/engine/web-routes.js";
+import { setAssistRuntime } from "../lib/engine/assist.js";
 import { capabilitiesOf, CHAT_EVENTS_PATH, CHAT_SEND_PATH, configSnapshot, handleWebApi, installStart, installTaskState, resetInstallTasks, saveConfig, summarizeProbe, WEB_API_PATHS, WEB_API_PREFIX, setSessionWorkspaceResolver } from "../lib/engine/web-api.js";
 import { resetToolchainConfigCache } from "../lib/data/toolchain-config.js";
 import { resetDebugSessionsForTest } from "../lib/engine/debug-session.js";
@@ -227,8 +228,8 @@ test("handleWebApi：探测与安装计划的入参校验在动手之前", async
 });
 
 test("WEB_API_PATHS：五十五条路由都在前缀下，且没有重复", () => {
-  assert.equal(WEB_API_PATHS.length, 55);
-  assert.equal(new Set(WEB_API_PATHS).size, 55);
+  assert.equal(WEB_API_PATHS.length, 56);
+  assert.equal(new Set(WEB_API_PATHS).size, 56);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/schematic/review"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/layout"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/static"), true, "编辑器内核从静态路由取（S249）");
@@ -1551,6 +1552,52 @@ test("GET /interrupts：.ioc 在 fw/ 子目录时也能读（S129）", async () 
 
 
 
+
+test("/assist：登记在路由表里，缺运行时报 503 而不是 404", async () => {
+  assert.ok(WEB_API_PATHS.indexOf(WEB_API_PREFIX + "/assist") >= 0, "路由表里要有 /assist");
+  setAssistRuntime(null);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-assist-"));
+  fs.writeFileSync(path.join(dir, "a.c"), "int main(void) { return 0; }\n", "utf8");
+  const deps = { subprocess: { runCapture: async () => ({ code: 1, stdout: "", stderr: "" }) } };
+  const result = await handleWebApi({
+    method: "POST",
+    path: WEB_API_PREFIX + "/assist",
+    body: JSON.stringify({ projectDir: dir, file: "a.c", from: 0, to: 3, instruction: "这段在做什么？" }),
+    deps,
+  });
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.equal(result.status, 503);
+  assert.match(JSON.stringify(result.body), /模型服务/u);
+});
+
+test("/assist：选区非法回 400，不进模型", async () => {
+  let asked = 0;
+  setAssistRuntime({
+    llm: {
+      resolveModelInfo: async () => ({}),
+      stream: () => {
+        asked += 1;
+        return (async function* () {})();
+      },
+    },
+    model: () => ({ provider: "p", model: "m" }),
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-assist-"));
+  try {
+    fs.writeFileSync(path.join(dir, "a.c"), "int main(void) { return 0; }\n", "utf8");
+    const result = await handleWebApi({
+      method: "POST",
+      path: WEB_API_PREFIX + "/assist",
+      body: JSON.stringify({ projectDir: dir, file: "a.c", from: 10, to: 4, instruction: "x" }),
+      deps: { subprocess: { runCapture: async () => ({ code: 1, stdout: "", stderr: "" }) } },
+    });
+    assert.equal(result.status, 400);
+    assert.equal(asked, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    setAssistRuntime(null);
+  }
+});
 
 test("IPC 输出解析：取最后一行 JSON，忽略 KiCad 的告警（S153）", async () => {
   const { parseIpcOutput } = await import("../lib/engine/ecad/pcb/ipc.js");

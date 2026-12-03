@@ -5,6 +5,7 @@
  * 写入走「备份 → 临时文件 → rename」，并保留原文件的换行风格（S233）。
  */
 
+import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
@@ -26,6 +27,13 @@ export interface ProjectFileText {
   lines: Array<{ line: number; text: string }>;
   totalLines: number;
   truncated: boolean;
+  /** 整篇正文的 sha256：保存时带回来，磁盘被别处改过就不许盲写（S279）。 */
+  sha256: string;
+}
+
+/** 正文指纹：面板保存时用它确认「我写的就是我读到的那份」。 */
+export function textSha256(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
 export type ProjectFileRead =
@@ -39,6 +47,8 @@ export interface ProjectFileWrite {
   backup: string;
   /** 改了 USER CODE 之外的区域时给出提示：CubeMX 重新生成会覆盖。 */
   warnings: string[];
+  /** 写完之后磁盘上的指纹：客户端据此更新基线，下一次保存用它比对。 */
+  sha256: string;
 }
 
 export type ProjectFileWritten = { ok: true; write: ProjectFileWrite } | { ok: false; error: string };
@@ -126,6 +136,30 @@ export function changedLines(before: string[], after: string[]): number[] {
   return changed;
 }
 
+/**
+ * 读整篇原始正文（S279）：选区直答按字符偏移定位，必须拿到未截断、未按行拆过的文本。
+ * 路径守卫与大小上限跟 readProjectFile 一致。
+ */
+export function readProjectFileRaw(projectDir: string, file: string): { ok: true; text: string; sha256: string } | { ok: false; error: string } {
+  const target = resolveSourceFile(projectDir, file);
+  if (target === null) return { ok: false, error: "文件必须是工程目录内的路径" };
+  let size = 0;
+  try {
+    size = statSync(target).size;
+  } catch {
+    return { ok: false, error: "文件不存在：" + file };
+  }
+  if (size > MAX_BYTES) return { ok: false, error: "文件太大（" + Math.round(size / 1024) + " KB），面板只读 512 KB 以内的源码" };
+  let text = "";
+  try {
+    text = readFileSync(target, "utf8");
+  } catch {
+    return { ok: false, error: "读不了这个文件：" + file };
+  }
+  if (text.includes("\u0000")) return { ok: false, error: "不是文本文件：" + file };
+  return { ok: true, text, sha256: textSha256(text) };
+}
+
 export function readProjectFile(projectDir: string, file: string, maxLines = MAX_LINES): ProjectFileRead {
   const target = resolveSourceFile(projectDir, file);
   if (target === null) return { ok: false, error: "文件必须是工程目录内的路径" };
@@ -152,12 +186,13 @@ export function readProjectFile(projectDir: string, file: string, maxLines = MAX
       lines: keep.map((line, index) => ({ line: index + 1, text: line })),
       totalLines: all.length,
       truncated: all.length > keep.length,
+      sha256: textSha256(text),
     },
   };
 }
 
 /** 覆盖写：保留原换行（CRLF/LF），先备份再写，写完 rename 原子替换。 */
-export function writeProjectFile(projectDir: string, file: string, text: string): ProjectFileWritten {
+export function writeProjectFile(projectDir: string, file: string, text: string, baseSha = ""): ProjectFileWritten {
   if (file.trim() === "") return { ok: false, error: "file 不能为空" };
   const target = resolveSourceFile(projectDir, file);
   if (target === null) return { ok: false, error: "文件必须是工程目录内的路径" };
@@ -169,6 +204,11 @@ export function writeProjectFile(projectDir: string, file: string, text: string)
     return { ok: false, error: "文件不存在：" + file };
   }
   if (before.includes("\u0000")) return { ok: false, error: "不是文本文件：" + file };
+  // 对照读到的版本：磁盘内容变了就拒绝，避免把上一份文件的内容写进来（S279）。
+  const beforeSha = textSha256(before);
+  if (baseSha !== "" && baseSha !== beforeSha) {
+    return { ok: false, error: "文件在打开之后被改过，已拒绝覆盖：" + file + "（重新打开再改）" };
+  }
   const eol = before.includes("\r\n") ? "\r\n" : "\n";
   const normalized = text.replace(/\r\n/gu, "\n").split("\n").join(eol);
   const unchanged = normalized === before;
@@ -214,6 +254,7 @@ export function writeProjectFile(projectDir: string, file: string, text: string)
       changed: !unchanged,
       backup,
       warnings,
+      sha256: textSha256(normalized),
     },
   };
 }
