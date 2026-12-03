@@ -738,7 +738,9 @@ test("选区只读直答：按钮、卡片与「不改文件」的提示都在�
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   // 选区浮层两个按钮：问一下 + 引用到对话。
   assert.match(CLIENT, /"问一下"/u);
-  assert.match(CLIENT, /props\.onAsk\(quoteAt\.text, props\.current, quoteAt\.from, quoteAt\.to\)/u);
+  // 问一下传的是字符偏移，行号单独给显示用（S285）。
+  assert.match(CLIENT, /props\.onAsk\(quoteAt\.text, props\.current, quoteAt\.fromOffset, quoteAt\.toOffset, quoteAt\.from, quoteAt\.to\)/u);
+  assert.match(CLIENT, /fromOffset: selection\.from,/u);
   // 卡片组件与它的边界声明。
   // 卡片先做成弹层，S282 改成右栏面板；组件名换成 AssistPanel。
   assert.match(CLIENT, /function AssistPanel\(props\)/u);
@@ -748,8 +750,8 @@ test("选区只读直答：按钮、卡片与「不改文件」的提示都在�
   // 请求只带选区与问题，不带任何写文件的动作。
   assert.match(CLIENT, /callApi\("POST", "assist", \{/u);
   assert.equal(/callApi\("POST", "assist", \{[^}]*"text":/u.test(CLIENT), false);
-  // 引用块加料：锚点 + 指纹 + 上下文。
-  assert.match(CLIENT, /"#L" \+\n\s*String\(item\.from\)/u);
+  // 引用块加料：锚点 + 指纹 + 上下文；行号优先取 fromLine（S285）。
+  assert.match(CLIENT, /item\.fromLine === undefined \? item\.from : item\.fromLine/u);
   assert.match(CLIENT, /sha " \+ String\(item\.sha\)/u);
   assert.match(CLIENT, /上下文（第 /u);
 });

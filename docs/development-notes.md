@@ -9610,3 +9610,28 @@ const runProps = (name) => {
 用真实 `program/Core/Src/main.c` 复核：同一选区现在给出 `fromLine 46 / toLine 53`，`selection.text` 前 12 个字是 `volatile uint32_t g_work_loops`，与用户勾中的完全一致。
 
 教训：**别让模型自己算偏移**。凡是「位置」这种可以直接算成人类可读形式的东西（行号、列号、函数名），服务端算好再给它；只给数字，它就会用一个看似合理的锚点（文件开头）去凑。
+
+### 二百六十八、行号当偏移传给服务端，模型切到的是第 5 行（S286）
+
+现象：选 `main.c` 的 149–154 行（`g_led_blink_count = 0;` 等六行赋值），面板卡头写 `L149-154`、预览也是这六行，但答案在解释文件开头的 `/** @file */` 星号注释，甚至把 `@brief` 认成 `rief`。
+
+取证：
+
+1. 面板的 `setQuoteAt` 里写的是 `from: update.state.doc.lineAt(selection.from).number` —— 这是**行号**，不是偏移。
+2. 这个 `quoteAt.from/to` 被 `onAsk` 原样送进 `/assist`，服务端 `readProjectFileRaw` 拿到全文后按 `from/to` 做**字符切片**。
+3. 149 这个「行号」当偏移用，落在全文第 5 行附近（`@brief` 那一行），模型看到的自然是 `rief` 碎片。
+4. 卡头显示 `L149-154` 之所以正确，是因为它本来就把同一个数当行号用 —— 一处巧合掩盖了另一处的错误。
+
+修法：
+
+- `setQuoteAt` 增 `fromOffset: selection.from` / `toOffset: selection.to`，浮层按钮改传偏移；
+- 线程记录同时存 `from/to`（偏移，给服务端）与 `fromLine/toLine`（行号，给界面），卡头与下拉标签读 `fromLine` 并兼容老存档；
+- 服务端 `assistPayload` 已经改为按偏移算行号下发（S285），两边口径就此对齐。
+
+验收：
+
+- 真选 `main.c` 第 3–5 行后读存档：`from:23, to:74, fromLine:3, toLine:5`，`text` 正是那三行；
+- 149–154 行按真实偏移（4401/4560）调 `assistPayload`，得 `fromLine 149 / toLine 154` 与那六行赋值；
+- `npm test` 1229 pass / 0 fail；包体护栏通过。
+
+教训：行号与字符偏移是两种量纲，变量名不带单位就一定会串；凡是「显示用」与「计算用」同源的值，必须一份数据两个字段，别指望只存一个再换算。

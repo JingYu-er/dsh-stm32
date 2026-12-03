@@ -4879,13 +4879,16 @@ function ensureDebugStyleTag() {
               /* /file 回的是 { lines, totalLines } 结构，内核要的是整段文本；草稿是这里唯一可编辑的那份（S249）。 */
               text: files.text === null ? null : files.draft,
               current: files.current,
-              onAsk: (text, path, from, to) => {
+              onAsk: (text, path, from, to, fromLine, toLine) => {
                 const id = "a" + String(Date.now().toString(36));
                 const thread = {
                   id: id,
                   file: String(path),
+                  /* from/to 是字符偏移（/assist 用它切片）；fromLine/toLine 只用于显示（S285）。 */
                   from: from,
                   to: to,
+                  fromLine: fromLine,
+                  toLine: toLine,
                   text: String(text),
                   sha: String((files.shas && files.shas[String(path)]) || "").slice(0, 12),
                   turns: [],
@@ -7265,6 +7268,8 @@ function ensureDebugStyleTag() {
                         text: update.state.sliceDoc(selection.from, selection.to),
                         from: update.state.doc.lineAt(selection.from).number,
                         to: update.state.doc.lineAt(selection.to).number,
+                        fromOffset: selection.from,
+                        toOffset: selection.to,
                         top: Math.max(0, spot.top - box.top - 30),
                         left: Math.max(0, spot.left - box.left),
                       });
@@ -7352,7 +7357,7 @@ function ensureDebugStyleTag() {
                       title: "就这段代码直接问一句（只回答，不改文件）",
                       onMouseDown: (event) => event.preventDefault(),
                       onClick: () => {
-                        props.onAsk(quoteAt.text, props.current, quoteAt.from, quoteAt.to);
+                        props.onAsk(quoteAt.text, props.current, quoteAt.fromOffset, quoteAt.toOffset, quoteAt.from, quoteAt.to);
                         setQuoteAt(null);
                       },
                       style: Object.assign({}, D32_BUTTON, { fontSize: "11px", padding: "2px 8px" }),
@@ -7610,7 +7615,7 @@ function ensureDebugStyleTag() {
               return e(
                 "option",
                 { key: item.id, value: String(item.id) },
-                item.file.split("/").slice(-1)[0] + " · L" + String(item.from) + "-" + String(item.to) + " · " + head,
+                item.file.split("/").slice(-1)[0] + " · L" + String(item.fromLine === undefined ? item.from : item.fromLine) + "-" + String(item.toLine === undefined ? item.to : item.toLine) + " · " + head,
               );
             });
       return e(
@@ -7671,7 +7676,7 @@ function ensureDebugStyleTag() {
                 e(
                   "div",
                   { key: "meta", style: { fontFamily: D32_FONT_CODE, fontSize: "11px", color: "var(--d32-text-3)" } },
-                  String(thread.file) + "#L" + String(thread.from) + "-L" + String(thread.to) + (thread.sha === "" ? "" : "（sha " + String(thread.sha) + "）"),
+                  String(thread.file) + "#L" + String(thread.fromLine === undefined ? thread.from : thread.fromLine) + "-L" + String(thread.toLine === undefined ? thread.to : thread.toLine) + (thread.sha === "" ? "" : "（sha " + String(thread.sha) + "）"),
                 ),
                 e(
                   "pre",
