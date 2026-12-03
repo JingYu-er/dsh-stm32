@@ -621,20 +621,20 @@ test("编辑器的 DOM 归内核管，React 只留一个空容器（S246 → S24
   assert.ok(source.includes("调试台渲染出错："), "真出错时页面上能看到原因");
 });
 
-test("调试台一打开右侧会话栏就在，活动条能收起再拉出（S243）", () => {
+test("右栏开关搬到最右侧的活动条上，标题栏不再有会话按钮（S243 → S283）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   // 默认展开：右栏是这一页的主体之一，不该等用户先找到活动条上的按钮。
   assert.match(CLIENT, /const base = \{ sidebar: 300, dock: 240, right: 340, rightOpen: true, dockOpen: false \};/u);
-  assert.match(CLIENT, /wb\.update\(\{ rightOpen: wb\.layout\.rightOpen !== true \}\)/u);
   assert.match(CLIENT, /onClose: \(\) => wb\.update\(\{ rightOpen: false \}\)/u);
-  // 活动条上不再有「会话」这一项（S252）：右上角的开关才是唯一入口。
-  assert.equal(CLIENT.includes('{ key: "chat", label: "会话"'), false, "活动条不再占一格按钮");
-  assert.match(CLIENT, /className: "d32-chat-toggle",/u);
-  // 存档键换代 + 标题条上的开关（S244）：老存档里存过 rightOpen:false，换键后新默认值才生效；
-  // 活动条不可见或没找到时，标题条也有一个能开合右栏的按钮。
+  // 标题栏那个按钮已删：开合归最右侧活动条，点当前面板收起、点另一个换面板（S283）。
+  assert.equal(CLIENT.includes('className: "d32-chat-toggle"'), false, "标题栏不再有会话按钮");
+  assert.equal(CLIENT.includes("onToggleChat"), false, "标题栏不再接管开合");
+  assert.match(CLIENT, /if \(wb\.layout\.rightOpen === true && rightMode === mode\) \{\s*\n\s*wb\.update\(\{ rightOpen: false \}\);\s*\n\s*return;/u);
+  // 活动条排在右栏内容之后：内容在左、按钮贴最右边缘。
+  const pane = CLIENT.indexOf('className: "d32-right-pane"');
+  const strip = CLIENT.indexOf("e(RightActivity, {");
+  assert.ok(pane > 0 && strip > pane, "活动条要在右栏内容之后渲染");
   assert.match(CLIENT, /const WB_LAYOUT_KEY = "dsh-stm32:workbench:v2";/u);
-  assert.match(CLIENT, /className: "d32-chat-toggle"/u);
-  assert.match(CLIENT, /onToggleChat: \(\) => wb\.update\(\{ rightOpen: wb\.layout\.rightOpen !== true \}\)/u);
 });
 
 test("外观照 VS Code 2026 的 Dark/Light Modern：语义色、语法色、尺寸令牌与 Codicons（S256）", () => {
