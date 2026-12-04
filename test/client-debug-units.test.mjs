@@ -863,7 +863,17 @@ test("波形页底栏带收发控制台：Rx/Tx 可筛、跟随、折叠回 62px
   assert.ok(CLIENT.includes('showTx ? "1" : "0"'), "Tx 开关带 data-on");
   assert.ok(CLIENT.includes('text.startsWith("→")'), "→ 开头的行算发送");
   assert.ok(CLIENT.includes('"0", title: "自动滚到最新一行"'), "跟随开关");
-  assert.ok(CLIENT.includes('waveConsoleOpen ? "320px" : "62px"'), "展开 320px、收起 62px");
+  assert.ok(CLIENT.includes('String(waveConsoleOpen ? waveDockH : 62) + "px"'), "展开按拖动高度、收起 62px");
   assert.ok(CLIENT.includes("onToggleConsole"), "工具栏有折叠入口");
   assert.ok(CLIENT.includes('style: { flex: "0 0 auto" }'), "工具栏不被压扁");
+});
+
+test("波形页底栏高度可拖：62px–80% 视口，按工程记住（S296）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes("const [waveDockH, setWaveDockH] = useState"), "高度是状态");
+  assert.ok(CLIENT.includes("dsh-stm32:wave-dock-h:"), "按工程存盘");
+  assert.ok(CLIENT.includes("Math.round(window.innerHeight * 0.8)"), "上限 80% 视口");
+  assert.ok(CLIENT.includes("Math.max(62, next)"), "下限 62px");
+  assert.ok(CLIENT.includes('vertical: true,\n                        title: "拖动调节收发控制台高度"'), "拖动条挂在底栏顶部");
+  assert.ok(CLIENT.includes('String(waveConsoleOpen ? waveDockH : 62) + "px"'), "收起仍回 62px");
 });
