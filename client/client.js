@@ -1095,6 +1095,14 @@ window.__ModuleLoader__.load({
   ".d32-wave-badge[data-tone='err'] { color: #ff8f8f; border-color: rgba(255,143,143,0.45); }",
   ".d32-wave-gear { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; color: rgba(255,255,255,0.72); background: rgba(20,26,34,0.86); border: 1px solid rgba(255,255,255,0.12); border-radius: 4px; cursor: pointer; }",
   ".d32-wave-gear:hover { color: #ffffff; border-color: rgba(255,255,255,0.3); }",
+  ".d32-wave-channels { gap: 2px; }",
+  ".d32-wave-channel { display: flex; align-items: center; gap: 8px; width: 100%; height: 24px; padding: 0 6px; background: transparent; border: 1px solid transparent; border-radius: 3px; cursor: pointer; font-family: var(--d32-font-code); font-size: 11px; color: var(--vscode-foreground); text-align: left; }",
+  ".d32-wave-channel:hover { background: var(--vscode-list-hoverBackground, rgba(255,255,255,0.06)); border-color: var(--d32-hair); }",
+  ".d32-wave-channel[data-off='1'] { opacity: 0.45; }",
+  ".d32-wave-channel[data-off='1'] .d32-wave-channel-dot { background: rgba(255,255,255,0.3) !important; }",
+  ".d32-wave-channel-dot { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; }",
+  ".d32-wave-channel-name { flex: 0 0 auto; min-width: 34px; }",
+  ".d32-wave-channel-value { flex: 1 1 auto; text-align: right; font-variant-numeric: tabular-nums; color: var(--vscode-descriptionForeground); }",
   ".d32-wave-legend { position: absolute; top: 8px; left: 54px; display: flex; gap: 4px; flex-wrap: wrap; max-width: calc(100% - 220px); z-index: 3; }",
   ".d32-wave-legend-item { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; font-family: var(--d32-font-code); font-size: 10.5px; color: rgba(255,255,255,0.8); background: rgba(20,26,34,0.8); border: 1px solid rgba(255,255,255,0.1); border-radius: 3px; cursor: pointer; }",
   ".d32-wave-legend-item:hover { border-color: rgba(255,255,255,0.28); }",
@@ -4880,6 +4888,48 @@ function ensureDebugStyleTag() {
     }
 
     /** 左栏「通道配置」（S292）：数据源、协议、串口参数、信号、采样，一栏到底。 */
+    /**
+     * 通道清单：每个通道一行（色点 + 名字 + 当前值），点一下隐藏/显示。
+     * 放在左栏最底部，从上到下按 CH1…CHn 排——比压在画布右上角更好读，
+     * 也不跟波形抢横向空间。
+     */
+    function WaveChannelList(props) {
+      if (props.count <= 0) {
+        return e(
+          "div",
+          { className: "d32-wave-block" },
+          e("div", { className: "d32-wave-block-head" }, e("span", { className: "d32-wave-block-title" }, "通道"), null),
+          e("div", { className: "d32-wave-block-body" }, e("div", { className: "d32-wave-hint" }, "还没有数据：打开串口后会按解出的通道数排在这里。")),
+        );
+      }
+      return e(
+        "div",
+        { className: "d32-wave-block" },
+        e("div", { className: "d32-wave-block-head" }, e("span", { className: "d32-wave-block-title" }, "通道")),
+        e(
+          "div",
+          { className: "d32-wave-block-body d32-wave-channels" },
+          Array.from({ length: props.count }, (_, index) => {
+            const isHidden = (props.hidden ?? {})[index] === true;
+            const value = props.lastRow === null ? NaN : props.lastRow[index + 1];
+            return e(
+              "button",
+              {
+                key: "ch-" + String(index),
+                type: "button",
+                className: "d32-wave-channel",
+                "data-off": isHidden ? "1" : "0",
+                title: isHidden ? "点一下显示这个通道" : "点一下隐藏这个通道",
+                onClick: () => props.onToggle(index),
+              },
+              e("span", { className: "d32-wave-channel-dot", style: { background: WAVE_COLORS[index % WAVE_COLORS.length] } }),
+              e("span", { className: "d32-wave-channel-name" }, "CH" + String(index + 1)),
+              e("span", { className: "d32-wave-channel-value" }, waveNumber(value, props.decimals)),
+            );
+          }),
+        ),
+      );
+    }
     function WaveConfig(props) {
       const cfg = props.cfg;
       const serial = props.serial ?? null;
@@ -5094,6 +5144,7 @@ function ensureDebugStyleTag() {
           ),
           e("div", { className: "d32-wave-hint" }, "Δt 改动 0.3 s 内重连数据流。"),
         ]),
+        props.footer === undefined || props.footer === null ? null : props.footer,
       );
     }
 
@@ -5376,31 +5427,6 @@ function ensureDebugStyleTag() {
                   ? "空闲"
                   : "待机";
       const statusTone = status === "error" ? "err" : props.paused === true ? "warn" : status === "live" ? "ok" : "idle";
-      const legend =
-        channelCount <= 0
-          ? null
-          : e(
-              "div",
-              { className: "d32-wave-legend" },
-              Array.from({ length: channelCount }, (_, index) => {
-                const isHidden = (view.hidden ?? {})[index] === true;
-                const value = lastRow === null ? NaN : lastRow[index + 1];
-                return e(
-                  "button",
-                  {
-                    key: "legend-" + String(index),
-                    type: "button",
-                    className: "d32-wave-legend-item",
-                    "data-off": isHidden ? "1" : "0",
-                    title: isHidden ? "点一下显示这个通道" : "点一下隐藏这个通道",
-                    onClick: () => props.onToggleChannel(index),
-                  },
-                  e("span", { className: "d32-wave-legend-dot", style: { background: WAVE_COLORS[index % WAVE_COLORS.length] } }),
-                  e("span", { className: "d32-wave-legend-name" }, "CH" + String(index + 1)),
-                  e("span", { className: "d32-wave-legend-value" }, waveNumber(value, view.yDecimals)),
-                );
-              }),
-            );
       const patchView = props.onView;
       const checkbox = (checked, onChange) =>
         e("input", { type: "checkbox", checked: checked === true, onChange: (event) => onChange(event.target.checked), className: "d32-wave-check" });
@@ -5521,7 +5547,6 @@ function ensureDebugStyleTag() {
           className: "d32-wave-canvas",
           style: { position: "absolute", left: 0, top: 0, width: "100%", height: "100%", display: "block" },
         }),
-        legend,
         menuOpen === true ? e("div", { className: "d32-wave-menu-shade", onClick: () => setMenuOpen(false) }) : null,
         e(
           "div",
@@ -6166,6 +6191,14 @@ function ensureDebugStyleTag() {
               setCfg: updateWaveCfg,
               serial: serialState.serial,
               onSerialChanged: serialState.reload,
+              footer: e(WaveChannelList, {
+                key: "channels",
+                count: wave.channelCount,
+                lastRow: wave.frames.length > 0 ? wave.frames[wave.frames.length - 1] : null,
+                hidden: waveView.hidden ?? {},
+                decimals: waveView.yDecimals,
+                onToggle: toggleWaveChannel,
+              }),
             })
           : activity === "files"
           ? e(FileTree, { key: "tree", files: files.list, error: files.error, current: files.current, onOpen: files.openFile })
