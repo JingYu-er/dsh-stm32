@@ -895,3 +895,14 @@ test("控制台的行走 /wave/lines，画布拿到真实行数（S298）", () =
   assert.ok(!CLIENT.includes('capacity: waveCfg.capacity,\n                        lineCount'), "lineCount 不能挂在控制台上");
   assert.ok(CLIENT.includes("consoleLines.length > 0 ? consoleLines : (tails.serial ?? [])"), "总线有行就优先用它");
 });
+
+test("协议改成下拉，带说明与示例（S302）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes("const WAVE_PROTOCOLS = ["), "协议表还在");
+  assert.ok(CLIENT.includes("example: \"1.25,0.50,-0.30\""), "文本协议给了示例");
+  assert.ok(CLIENT.includes("example: \"3 通道：12 字节数据 + 4 字节帧尾\""), "二进制协议给了示例");
+  assert.ok(CLIENT.includes("extraExample: \"5A 5A 03 0C 00 01 1F 85 3F"), "自定义帧给了帧样例");
+  assert.ok(CLIENT.includes('".d32-wave-proto {'), "下拉容器有样式");
+  assert.ok(CLIENT.includes("protocolOf(cfg.protocol).detail"), "说明跟着选择变");
+  assert.ok(CLIENT.includes('e("select", {') || CLIENT.includes('"select"'), "用 select 而不是按钮组");
+});

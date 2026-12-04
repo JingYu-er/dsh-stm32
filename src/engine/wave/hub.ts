@@ -139,6 +139,23 @@ export function createWaveHub(options: WaveHubOptions): WaveHub {
   let frames = 0;
   let dropped = 0;
   let recent: number[] = [];
+  let lastPushAt = 0;
+
+  /**
+   * 同一块字节里解出的多帧其实来自不同时刻：泵每 40 ms 读一次，一块里常有 8–10 帧。
+   * 若整块共用一个时间戳，画布会把它们堆在同一个 x 上，看起来像竖直锯齿。
+   * 这里按「距上次读数的间隔」均分到每一帧，间隔异常时退回按 200 fps 估。
+   */
+  function spreadFrames(decoded: WaveFrame[], atMs: number): WaveFrame[] {
+    if (decoded.length <= 1 || lastPushAt <= 0) return decoded;
+    const span = atMs - lastPushAt;
+    if (!(span > 0) || span > 5000) return decoded;
+    const step = span / decoded.length;
+    return decoded.map((frame, index) => ({
+      t: atMs - (decoded.length - 1 - index) * step,
+      ch: frame.ch,
+    }));
+  }
 
   function append(frame: WaveFrame): void {
     writeStore(store, frame);
@@ -173,7 +190,8 @@ export function createWaveHub(options: WaveHubOptions): WaveHub {
 
     pushBytes(chunk: Uint8Array, atMs: number): void {
       bytes += chunk.length;
-      const decoded = decoder.push(chunk, atMs);
+      const decoded = spreadFrames(decoder.push(chunk, atMs), atMs);
+      lastPushAt = atMs;
       dropped = decoder.stats().dropped;
       for (const frame of decoded) append(frame);
       const floor = atMs - 1000;

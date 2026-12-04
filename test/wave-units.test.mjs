@@ -384,3 +384,17 @@ test("hub: dt 在单帧时为 0", () => {
   assert.equal(snapshot.t0, 70);
   assert.equal(snapshot.dt, 0);
 });
+
+test("hub: 同一块里的多帧按间隔摊开时间（S302）", () => {
+  const hub = createWaveHub({ protocol: "text" });
+  hub.pushBytes(enc("1\n"), 1000);
+  hub.pushBytes(enc("2\n3\n4\n"), 1040);
+  const frames = hub.take();
+  const batch = frames.slice(-3);
+  assert.equal(batch.length, 3);
+  const times = batch.map((frame) => frame.t);
+  assert.equal(new Set(times).size, 3, "三帧时间戳必须互不相同");
+  assert.ok(times[0] > 1000 && times[2] <= 1040, "落在两次读数之间");
+  const gaps = [times[1] - times[0], times[2] - times[1]];
+  assert.ok(gaps.every((gap) => gap > 0 && gap < 40), "间隔合理");
+});
