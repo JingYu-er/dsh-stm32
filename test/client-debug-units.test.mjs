@@ -1020,3 +1020,14 @@ test("来源支持 RTT：下拉两项、rtt/start|stop/status 与 source=rtt（S
   assert.ok(HOST.includes('path === "/rtt/status"'), "桩要接住 rtt/status");
   assert.ok(HOST.includes("opened: true"), "rtt/start 回执带 opened");
 });
+
+test("采样参数与三条说明放左栏，底栏只留窗口与绘图控件（S314）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes("服务端往面板推数据的间隔，20–1000 ms"), "Δt 的说明在左栏");
+  assert.ok(CLIENT.includes("每通道环形缓冲的帧数上限，默认 50000"), "缓冲的说明在左栏");
+  assert.ok(CLIENT.includes("画布最多画多少个点（关 / 100 / 500 / 1000）"), "对齐的说明在左栏");
+  assert.ok(CLIENT.includes('field(\n            "points",\n            "对齐",'), "对齐控件在采样块里");
+  assert.equal(CLIENT.includes('d32-wave-tb-label" }, "Δt"'), false, "底栏不再有 Δt");
+  assert.equal(CLIENT.includes('d32-wave-tb-label" }, "缓冲"'), false, "底栏不再有缓冲");
+  assert.equal(CLIENT.includes('d32-wave-tb-label" }, "对齐"'), false, "底栏不再有对齐");
+});
