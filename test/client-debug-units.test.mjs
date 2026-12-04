@@ -877,3 +877,13 @@ test("波形页底栏高度可拖：62px–80% 视口，按工程记住（S296�
   assert.ok(CLIENT.includes('vertical: true,\n                        title: "拖动调节收发控制台高度"'), "拖动条挂在底栏顶部");
   assert.ok(CLIENT.includes('String(waveConsoleOpen ? waveDockH : 62) + "px"'), "收起仍回 62px");
 });
+
+test("串口一开自动开常驻通道，空态提示分三层（S297）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes("serialTapArmedRef"), "只自动开一次");
+  assert.ok(CLIENT.includes('taps.toggle("serial", true)'), "自动开 serial tap");
+  assert.ok(CLIENT.includes("串口已打开，但一个字节都没收到"), "没字节时提示查波特率与固件");
+  assert.ok(CLIENT.includes("但没有一行是数值"), "有行无数值时指出格式");
+  assert.ok(CLIENT.includes("lineCount: (tails.serial ?? []).length"), "行数传给画布");
+  assert.ok(CLIENT.includes("演示固件先发 o 才开始流"), "告诉用户演示固件要发 o");
+});
