@@ -119,6 +119,8 @@ const suites = [
   "scaffold-patch-units.test.mjs",
   "search-roots-units.test.mjs",
   "serial-units.test.mjs",
+  "serial-wave-units.test.mjs",
+  "wave-units.test.mjs",
   "download-units.test.mjs",
   "session-units.test.mjs",
   "text-encoding-units.test.mjs",

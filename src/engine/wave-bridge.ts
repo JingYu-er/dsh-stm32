@@ -1,0 +1,162 @@
+/**
+ * 波形数据总线：把串口原始字节喂进 Hub，并给 SSE 提供增量帧。
+ *
+ * 串口桥把每次读到的字节以 base64 追加到 rx.raw.ndjson；这里按偏移增量读，
+ * 解码、入环形缓冲、推给订阅者。只有打开了波形流才轮询——没人看时不占 CPU。
+ */
+import { readSerialRaw } from "./serial.js";
+import { createWaveHub, type WaveFrame, type WaveProtocol, type WaveRingSnapshot } from "./wave/index.js";
+
+export type { WaveFrame, WaveProtocol, WaveRingSnapshot };
+
+/** 默认环形缓冲容量（帧）。 */
+const DEFAULT_CAPACITY = 50_000;
+/** 轮询间隔：40ms 比最小 Δt（50ms）略快，避免客户端的抽稀看到空洞。 */
+const PUMP_MS = 40;
+
+export interface WaveStatus {
+  protocol: WaveProtocol;
+  capacity: number;
+  channels: number;
+  frames: number;
+  dropped: number;
+  bytes: number;
+  rate: number;
+  pumping: boolean;
+  offset: number;
+  error: string;
+}
+
+interface WaveState {
+  hub: ReturnType<typeof createWaveHub>;
+  protocol: WaveProtocol;
+  capacity: number;
+  offset: number;
+  timer: ReturnType<typeof setInterval> | undefined;
+  subscribers: number;
+  error: string;
+  pending: WaveFrame[];
+}
+
+const state: WaveState = {
+  hub: createWaveHub({ protocol: "text", capacity: DEFAULT_CAPACITY }),
+  protocol: "text",
+  capacity: DEFAULT_CAPACITY,
+  offset: 0,
+  timer: undefined,
+  subscribers: 0,
+  error: "",
+  pending: [],
+};
+
+const listeners = new Set<(frames: WaveFrame[]) => void>();
+
+function concatChunks(chunks: { bytes: Uint8Array }[]): Uint8Array {
+  let total = 0;
+  for (const chunk of chunks) total += chunk.bytes.length;
+  const merged = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk.bytes, at);
+    at += chunk.bytes.length;
+  }
+  return merged;
+}
+
+function emit(frames: WaveFrame[]): void {
+  if (frames.length === 0) return;
+  for (const listener of listeners) {
+    try {
+      listener(frames);
+    } catch {
+      // 单个订阅者出错不影响其他订阅者。
+    }
+  }
+}
+
+async function pump(env: Record<string, string | undefined>): Promise<void> {
+  const read = await readSerialRaw({ fromOffset: state.offset, env });
+  if (read.ok !== true) {
+    state.error = read.error ?? "读取串口字节失败";
+    return;
+  }
+  state.error = "";
+  if (read.reset === true) state.offset = 0;
+  state.offset = read.nextOffset;
+  if (read.chunks.length === 0) return;
+  state.hub.pushBytes(concatChunks(read.chunks), Date.now());
+  const frames = state.hub.take();
+  if (frames.length > 0) state.pending.push(...frames);
+  emit(frames);
+}
+
+/** 打开泵：引用计数，最后一个订阅者断开后停。 */
+export function startWavePump(env: Record<string, string | undefined> = process.env): () => void {
+  state.subscribers += 1;
+  if (state.timer === undefined) {
+    state.timer = setInterval(() => {
+      void pump(env).catch((error: unknown) => {
+        state.error = error instanceof Error ? error.message : String(error);
+      });
+    }, PUMP_MS);
+    state.timer.unref?.();
+  }
+  return () => {
+    state.subscribers = Math.max(0, state.subscribers - 1);
+    if (state.subscribers === 0 && state.timer !== undefined) {
+      clearInterval(state.timer);
+      state.timer = undefined;
+    }
+  };
+}
+
+/** 订阅增量帧；返回取消函数。 */
+export function subscribeWave(listener: (frames: WaveFrame[]) => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function setWaveProtocol(protocol: WaveProtocol): void {
+  state.protocol = protocol;
+  state.hub.setProtocol(protocol);
+  state.offset = 0;
+}
+
+export function setWaveCapacity(capacity: number): void {
+  state.capacity = capacity;
+  state.hub.setCapacity(capacity);
+}
+
+export function resetWave(): void {
+  state.hub.reset();
+  state.pending = [];
+  state.offset = 0;
+}
+
+export function waveSnapshot(): WaveRingSnapshot {
+  return state.hub.snapshot();
+}
+
+export function wavePending(): WaveFrame[] {
+  const frames = state.pending;
+  state.pending = [];
+  return frames;
+}
+
+export function waveStatus(): WaveStatus {
+  const stats = state.hub.stats();
+  return {
+    protocol: state.protocol,
+    capacity: state.capacity,
+    channels: stats.channels ?? 0,
+    frames: stats.frames,
+    dropped: stats.dropped,
+    bytes: stats.bytes,
+    rate: stats.rate,
+    pumping: state.timer !== undefined,
+    offset: state.offset,
+    error: state.error,
+  };
+}

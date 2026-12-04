@@ -436,7 +436,8 @@ test("单页铺满一列，内容列不自建滚动（S224 → S228）", () => {
   assert.equal(source.includes(".d32-rail {"), false, "左侧导航样式已撤");
   assert.ok(source.includes("const leftEdge = Math.max(0, Math.round(hostRect.left));"), "整页按视口收口，不再按祖先算宽（S258 → S259）");
   assert.equal(source.includes("!important"), true, "样式表仍有少量 !important（只剩内核内部需要的那两处）");
-  const mainRule = source.slice(source.indexOf(".d32-main {"), source.indexOf(".d32-main >"));
+  const mainStart = source.indexOf(".d32-main {");
+  const mainRule = source.slice(mainStart, source.indexOf("\n", mainStart));
   assert.equal(mainRule.includes("overflow: auto"), false, "内容列不再自建滚动区，滚动交给宿主");
 });
 
@@ -670,7 +671,7 @@ test("外观照 VS Code 2026 的 Dark/Light Modern：语义色、语法色、尺
   assert.equal(CLIENT.includes('className: "codicon codicon-" + name'), true, "图标用 codicon 类");
   // 活动条与页签都换成图标。
   assert.equal(CLIENT.includes('icon: "files"'), true, "活动条文件图标");
-  assert.equal(CLIENT.includes('icon: "terminal"'), true, "活动条通道图标");
+  assert.equal(CLIENT.includes('icon: "pulse"'), true, "活动条通道图标（波形工作台，S292）");
   assert.equal(CLIENT.includes('icon("close")'), true, "页签关闭图标");
   assert.equal(CLIENT.includes('icon(folded[group.dir] === true ? "chevron-right" : "chevron-down")'), true, "目录展开图标");
   assert.equal(CLIENT.includes('"data-scheme": scheme'), true, "页面挂 data-scheme");

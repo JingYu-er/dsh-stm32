@@ -42,6 +42,7 @@ $script:PidPath = Join-Path $IpcDir 'bridge.pid'
 $script:LogPath = Join-Path $IpcDir 'bridge.log'
 $script:RxPath = Join-Path $IpcDir 'rx.ndjson'
 $script:TxPath = Join-Path $IpcDir 'tx.ndjson'
+$script:RawPath = Join-Path $IpcDir 'rx.raw.ndjson'
 $script:CmdDir = Join-Path $IpcDir 'cmd'
 $script:DoneDir = Join-Path $IpcDir 'done'
 
@@ -152,6 +153,17 @@ function Write-RxRecord {
   Write-Ndjson $script:RxPath $record
 }
 
+# Raw bytes as read from the port, base64 in one line. The wave bus reads this file by
+# byte offset; rx.ndjson only holds decoded lines and loses framing/binary payloads.
+function Write-RawRecord {
+  param([byte[]]$Buffer, [int]$Count)
+  if ($Count -le 0) { return }
+  try {
+    $b64 = [Convert]::ToBase64String($Buffer, 0, $Count)
+    Write-Ndjson $script:RawPath ([ordered]@{ t = (Get-NowMs); d = $b64 })
+  } catch { }
+}
+
 # Turn the decoded character buffer into whole lines. -Force also emits the trailing
 # fragment as {p:true}: a shell prompt ("ok> ") never ends with a newline, so without the
 # forced flush the last thing the board said would sit in RAM until the next newline.
@@ -260,13 +272,33 @@ function Invoke-BridgeCommand {
         return $base
       }
     }
+    'break' {
+      # Real break condition on TX: SerialPort.BreakState holds the line low while true.
+      # The engine falls back to an RTS pulse when this action is unknown (older bridge).
+      $hold = 100
+      if ($null -ne $Command.breakMs) { $hold = [int]$Command.breakMs }
+      if ($hold -lt 100) { $hold = 100 }
+      if ($hold -gt 2000) { $hold = 2000 }
+      try {
+        $script:Port.BreakState = $true
+        Start-Sleep -Milliseconds $hold
+        $script:Port.BreakState = $false
+        $result = [ordered]@{ id = $id; ok = $true; action = 'break'; at = $at }
+        $result['data'] = [ordered]@{ breakMs = $hold; method = 'breakstate'; rxBytes = $script:RxBytes }
+        return $result
+      } catch {
+        try { $script:Port.BreakState = $false } catch { }
+        $base['error'] = (New-ErrorInfo 'disconnected' ([string]$_.Exception.Message) 'Break failed: the port or the bridge is gone; reopen the session.')
+        return $base
+      }
+    }
     'close' {
       $result = [ordered]@{ id = $id; ok = $true; action = 'close'; at = $at }
       $result['data'] = [ordered]@{ port = $script:PortName }
       return $result
     }
     default {
-      $base['error'] = (New-ErrorInfo 'settings-invalid' ('unknown bridge action: ' + $action) 'Only send / ping / lines / close are supported.')
+      $base['error'] = (New-ErrorInfo 'settings-invalid' ('unknown bridge action: ' + $action) 'Only send / ping / lines / break / close are supported.')
       return $base
     }
   }
@@ -396,6 +428,7 @@ while ($running) {
       $count = $script:Port.Read($buffer, 0, $buffer.Length)
       if ($count -le 0) { break }
       $script:RxBytes += $count
+      Write-RawRecord -Buffer $buffer -Count $count
       $charCount = $decoder.GetCharCount($buffer, 0, $count)
       if ($charCount -gt 0) {
         $chars = [char[]]::new($charCount)

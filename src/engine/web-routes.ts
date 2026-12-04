@@ -10,9 +10,11 @@
 
 import {
   EVENT_STREAM_PATH,
+  WAVE_STREAM_PATH,
   STATIC_PATH,
   handleWebApi,
   openEventStream,
+  openWaveStream,
   WEB_API_PATHS,
   type WebApiDeps,
 } from "./web-api.js";
@@ -226,6 +228,19 @@ export function registerWebRoutes(ctx: DshContext): void {
               since: Number.isFinite(since) ? since : 0,
               session,
             });
+          },
+        });
+        continue;
+      }
+      if (path === WAVE_STREAM_PATH) {
+        // 波形流也是长连接：按 dt 推增量帧，响应头与心跳在 openWaveStream 里。
+        server.register({
+          kind: "exact",
+          path,
+          handler: (request: any, response: any) => {
+            const url = parseUrl(request?.url);
+            const dt = Number(url.query.dt ?? "50");
+            openWaveStream(request, response, { dt: Number.isFinite(dt) ? dt : 50 });
           },
         });
         continue;

@@ -56,6 +56,65 @@ const listsToText = (text) => {
 const jsonResponse = (body) =>
   new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 
+/* 通道工作台（S292）：假 SSE 数据流，每 dt 毫秒推一批 [t, v0, v1, v2]，t 由这里给。 */
+const waveStreamResponse = (url, init) => {
+  const dt = Math.max(10, Math.min(2000, Number(url.searchParams.get("dt")) || 50));
+  const protocol = url.searchParams.get("protocol") || "text";
+  const encoder = new TextEncoder();
+  let timer = null;
+  let tick = 0;
+  const stream = new ReadableStream({
+    start(controller) {
+      const push = (payload) => {
+        try {
+          controller.enqueue(encoder.encode("data: " + JSON.stringify(payload) + "\n\n"));
+        } catch (error) {
+          if (timer !== null) clearInterval(timer);
+          timer = null;
+        }
+      };
+      const stop = () => {
+        if (timer !== null) clearInterval(timer);
+        timer = null;
+        try {
+          controller.close();
+        } catch (error) {
+          /* 已关闭 */
+        }
+      };
+      push({ type: "meta", channels: 3 });
+      timer = setInterval(() => {
+        if (protocol === "raw") {
+          tick += 1;
+          push({ type: "batch", frames: [] });
+          return;
+        }
+        const frames = [];
+        for (let step = 0; step < 4; step += 1) {
+          const phase = (tick + step) / 9;
+          frames.push([
+            Math.round((tick + step) * dt),
+            Math.round(Math.sin(phase) * 120) / 100 + 0.1,
+            Math.round(Math.sin(phase * 2 + 0.6) * 60) / 100,
+            Math.round(Math.sin(phase * 0.5 + 1.2) * 180) / 100,
+          ]);
+        }
+        tick += 4;
+        push({ type: "batch", frames: frames });
+      }, dt);
+      if (init && init.signal) {
+        if (init.signal.aborted) stop();
+        else init.signal.addEventListener("abort", stop);
+      }
+    },
+    cancel() {
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+    },
+  });
+  return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
+};
+
 const answer = (url, requestBody) => {
   let body = null;
   try {
@@ -121,6 +180,9 @@ const answer = (url, requestBody) => {
       ],
     };
   }
+  if (path === "/serial/ports") {
+    return { ok: true, serialPorts: { ports: [{ port: "COM3" }, { port: "COM7" }] } };
+  }
   return { ok: true };
 };
 
@@ -131,7 +193,10 @@ window.fetch = async (input, init) => {
   const url = new URL(typeof input === "string" ? input : input.url, document.baseURI);
   const method = (init && init.method) || "GET";
   window.__HARNESS_CALLS__.push({ method: method, path: url.pathname + url.search, body: init && init.body ? String(init.body) : "" });
-  if (url.pathname.includes("/dsh-stm32/api")) return jsonResponse(answer(url, init && init.body ? String(init.body) : ""));
+  if (url.pathname.includes("/dsh-stm32/api")) {
+    if (url.pathname.endsWith("/wave/stream")) return waveStreamResponse(url, init);
+    return jsonResponse(answer(url, init && init.body ? String(init.body) : ""));
+  }
   return originalFetch(input, init);
 };
 
