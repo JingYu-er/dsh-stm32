@@ -924,11 +924,12 @@ test("波特率可手填也可下拉选常用值（S306/S312）", () => {
   assert.equal(CLIENT.includes("d32-wave-baud-preset"), false, "不再用并排的第二个下拉（S312 合并成一个框）");
 });
 
-test("横轴按时间窗取点，窗口可选 2/5/10/30 秒与全部（S308）", () => {
+test("横轴按时间窗取点，窗口可选 2/5/10/30 秒与全部（S308/S315）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(CLIENT.includes("windowMs: 5000,"), "默认 5 秒窗口");
   assert.ok(CLIENT.includes("const windowMs = Number(props.windowMs) || 0;"), "画布读窗口参数");
-  assert.ok(CLIENT.includes("while (cut < list.length - 2 && endAt - list[cut][0] > windowMs) cut += 1;"), "按时间截断");
+  assert.ok(CLIENT.includes("if (windowMs <= 0) return { t0: extent.t0, t1: extent.t1 };"), "「全部」时不截");
+  assert.ok(CLIENT.includes("const win = aimWindow();"), "切片以当前可视窗口为准");
   assert.ok(CLIENT.includes('title: "横轴显示最近多长时间"'), "工具栏有窗口下拉");
   assert.ok(CLIENT.includes('{ value: "0", label: "全部" }'), "支持看全部");
   assert.ok(CLIENT.includes("windowMs: waveCfg.windowMs,"), "调用处把配置传进画布");
@@ -1030,4 +1031,19 @@ test("采样参数与三条说明放左栏，底栏只留窗口与绘图控件�
   assert.equal(CLIENT.includes('d32-wave-tb-label" }, "Δt"'), false, "底栏不再有 Δt");
   assert.equal(CLIENT.includes('d32-wave-tb-label" }, "缓冲"'), false, "底栏不再有缓冲");
   assert.equal(CLIENT.includes('d32-wave-tb-label" }, "对齐"'), false, "底栏不再有对齐");
+});
+
+test("时间轴双滑块、Y 自适应、拖拽平移与 Ctrl/Shift 滚轮缩放（S315）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes("const [viewWin, setViewWin] = useState(null);"), "有可选手动窗口");
+  assert.ok(CLIENT.includes("const [autoY, setAutoY] = useState(true);"), "Y 默认自适应");
+  assert.ok(CLIENT.includes("const aimWindow = () => {"), "窗口有唯一来源");
+  assert.ok(CLIENT.includes("if (event.ctrlKey === true) {"), "Ctrl+滚轮走纵轴缩放");
+  assert.ok(CLIENT.includes("if (event.shiftKey === true) {"), "Shift+滚轮走横轴缩放");
+  assert.ok(CLIENT.includes("/* 普通滚轮：横向滚时间"), "普通滚轮横向滚时间");
+  assert.ok(CLIENT.includes("const onPanDown = (event) => {"), "拖拽平移有时间轴分量");
+  assert.ok(CLIENT.includes("onDoubleClick: () => setViewWin(null)"), "双击轨道恢复跟随");
+  assert.ok(CLIENT.includes('className: "d32-wave-brush"'), "有时间轴双滑块");
+  assert.ok(CLIENT.includes('className: "d32-wave-ybar"'), "有纵向位置条（方案 B）");
+  assert.ok(CLIENT.includes("yExtentRef.current = { y0: minValue, y1: maxValue };"), "满量程记给位置条");
 });
