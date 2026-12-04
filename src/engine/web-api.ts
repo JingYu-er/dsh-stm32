@@ -57,7 +57,7 @@ import {
   serialStatus,
   setSerialSignals,
 } from "./serial.js";
-import { resetWave, startWavePump, subscribeWave, wavePending, waveSnapshot, waveStatus, type WaveFrame } from "./wave-bridge.js";
+import { resetWave, startWavePump, subscribeWave, waveLines, wavePending, waveSnapshot, waveStatus, type WaveFrame } from "./wave-bridge.js";
 import { readInterrupts, setInterruptPriorities, setInterruptPriority } from "./interrupts.js";
 import { readIocSync } from "./ioc-sync.js";
 import { addWatches, clearWatches, listWatches, removeWatches } from "./watch-admin.js";
@@ -582,6 +582,7 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/serial/capabilities",
   WEB_API_PREFIX + "/wave/stream",
   WEB_API_PREFIX + "/wave/status",
+  WEB_API_PREFIX + "/wave/lines",
   WEB_API_PREFIX + "/wave/reset",
   WEB_API_PREFIX + "/schematic",
   WEB_API_PREFIX + "/schematic/review",
@@ -1624,6 +1625,11 @@ export async function handleWebApi(input: {
   }
   if (path === WEB_API_PREFIX + "/wave/status") {
     return ok({ wave: waveStatus() });
+  }
+  if (path === WEB_API_PREFIX + "/wave/lines") {
+    const rawAfter = typeof query["after"] === "string" ? Number(query["after"]) : 0;
+    const after = Number.isFinite(rawAfter) && rawAfter > 0 ? Math.round(rawAfter) : 0;
+    return ok(waveLines(after));
   }
   if (path === WEB_API_PREFIX + "/wave/reset") {
     resetWave();

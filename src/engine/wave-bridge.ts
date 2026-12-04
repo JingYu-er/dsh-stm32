@@ -51,6 +51,26 @@ const state: WaveState = {
 
 const listeners = new Set<(frames: WaveFrame[]) => void>();
 
+/** 最近收到的文本行（S298）：控制台不再依赖事件流，直接读这里。 */
+const LINES_LIMIT = 400;
+const lines: { seq: number; text: string }[] = [];
+let lineSeq = 0;
+let textCarry = "";
+
+/** 把字节按 UTF-8 切成整行；不是整行的尾巴留到下次。 */
+function feedLines(bytes: Uint8Array): void {
+  textCarry += Buffer.from(bytes).toString("utf8");
+  const parts = textCarry.split(/\r?\n/u);
+  textCarry = parts.pop() ?? "";
+  for (const part of parts) {
+    const text = part.replace(/\s+$/u, "");
+    if (text === "") continue;
+    lineSeq += 1;
+    lines.push({ seq: lineSeq, text });
+  }
+  if (lines.length > LINES_LIMIT) lines.splice(0, lines.length - LINES_LIMIT);
+}
+
 function concatChunks(chunks: { bytes: Uint8Array }[]): Uint8Array {
   let total = 0;
   for (const chunk of chunks) total += chunk.bytes.length;
@@ -84,7 +104,9 @@ async function pump(env: Record<string, string | undefined>): Promise<void> {
   if (read.reset === true) state.offset = 0;
   state.offset = read.nextOffset;
   if (read.chunks.length === 0) return;
-  state.hub.pushBytes(concatChunks(read.chunks), Date.now());
+  const merged = concatChunks(read.chunks);
+  feedLines(merged);
+  state.hub.pushBytes(merged, Date.now());
   const frames = state.hub.take();
   if (frames.length > 0) state.pending.push(...frames);
   emit(frames);
@@ -133,6 +155,15 @@ export function resetWave(): void {
   state.hub.reset();
   state.pending = [];
   state.offset = 0;
+  lines.length = 0;
+  textCarry = "";
+}
+
+/** 取 seq 之后的新行（S298）。 */
+export function waveLines(after: number): { lines: string[]; next: number } {
+  const next = lineSeq;
+  const picked = lines.filter((item) => item.seq > after).map((item) => item.text);
+  return { lines: picked, next };
 }
 
 export function waveSnapshot(): WaveRingSnapshot {

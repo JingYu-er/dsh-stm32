@@ -9900,3 +9900,27 @@ bridge.ps1  →  rx.raw.ndjson  →  readSerialRaw({fromOffset})  →  createWav
 1. 「我打开了」不等于「数据在流」。把链路拆成三问——字节有没有进来、有没有被解成帧、画布有没有收到——每一问都给一句人话，用户才不用猜。
 2. 依赖常驻通道的视图要自己负责把它打开，别指望用户先去另一个页签点「开常驻」。开完只开一次，串口关了要复位标记，否则第二次打开就不再自动开。
 3. `const { useCallback, useEffect, useState } = React;` 里没有 `useRef`，用裸 `useRef` 会直接 ReferenceError——这个文件里一律写 `React.useRef`。
+
+### 二百七十九、控制台的行不该挂在事件流上（S298）
+
+现象（m41653）：串口开着，控制台还是 0 行；画布提示里出现了字面的 `undefined 行`。
+
+两个 bug：
+
+1. **`lineCount` 挂错了组件**。我上一版把 `lineCount` 加在 `WaveConsole` 的 props 里（那一处也有 `capacity:` 这个锚点），而真正空态在 `WaveCanvas` 里读 `props.lineCount` → `undefined`。锚点要认组件名，不能只认字段名。
+2. **控制台的行来自事件流**（`channel:serial` → SSE → `collectChannelTails`）。这条链路要「常驻通道开着 + 调试会话的 SSE 连着」两个前提，任何一个不满足就是 0 行——本质上和「串口有没有收到字节」不是一回事。
+
+改法：
+
+- `wave-bridge.ts` 里加一个文本行环：`feedLines()` 把字节按 UTF-8 切整行（残行留到下次），保留最近 400 行，带自增 `seq`；`resetWave()` 一并清空。
+- 新路由 `GET /wave/lines?after=<seq>` 返回 `{lines, next}`（路由数 61 → 62）。
+- 客户端 700 ms 轮询这个接口（串口开着才轮询），最多留 400 行；控制台优先用这些行，取不到才退回事件尾巴。
+- 画布的 `lineCount` 改用同一份行数，三层提示才说得准。
+
+验收：`waveLines(0)` 单测覆盖切行、残行续接、`reset` 清空；路由表 62 条；客户端断言「行从 `/wave/lines` 来」「`lineCount` 挂在画布上，不在控制台上」。
+
+教训：
+
+1. **凡是「面板没数据」，先问这条数据从哪来**。控制台要的是「串口收到的字节」，那就直接读总线，别让它绕一趟事件流——绕的每一跳都是一个会断的前提。
+2. 真机端口被用户会话占用时（`port-busy`），我的验收脚本打不开串口。这种情况要么等用户释放，要么用装置验证；**不能**把「打不开端口」当成「功能没问题」。
+3. 同一个 props 名在多个组件里出现时，插入点必须按组件函数体定位（`e(WaveCanvas, {` 之后），不能按 `capacity:` 这种到处都有的字段。

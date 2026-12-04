@@ -227,15 +227,16 @@ test("handleWebApi：探测与安装计划的入参校验在动手之前", async
   assert.match(String(badPkg.body.error), /不能以 - 开头/u);
 });
 
-test("WEB_API_PATHS：六十条路由都在前缀下，且没有重复", () => {
-  assert.equal(WEB_API_PATHS.length, 61);
-  assert.equal(new Set(WEB_API_PATHS).size, 61);
+test("WEB_API_PATHS：六十二条路由都在前缀下，且没有重复", () => {
+  assert.equal(WEB_API_PATHS.length, 62);
+  assert.equal(new Set(WEB_API_PATHS).size, 62);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/schematic/review"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/layout"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/static"), true, "编辑器内核从静态路由取（S249）");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/wave/stream"), true, "波形增量流（S292）");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/wave/reset"), true);
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/serial/signals"), true, "DTR/RTS/Break（S292）");
+  assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/wave/lines"), true, "控制台的文本行（S298）");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/serial/capabilities"), true);
   for (const route of WEB_API_PATHS) {
     assert.equal(route.startsWith(WEB_API_PREFIX + "/"), true, route);

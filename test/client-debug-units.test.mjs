@@ -884,6 +884,14 @@ test("串口一开自动开常驻通道，空态提示分三层（S297）", () =
   assert.ok(CLIENT.includes('taps.toggle("serial", true)'), "自动开 serial tap");
   assert.ok(CLIENT.includes("串口已打开，但一个字节都没收到"), "没字节时提示查波特率与固件");
   assert.ok(CLIENT.includes("但没有一行是数值"), "有行无数值时指出格式");
-  assert.ok(CLIENT.includes("lineCount: (tails.serial ?? []).length"), "行数传给画布");
+  assert.ok(CLIENT.includes("lineCount: consoleLines.length"), "行数传给画布");
   assert.ok(CLIENT.includes("演示固件先发 o 才开始流"), "告诉用户演示固件要发 o");
+});
+
+test("控制台的行走 /wave/lines，画布拿到真实行数（S298）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes('callApi("GET", "wave/lines?after="'), "按游标增量取行");
+  assert.ok(CLIENT.includes("lineCount: consoleLines.length"), "行数传给画布");
+  assert.ok(!CLIENT.includes('capacity: waveCfg.capacity,\n                        lineCount'), "lineCount 不能挂在控制台上");
+  assert.ok(CLIENT.includes("consoleLines.length > 0 ? consoleLines : (tails.serial ?? [])"), "总线有行就优先用它");
 });
