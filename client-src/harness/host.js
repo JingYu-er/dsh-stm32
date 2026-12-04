@@ -115,6 +115,14 @@ const waveStreamResponse = (url, init) => {
   return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
 };
 
+/* RTT 与监视（S311）：假服务端状态放在闭包里，让「打开→已打开」「采样→有值」在装置里也走得通。 */
+const rttState = { running: false, port: 0, records: 0 };
+const watchState = {
+  entries: [{ id: 1, expression: "g_led_blink_count", kind: "value" }],
+  nextId: 2,
+  samples: 0,
+};
+
 const answer = (url, requestBody) => {
   let body = null;
   try {
@@ -192,6 +200,63 @@ const answer = (url, requestBody) => {
         ],
       },
     };
+  }
+  if (path === "/rtt/status") {
+    return { ok: true, rtt: { ok: true, running: rttState.running, port: rttState.port, records: rttState.records } };
+  }
+  if (path === "/rtt/start") {
+    const address = String((body && body.address) || "").trim();
+    if (/^0x[0-9a-f]+$/iu.test(address) !== true) {
+      return { ok: false, error: "控制块地址要写成 0x 开头的十六进制，例如 0x20000000（收到「" + address + "」）" };
+    }
+    rttState.running = true;
+    rttState.port = 9090;
+    return {
+      ok: true,
+      rtt: { ok: true, opened: true, port: rttState.port, message: "RTT 通道已开，端口 " + String(rttState.port) },
+    };
+  }
+  if (path === "/rtt/stop") {
+    rttState.running = false;
+    rttState.port = 0;
+    return { ok: true, rtt: { ok: true, stopped: true, message: "RTT 通道已停" } };
+  }
+  if (path === "/watch") {
+    /* 四种动作都回一份 watch 对象：面板据此刷新登记表与采样值（S311）。 */
+    const action = String((body && body.action) || "");
+    if (action === "add") {
+      const list = Array.isArray(body.expressions) ? body.expressions : [];
+      for (const item of list) {
+        const text = String(item || "").trim();
+        if (text === "") continue;
+        if (watchState.entries.some((entry) => entry.expression === text)) continue;
+        watchState.entries.push({ id: watchState.nextId, expression: text, kind: String(body.kind || "value") });
+        watchState.nextId += 1;
+      }
+      return { ok: true, watch: { entries: watchState.entries, message: "登记 " + String(watchState.entries.length) + " 项" } };
+    }
+    if (action === "sample") {
+      watchState.samples += 1;
+      const samples = watchState.entries.map((entry, index) => ({
+        expression: entry.expression,
+        value: entry.kind === "value" ? String(1000 + watchState.samples * 7 + index) : "—",
+        ok: true,
+      }));
+      return {
+        ok: true,
+        watch: { entries: watchState.entries, samples: samples, message: "采样 " + String(samples.length) + " 项" },
+      };
+    }
+    if (action === "remove") {
+      const ids = Array.isArray(body.ids) ? body.ids.map((id) => String(id)) : [];
+      watchState.entries = watchState.entries.filter((entry) => ids.includes(String(entry.id)) !== true);
+      return { ok: true, watch: { entries: watchState.entries, message: "删除 " + String(ids.length) + " 项" } };
+    }
+    if (action === "clear") {
+      watchState.entries = [];
+      return { ok: true, watch: { entries: watchState.entries, message: "登记表已清空" } };
+    }
+    return { ok: true, watch: { entries: watchState.entries, message: "" } };
   }
   return { ok: true };
 };

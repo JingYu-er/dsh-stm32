@@ -270,7 +270,11 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     }
     // 底栏默认收起，三个通道的标题只在展开后出现——从源码钉住它仍然在。
     assert.ok(navSource.includes("const CHANNEL_DEFS"), "底部面板的三通道定义要留着（S232）");
-    assert.ok(!text.includes("RTT") && !text.includes("监视"), "底栏收起时不该渲染 RTT / 监视：" + text.slice(0, 600));
+    // S311 起活动条多了「监视」这一项，所以这里盯的是两块面板本体没被渲染，而不是那两个字。
+    assert.ok(
+      !text.includes("RTT") && !text.includes("还没有监视的变量"),
+      "活动条切到文件页时不该渲染 RTT 控件 / 监视面板：" + text.slice(0, 600),
+    );
     assert.equal(navSource.includes("筛选工具名或摘要"), false, "事件筛选条随时间线一起撤了");
     assert.ok(text.includes("连接"), "统计条要有连接状态：" + text.slice(0, 600));
     // 通道/时间线/断点面板只在切到对应页签时渲染，文案改从源码钉住。
@@ -946,4 +950,72 @@ test("窄窗口下工具栏换行而不是被裁掉（S310）", () => {
   assert.ok(CLIENT.includes("flex-wrap: wrap") && CLIENT.includes("min-height: 30px"), "工具栏行允许换行");
   assert.ok(!CLIENT.includes("height: 30px; padding: 0 10px; border-bottom: 1px solid var(--d32-hair); white-space: nowrap; overflow: hidden;"), "不再用固定高度+溢出隐藏");
   assert.ok(CLIENT.includes("overflow: visible;"), "溢出可见，按钮不会被裁");
+});
+
+test("监视页：活动条第四项、WatchPanel、采样请求与空态文案（S311）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 入口：活动条第四项，图标沿用 codicon，点它只切左栏内容。
+  assert.ok(
+    CLIENT.includes('{ key: "watch", label: "监视", title: "变量监视：按表达式读内存里的值", icon: "graph" }'),
+    "活动条要有「监视」这一项，图标走 codicon",
+  );
+  assert.ok(CLIENT.includes("function WatchPanel(props)"), "监视栏要有独立组件");
+  assert.ok(CLIENT.includes('e(WatchPanel, { key: "watch-panel" })'), "切到监视页时左栏渲染它");
+  assert.ok(CLIENT.includes('activity === "watch"'), "左栏标题与内容都按 watch 分支");
+  // 接口：挂载拉登记表，增 / 删 / 采样 / 清空各一条。
+  assert.ok(CLIENT.includes('callApi("GET", "watch")'), "挂载时读一次登记表");
+  assert.ok(CLIENT.includes('callApi("POST", "watch"'), "增删采样都走 POST watch");
+  assert.ok(CLIENT.includes('{ action: "add", kind: "value", expressions: [text] }'), "添加带 kind=value 与表达式数组");
+  assert.ok(CLIENT.includes('{ action: "sample" }'), "采样一次");
+  assert.ok(CLIENT.includes('{ action: "remove", ids: [entry.id] }'), "按 id 删除单项");
+  assert.ok(CLIENT.includes('{ action: "clear" }'), "清空登记表");
+  // 文案与形态：空输入提示、空态、底部一行说明、表达式等宽 + 右侧 × 删除。
+  assert.ok(CLIENT.includes("先填一个变量名，例如 g_led_blink_count"), "空输入给提示");
+  assert.ok(
+    CLIENT.includes("还没有监视的变量。加一个变量名就能周期读它的值，不需要改固件。"),
+    "空态要说明下一步",
+  );
+  assert.ok(CLIENT.includes("每次采样会把芯片停一下，所以不适合高频波形；要看波形请用通道页。"), "底部灰字说明");
+  assert.ok(CLIENT.includes("d32-watch-expr") && CLIENT.includes('"×"'), "表达式等宽，右边一个 × 删除");
+  assert.ok(CLIENT.includes('?? "—"'), "没采到值时显示 —");
+  // 装置桩：GET watch 给一条登记，POST 四种动作都回一份 watch 对象。
+  const HOST = readFileSync(new URL("../client-src/harness/host.js", import.meta.url), "utf8");
+  assert.ok(HOST.includes('path === "/watch"'), "装置桩要接住 GET/POST watch");
+  assert.ok(HOST.includes('action === "sample"'), "装置桩要回采样结果");
+  assert.ok(HOST.includes('expression: "g_led_blink_count"'), "桩里的登记表有一条示例变量");
+});
+
+test("来源支持 RTT：下拉两项、rtt/start|stop/status 与 source=rtt（S311）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 下拉：串口 / RTT 两项，默认串口。
+  assert.ok(CLIENT.includes('{ value: "serial", label: "串口" }'), "来源第一项仍是串口");
+  assert.ok(CLIENT.includes('{ value: "rtt", label: "RTT" }'), "来源第二项是 RTT");
+  assert.ok(CLIENT.includes('source: "serial",'), "默认来源是串口");
+  assert.ok(CLIENT.includes('rttAddress: "0x20000000",'), "控制块地址默认 0x20000000");
+  assert.ok(CLIENT.includes('title: "RTT 控制块地址，固件里的 _SEGGER_RTT 符号地址"'), "地址框带说明");
+  // 动作：打开 / 关闭 / 状态，以及一行说明。
+  assert.ok(CLIENT.includes('callApi("POST", "rtt/start", { address: address })'), "打开走 rtt/start");
+  assert.ok(CLIENT.includes('callApi("POST", "rtt/stop", {})'), "关闭走 rtt/stop");
+  assert.ok(CLIENT.includes('callApi("GET", "rtt/status")'), "选到 RTT 时对一次状态");
+  assert.ok(CLIENT.includes('"RTT 已打开"') && CLIENT.includes('"RTT 未打开"'), "状态行两态都在");
+  assert.ok(CLIENT.includes("RTT 走调试探针读内存，不需要占用串口；需要先连上调试会话。"), "说明行");
+  // 数据流：来源进查询参数，选 RTT 时拼成 wave/stream?source=rtt&protocol=…&dt=…。
+  assert.ok(
+    CLIENT.includes('"wave/stream?source=" + encodeURIComponent(source) + "&protocol="'),
+    "流地址按来源拼",
+  );
+  assert.ok(CLIENT.includes('const source = options.source === "rtt" ? "rtt" : "serial";'), "来源归一成 rtt / serial");
+  assert.ok(CLIENT.includes("source: waveCfg.source,"), "配置里的来源传给数据流");
+  assert.ok(CLIENT.includes("}, [active, source, protocol, dt]);"), "换来源要重连数据流");
+  assert.equal(
+    "wave/stream?source=" + encodeURIComponent("rtt") + "&protocol=" + encodeURIComponent("text") + "&dt=" + String(50),
+    "wave/stream?source=rtt&protocol=text&dt=50",
+    "RTT 来源拼出来的查询串",
+  );
+  // 装置桩：三条 RTT 路由都要有回执。
+  const HOST = readFileSync(new URL("../client-src/harness/host.js", import.meta.url), "utf8");
+  assert.ok(HOST.includes('path === "/rtt/start"'), "桩要接住 rtt/start");
+  assert.ok(HOST.includes('path === "/rtt/stop"'), "桩要接住 rtt/stop");
+  assert.ok(HOST.includes('path === "/rtt/status"'), "桩要接住 rtt/status");
+  assert.ok(HOST.includes("opened: true"), "rtt/start 回执带 opened");
 });

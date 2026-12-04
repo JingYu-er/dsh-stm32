@@ -227,9 +227,9 @@ test("handleWebApi：探测与安装计划的入参校验在动手之前", async
   assert.match(String(badPkg.body.error), /不能以 - 开头/u);
 });
 
-test("WEB_API_PATHS：六十二条路由都在前缀下，且没有重复", () => {
-  assert.equal(WEB_API_PATHS.length, 62);
-  assert.equal(new Set(WEB_API_PATHS).size, 62);
+test("WEB_API_PATHS：六十五条路由都在前缀下，且没有重复", () => {
+  assert.equal(WEB_API_PATHS.length, 65);
+  assert.equal(new Set(WEB_API_PATHS).size, 65);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/schematic/review"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/layout"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/static"), true, "编辑器内核从静态路由取（S249）");
@@ -246,6 +246,8 @@ test("WEB_API_PATHS：六十二条路由都在前缀下，且没有重复", () =
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/events"), true, "调试台的事件流必须有独立路由");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/status"), true);
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/debug"), true, "调试会话摘要必须有独立路由");
+  assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/rtt/start"), true, "RTT 要能当波形来源（S311）");
+  assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/rtt/stop"), true, "RTT 要能关");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/debug/breakpoints"), true, "断点面板必须有独立路由");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/abort"), true, "在途调用中止必须有独立路由");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/schematic"), true, "原理图页必须有独立路由");

@@ -240,7 +240,8 @@ export function registerWebRoutes(ctx: DshContext): void {
           handler: (request: any, response: any) => {
             const url = parseUrl(request?.url);
             const dt = Number(url.query.dt ?? "50");
-            openWaveStream(request, response, { dt: Number.isFinite(dt) ? dt : 50 });
+            const source = String(url.query.source ?? "serial");
+            openWaveStream(request, response, { dt: Number.isFinite(dt) ? dt : 50, source });
           },
         });
         continue;

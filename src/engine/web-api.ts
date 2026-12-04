@@ -46,6 +46,7 @@ import { runCapture } from "./subprocess-runner.js";
 import { abortAll, abortCall, listRunning } from "./progress.js";
 import { channelTapStatus, setChannelTaps } from "./channel-tap.js";
 import { watchRecorder } from "./watch-record.js";
+import { dumpRtt, rttStatus, startRtt, stopRtt } from "./rtt.js";
 import { agentOfSession } from "./session-context.js";
 import {
   closeSerial,
@@ -57,7 +58,7 @@ import {
   serialStatus,
   setSerialSignals,
 } from "./serial.js";
-import { resetWave, startWavePump, subscribeWave, waveLines, wavePending, waveSnapshot, waveStatus, type WaveFrame } from "./wave-bridge.js";
+import { pushWaveText, resetWave, startWavePump, subscribeWave, waveLines, wavePending, waveSnapshot, waveStatus, type WaveFrame } from "./wave-bridge.js";
 import { readInterrupts, setInterruptPriorities, setInterruptPriority } from "./interrupts.js";
 import { readIocSync } from "./ioc-sync.js";
 import { addWatches, clearWatches, listWatches, removeWatches } from "./watch-admin.js";
@@ -561,6 +562,9 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/interrupts/priorities",
   WEB_API_PREFIX + "/ioc-sync",
   WEB_API_PREFIX + "/watch",
+  WEB_API_PREFIX + "/rtt/start",
+  WEB_API_PREFIX + "/rtt/stop",
+  WEB_API_PREFIX + "/rtt/status",
   WEB_API_PREFIX + "/build",
   WEB_API_PREFIX + "/projects",
   WEB_API_PREFIX + "/flash",
@@ -873,6 +877,7 @@ export async function handleWebApi(input: {
     path !== WEB_API_PREFIX + "/projects";
   // 一路径两动词的接口：GET 读、POST 改（S191：以前 /watch 的 GET 被 needsBody 挡成 405）。
   const dualVerb =
+    path === WEB_API_PREFIX + "/rtt/status" ||
     path === WEB_API_PREFIX + "/watch" ||
     path === WEB_API_PREFIX + "/file" ||
     path === WEB_API_PREFIX + "/ecad/brief" ||
@@ -1065,7 +1070,32 @@ export async function handleWebApi(input: {
       return ok({ watch: report });
     }
     if (action === "clear") return ok({ watch: await clearWatches() });
-    return fail(400, "action 必须是 add / remove / clear 之一");
+    if (action === "sample") {
+      if (debugSessions.isActive() !== true) return fail(409, "当前没有调试会话（先开 stm32_debug_session）");
+      const report = await debugSessions.sampleWatches({});
+      return ok({ watch: report });
+    }
+    return fail(400, "action 必须是 add / remove / clear / sample 之一");
+  }
+  if (path === WEB_API_PREFIX + "/rtt/start") {
+    if (method !== "POST") return fail(405, "rtt/start 只接受 POST");
+    const addr = typeof parsed.value.addr === "string" ? parsed.value.addr : "0x20000000";
+    const size = typeof parsed.value.size === "number" ? parsed.value.size : undefined;
+    const started = await startRtt({ addr, ...(size === undefined ? {} : { size }) });
+    if (!started.ok) {
+      const notes = Array.isArray(started.notes) ? started.notes : [];
+      return ok({ rtt: { ok: false, started: false, message: started.message, notes } });
+    }
+    return ok({ rtt: { ok: true, started: true, port: started.port, message: "RTT 已打开（端口 " + String(started.port) + "）" } });
+  }
+  if (path === WEB_API_PREFIX + "/rtt/stop") {
+    if (method !== "POST") return fail(405, "rtt/stop 只接受 POST");
+    const stopped = await stopRtt();
+    return ok({ rtt: { ok: stopped.ok, stopped: stopped.stopped, message: stopped.message } });
+  }
+  if (path === WEB_API_PREFIX + "/rtt/status") {
+    const status = rttStatus();
+    return ok({ rtt: { ok: true, running: status.running, port: status.port, records: status.records } });
   }
   if (path === WEB_API_PREFIX + "/build") {
     // 人在面板上点构建：不经过模型，但结果按同一种事件写进时间线。
@@ -1767,16 +1797,31 @@ const WAVE_DT_MAX = 1000;
  * 首帧先发 meta（通道数），之后每条 batch 是 `[[t, v0, v1, ...], ...]`。
  * 结束后自动停泵（引用计数归零）。
  */
-export function openWaveStream(request: any, response: any, options: { dt?: number } = {}): () => void {
+export function openWaveStream(request: any, response: any, options: { dt?: number; source?: string } = {}): () => void {
   const raw = typeof options.dt === "number" && Number.isFinite(options.dt) ? options.dt : 50;
   const dt = Math.min(WAVE_DT_MAX, Math.max(WAVE_DT_MIN, Math.round(raw)));
   let closed = false;
   let buffered: WaveFrame[] = [];
   const stopPump = startWavePump();
+  /* RTT 源：不经过串口字节流，直接按固定间隔取一次 RTT 记录喂进总线。 */
+  const rttTimer =
+    options.source === "rtt"
+      ? setInterval(() => {
+          void dumpRtt({ seconds: 0.25, maxRecords: 200 })
+            .then((dump) => {
+              for (const record of dump.records) pushWaveText(record.text);
+            })
+            .catch(() => {
+              /* RTT 停了就等下一轮，不在这里报错 */
+            });
+        }, 300)
+      : undefined;
+  rttTimer?.unref?.();
   const stop = (): void => {
     if (closed) return;
     closed = true;
     unsubscribe();
+    if (rttTimer !== undefined) clearInterval(rttTimer);
     stopPump();
     if (timer !== undefined) clearInterval(timer);
     if (typeof response.end === "function") {

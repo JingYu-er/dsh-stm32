@@ -10117,3 +10117,31 @@ bridge.ps1  →  rx.raw.ndjson  →  readSerialRaw({fromOffset})  →  createWav
 判据：固定高度的条里**不允许**出现横向溢出。改成 `flex-wrap: wrap` + `min-height: 30px` + `overflow: visible` + `row-gap: 4px`，窄了就折成两行，底栏高度由内容撑开、控制台自动让位（它是 `flex: 1 1 auto; min-height: 0`）。
 
 实测（对照装置，把容器压到 620 px）：两行分别 56 px 与 32 px，`scrollWidth === clientWidth`（零裁切），控制台仍 528 px、画布 211 px。
+
+### 二百九十一、波形来源不止串口：RTT 也能喂，监视栏回到活动条（S311）
+
+需求两条：通道页的「来源」要能选 RTT；左侧活动条补一个「监视」，点开是变量登记表。
+
+**服务端**
+
+- `WEB_API_PATHS` 62 → 65：`/rtt/start`、`/rtt/stop`、`/rtt/status`。
+- `/rtt/start` 收 `{ addr, size? }`，转 `startRtt`，返回 `{ rtt: { ok, started, port, message } }`；`/rtt/stop` 直接 `stopRtt()`；`/rtt/status` 是 GET，映射成 `{ ok, running, port, records }`。
+- **踩坑**：`/rtt/status` 一开始返回 405「这个接口只接受 POST」——`needsBody` 的默认判据要求 POST，得把它加进 `dualVerb`。判据是「一路径两动词」，不是「看起来像 GET」。
+- `openWaveStream()` 增 `source`：`rtt` 时每 300 ms `dumpRtt({ seconds: 0.25, maxRecords: 200 })`，把 `record.text` 交给新导出的 `pushWaveText()`（内部走 `feedLines` + `hub.pushBytes`，与串口那条路共用同一个 hub 与行环）。`stop()` 里清定时器，否则关掉面板还在轮询探针。
+- `/watch` 的 POST 补 `action: "sample"`：没有调试会话时回 409「当前没有调试会话（先开 stm32_debug_session）」，有则 `debugSessions.sampleWatches({})`。
+
+**客户端**
+
+- `useWaveStream` 把 `source` 拼进 `wave/stream?source=…`，依赖表加 `source`，换来源即重连。
+- 来源下拉两项（串口 / RTT）；选 RTT 时串口那组行收起，避免两排「打开」并排；RTT 行给地址框（默认 `0x20000000`）、打开/关闭、状态行、端口、说明。
+- 活动条第 4 项 `{ key: "watch", label: "监视", icon: "graph" }`；`WatchPanel` 负责拉登记表、添加、采样一次、清空、单行删除，空态与底部灰字写在组件里。
+
+**验收**
+
+- `GET /rtt/status` → 200 `{ rtt: { ok: true, running: false, port: 9090, records: 0 } }`；`POST /watch { action: "sample" }` → 409 且文案正确。
+- 全量 `npm test` **1298 pass / 0 fail**；包体护栏通过（模板 91.9 KB，资产 22.0 KB）。
+- 装置里实点：RTT 打开 → `POST rtt/start {"address":"0x20000000"}` → 状态「RTT 已打开 · 端口 9090」；监视页采样 → 值从 `—` 变成 `1007`，行下「采样 1 项」。
+
+**没验到的**
+
+选 RTT 后画布收到真实 RTT 帧这件事没联调：需要真调试会话 + 固件里跑 `SEGGER_RTT`。装置只桩了接口形状，服务端把 `dumpRtt` 的文本喂进 hub 这条链路目前只有单测与类型检查覆盖。
