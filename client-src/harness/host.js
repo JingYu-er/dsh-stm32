@@ -278,3 +278,31 @@ script.onload = () => {
   }, 120);
 };
 document.head.appendChild(script);
+
+/* 事件流桩：让通道页的收发控制台有东西可看（真实宿主由 /events SSE 提供）。 */
+if (true) {
+  let seq = 90000;
+  window.EventSource = class {
+    constructor() {
+      this.onopen = null;
+      this.onmessage = null;
+      this.onerror = null;
+      let index = 0;
+      const tick = () => {
+        const line = index % 3 === 0 ? "T loops=" + String(1000 + index) + " led=1 mode=1" : index % 3 === 1 ? "S uart tx ok" : "→ 1";
+        index += 1;
+        if (typeof this.onmessage === "function") {
+          this.onmessage({ data: JSON.stringify({ seq: seq++, kind: "channel:serial", payload: { lines: [line] } }) });
+        }
+      };
+      window.setTimeout(() => {
+        if (typeof this.onopen === "function") this.onopen({});
+        tick();
+        this.timer = window.setInterval(tick, 600);
+      }, 150);
+    }
+    close() {
+      if (this.timer !== undefined) window.clearInterval(this.timer);
+    }
+  };
+}

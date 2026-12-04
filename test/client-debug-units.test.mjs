@@ -855,3 +855,15 @@ test("S293 串口端口自动检测：下拉列出设备，鼠标悬停给描述
   assert.ok(CLIENT.includes("replace(/\\s*\\(COM\\d+\\)\\s*$/u, \"\")"), "剥掉 (COMx) 尾巴");
   assert.ok(CLIENT.includes('join(" · ")'), "设备名与 VID:PID 用 · 连接");
 });
+
+test("波形页底栏带收发控制台：Rx/Tx 可筛、跟随、折叠回 62px（S295）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes("function WaveConsole(props)"), "控制台组件应在");
+  assert.ok(CLIENT.includes('showRx ? "1" : "0"'), "Rx 开关带 data-on");
+  assert.ok(CLIENT.includes('showTx ? "1" : "0"'), "Tx 开关带 data-on");
+  assert.ok(CLIENT.includes('text.startsWith("→")'), "→ 开头的行算发送");
+  assert.ok(CLIENT.includes('"0", title: "自动滚到最新一行"'), "跟随开关");
+  assert.ok(CLIENT.includes('waveConsoleOpen ? "320px" : "62px"'), "展开 320px、收起 62px");
+  assert.ok(CLIENT.includes("onToggleConsole"), "工具栏有折叠入口");
+  assert.ok(CLIENT.includes('style: { flex: "0 0 auto" }'), "工具栏不被压扁");
+});

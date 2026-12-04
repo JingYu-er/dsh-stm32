@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
+const stamp = String(Date.now());
 const out = join(root, ".dsh-stm32", "harness");
 
 mkdirSync(out, { recursive: true });
@@ -76,7 +77,7 @@ const html = `<!doctype html>
     </div>
   </div>
 </div>
-<script src="react.js"></script>
+<script src="react.js?v=${stamp}"></script>
 <script src="cm6.min.js"></script>
 <script>
   /* 宿主那个输入框是 Lexical：DOM 上直接改文字会被它的模型覆盖，只有 paste 事件才算数（S253）。
@@ -107,7 +108,7 @@ const html = `<!doctype html>
   seatInput.addEventListener("paste", () => setTimeout(saveComposer, 0));
   seatInput.addEventListener("keydown", () => setTimeout(saveComposer, 0));
 </script>
-<script src="host.js"></script>
+<script src="host.js?v=${stamp}"></script>
 </body>
 </html>
 `;

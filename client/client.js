@@ -5503,6 +5503,119 @@ function ensureDebugStyleTag() {
       );
     }
 
+    /**
+     * 波形页底部的收发控制台（S295）。
+     *
+     * 通道事件里的行只有文本，没有方向字段；约定：以 "→" 开头的算发出去的，其余算收到的。
+     * 这里不解析、不改写数据，只做三件事：滚动、开关 Rx/Tx、清空起点。
+     */
+    function WaveConsole(props) {
+      const lines = props.lines ?? [];
+      const [showRx, setShowRx] = React.useState(true);
+      const [showTx, setShowTx] = React.useState(true);
+      const [follow, setFollow] = React.useState(true);
+      const [clearAt, setClearAt] = React.useState(0);
+      const boxRef = React.useRef(null);
+      const visible = lines.slice(clearAt).filter((line) => {
+        const text = String(line);
+        const isTx = text.startsWith("→");
+        if (isTx) return showTx;
+        return showRx;
+      });
+      const shown = visible.slice(-400);
+      React.useEffect(() => {
+        if (follow !== true) return;
+        const box = boxRef.current;
+        if (box === null) return;
+        box.scrollTop = box.scrollHeight;
+      }, [shown.length, follow]);
+      const toggle = (value, setter) => () => setter(value !== true);
+      return e(
+        "div",
+        {
+          key: "wave-console",
+          style: { display: "flex", flexDirection: "column", minHeight: 0, flex: "1 1 auto", borderTop: "1px solid var(--d32-line)" },
+        },
+        e(
+          "div",
+          {
+            key: "bar",
+            style: {
+              flex: "0 0 24px",
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "0 8px",
+              borderBottom: "1px solid color-mix(in srgb, currentColor 10%, transparent)",
+              fontSize: "11px",
+              fontFamily: D32_FONT_CODE,
+              color: "var(--d32-text-3)",
+            },
+          },
+          e(
+            "button",
+            { type: "button", className: "d32-tb-btn", title: "清空控制台（不动波形数据）", onClick: () => setClearAt(lines.length) },
+            "🗑",
+          ),
+          e("span", { className: "d32-tb-label" }, String(visible.length) + " 行 / " + String(props.capacity ?? 50000) + " 帧"),
+          e("span", { style: { flex: "1 1 auto" } }),
+          e(
+            "button",
+            { type: "button", className: "d32-tb-btn", "data-on": showRx ? "1" : "0", title: "显示收到的行", onClick: toggle(showRx, setShowRx) },
+            "Rx",
+          ),
+          e(
+            "button",
+            { type: "button", className: "d32-tb-btn", "data-on": showTx ? "1" : "0", title: "显示发出去的行（→ 开头）", onClick: toggle(showTx, setShowTx) },
+            "Tx",
+          ),
+          e(
+            "button",
+            { type: "button", className: "d32-tb-btn", "data-on": follow ? "1" : "0", title: "自动滚到最新一行", onClick: toggle(follow, setFollow) },
+            "跟随",
+          ),
+          e("span", { className: "d32-tb-text" }, "UTF-8"),
+        ),
+        e(
+          "div",
+          {
+            key: "body",
+            ref: boxRef,
+            className: "d32-wave-console",
+            style: { flex: "1 1 auto", minHeight: "0", overflowY: "auto" },
+            style: {
+              flex: "1 1 auto",
+              minHeight: 0,
+              overflow: "auto",
+              padding: "4px 8px",
+              fontFamily: D32_FONT_CODE,
+              fontSize: "12px",
+              lineHeight: "1.45",
+            },
+          },
+          shown.length === 0
+            ? e("div", { style: { opacity: 0.45 } }, props.emptyHint ?? "暂无收发数据")
+            : shown.map((line, index) => {
+                const text = String(line);
+                const isTx = text.startsWith("→");
+                return e(
+                  "div",
+                  {
+                    key: String(index) + ":" + text.slice(0, 24),
+                    style: {
+                      whiteSpace: "pre-wrap",
+                      wordBreak: "break-all",
+                      color: isTx ? "var(--d32-text-3)" : "var(--d32-text)",
+                      opacity: isTx ? 0.85 : 1,
+                    },
+                  },
+                  text,
+                );
+              }),
+        ),
+      );
+    }
+
     /** 底栏通道工具栏（S292）：第一行采样与画布参数，第二行发送。 */
     function WaveToolbar(props) {
       const cfg = props.cfg;
@@ -5523,10 +5636,22 @@ function ensureDebugStyleTag() {
       const ratio = Math.min(1, used / capacity);
       return e(
         "div",
-        { className: "d32-wave-toolbar" },
+        { className: "d32-wave-toolbar", style: { flex: "0 0 auto" } },
         e(
           "div",
           { className: "d32-wave-toolbar-row" },
+          e(
+            "button",
+            {
+              type: "button",
+              className: "d32-wave-tb-btn",
+              title: props.consoleOpen === true ? "收起收发控制台" : "展开收发控制台",
+              onClick: () => {
+                if (typeof props.onToggleConsole === "function") props.onToggleConsole();
+              },
+            },
+            props.consoleOpen === true ? "▾" : "▴",
+          ),
           e("span", { className: "d32-wave-tb-label" }, "Δt"),
           e("input", {
             type: "number",
@@ -5869,6 +5994,8 @@ function ensureDebugStyleTag() {
       );
       const wb = useWbLayout(shellRef);
       const [activeChannel, setActiveChannel] = useState("serial");
+      /* 波形页底栏：控制台展开（320px）或只留工具栏（62px）。 */
+      const [waveConsoleOpen, setWaveConsoleOpen] = useState(true);
       /* 编辑器光标（S249）：状态条显示"第几行 / 第几列"。 */
       const [cursorText, setCursorText] = useState("");
       const lastBuild = props.events.filter((item) => item.kind === "stm32_build" && item.status === "ok").slice(-1)[0];
@@ -6205,10 +6332,25 @@ function ensureDebugStyleTag() {
               ? e(
                   "div",
                   {
-                    key: "wave-toolbar",
+                    key: "wave-dock",
                     className: "d32-wave-toolbar-wrap",
-                    style: { flex: "0 0 62px", minHeight: 0, borderTop: "1px solid var(--d32-line)", background: "var(--d32-panel)" },
+                    style: {
+                      flex: "0 0 " + (waveConsoleOpen ? "320px" : "62px"),
+                      minHeight: 0,
+                      display: "flex",
+                      flexDirection: "column",
+                      borderTop: "1px solid var(--d32-line)",
+                      background: "var(--d32-panel)",
+                    },
                   },
+                  waveConsoleOpen
+                    ? e(WaveConsole, {
+                        key: "wave-console",
+                        lines: tails.serial ?? [],
+                        capacity: waveCfg.capacity,
+                        emptyHint: "暂无收发数据：打开串口后，板子发出的每一行会出现在这里",
+                      })
+                    : null,
                   e(WaveToolbar, {
                     key: "wave-toolbar-body",
                     cfg: waveCfg,
@@ -6218,6 +6360,8 @@ function ensureDebugStyleTag() {
                     paused: wave.paused,
                     rate: wave.rate,
                     frameCount: wave.frames.length,
+                    consoleOpen: waveConsoleOpen,
+                    onToggleConsole: () => setWaveConsoleOpen(waveConsoleOpen !== true),
                     onTogglePause: () => wave.setPaused(wave.paused !== true),
                     onClear: clearWave,
                   }),
