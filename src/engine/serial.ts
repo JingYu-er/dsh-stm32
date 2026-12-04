@@ -244,6 +244,24 @@ const CAUSE_BY_KIND: Record<SerialErrorKind, string> = {
   "no-session": "没有开着的串口会话",
 };
 
+/**
+ * 把 "41 42 0a" / "41420a" 这类 hex 文本解析成字节数组；不合法返回 null。
+ * 允许空白与冒号分隔，奇数位（半字节）视为不合法。
+ */
+export function parseHexText(text: string): number[] | null {
+  const compact = String(text).replace(/[\s:]/gu, "");
+  if (compact === "") return [];
+  if (!/^[0-9a-fA-F]+$/u.test(compact)) return null;
+  if (compact.length % 2 !== 0) return null;
+  const out: number[] = [];
+  for (let i = 0; i < compact.length; i += 2) {
+    const byte = Number.parseInt(compact.slice(i, i + 2), 16);
+    if (!Number.isFinite(byte)) return null;
+    out.push(byte);
+  }
+  return out;
+}
+
 export function makeSerialError(
   kind: SerialErrorKind,
   detail: { cause?: string; hint?: string; evidence?: string[] } = {},
@@ -1587,6 +1605,8 @@ export interface SendSerialRequest {
   newline?: SerialNewline;
   /** true = 原样发（不补换行）。 */
   raw?: boolean;
+  /** true = text 按十六进制文本解析后按字节发（"41 42" / "4142"），此时不补换行。 */
+  hex?: boolean;
   sessionId?: string;
   env?: Env;
   signal?: AbortSignal;
@@ -1669,8 +1689,13 @@ export async function sendSerial(request: SendSerialRequest): Promise<SendSerial
     const error = makeSerialError("settings-invalid", { cause: "newline 只能是 crlf / lf / none" });
     return { ...empty, session: snapshotOf(session, readStatusFile(session.ipcDir)), serialError: error, message: "newline 不合法" };
   }
+  const textBytes = request.hex === true ? parseHexText(text) : null;
+  if (request.hex === true && textBytes === null) {
+    const error = makeSerialError("settings-invalid", { cause: "hex 文本里有非十六进制字符：" + text.slice(0, 60) });
+    return { ...empty, session: snapshotOf(session, readStatusFile(session.ipcDir)), serialError: error, message: "hex 文本不合法" };
+  }
   const id = makeCommandId();
-  const command: Record<string, unknown> = { action: "send", text };
+  const command: Record<string, unknown> = textBytes === null ? { action: "send", text } : { action: "send", hex: textBytes.join(" ") };
   if (newline !== undefined) command["newline"] = newline;
   if (request.raw === true) command["raw"] = true;
   try {

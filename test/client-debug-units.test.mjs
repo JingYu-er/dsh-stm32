@@ -914,3 +914,13 @@ test("波特率可手填也可下拉选常用值（S306）", () => {
   assert.ok(CLIENT.includes("波特率要填一个正整数"), "空值给提示而不是按 0 打开");
   assert.ok(CLIENT.includes('if (event.target.value !== "") patch({ baudRate: event.target.value });'), "选完常用值回填");
 });
+
+test("横轴按时间窗取点，窗口可选 2/5/10/30 秒与全部（S308）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes("windowMs: 5000,"), "默认 5 秒窗口");
+  assert.ok(CLIENT.includes("const windowMs = Number(props.windowMs) || 0;"), "画布读窗口参数");
+  assert.ok(CLIENT.includes("while (cut < list.length - 2 && endAt - list[cut][0] > windowMs) cut += 1;"), "按时间截断");
+  assert.ok(CLIENT.includes('title: "横轴显示最近多长时间"'), "工具栏有窗口下拉");
+  assert.ok(CLIENT.includes('{ value: "0", label: "全部" }'), "支持看全部");
+  assert.ok(CLIENT.includes("windowMs: waveCfg.windowMs,"), "调用处把配置传进画布");
+});

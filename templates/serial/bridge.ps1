@@ -231,8 +231,18 @@ function Invoke-BridgeCommand {
         $want = [string]$Command.newline
         if ($want -eq 'crlf') { $suffix = "`r`n" } elseif ($want -eq 'lf') { $suffix = "`n" } elseif ($want -eq 'none') { $suffix = '' }
       }
+      $hex = ''
+      if ($null -ne $Command.hex) { $hex = [string]$Command.hex }
       try {
-        if ($raw) {
+        if ($hex -ne '') {
+          $parts = $hex -split '\s+'
+          $bytes = New-Object 'System.Collections.Generic.List[byte]'
+          foreach ($part in $parts) {
+            if ($part -eq '') { continue }
+            $bytes.Add([Convert]::ToByte($part, 16))
+          }
+          $payload = $bytes.ToArray()
+        } elseif ($raw) {
           $payload = $script:Encoding.GetBytes($text)
         } else {
           $payload = $script:Encoding.GetBytes($text + $suffix)
