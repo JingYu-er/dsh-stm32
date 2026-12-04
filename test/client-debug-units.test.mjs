@@ -905,3 +905,12 @@ test("协议改成下拉，带说明与示例（S302）", () => {
   assert.ok(CLIENT.includes("protocolOf(cfg.protocol).detail"), "说明跟着选择变");
   assert.ok(CLIENT.includes('e("select", {') || CLIENT.includes('"select"'), "用 select 而不是按钮组");
 });
+
+test("波特率可手填也可下拉选常用值（S306）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes("d32-wave-baud-preset"), "有常用波特率下拉");
+  assert.ok(CLIENT.includes('type: "text"'), "波特率是输入框");
+  assert.ok(CLIENT.includes('inputMode: "numeric"'), "移动端弹数字键盘");
+  assert.ok(CLIENT.includes("波特率要填一个正整数"), "空值给提示而不是按 0 打开");
+  assert.ok(CLIENT.includes('if (event.target.value !== "") patch({ baudRate: event.target.value });'), "选完常用值回填");
+});
