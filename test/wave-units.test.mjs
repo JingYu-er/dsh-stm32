@@ -150,11 +150,30 @@ test("binary: 单帧", () => {
   assert.equal(frames[0].t, 100);
 });
 
-test("binary: 两帧粘连", () => {
+test("binary: 两帧粘连（同一通道数）", () => {
   const decoder = createBinaryDecoder();
-  const frames = decoder.push(concat(binFrame([1]), binFrame([2, 3])), 101);
+  const frames = decoder.push(concat(binFrame([1, 2]), binFrame([3, 4])), 101);
   assert.equal(frames.length, 2);
-  assert.deepEqual(frames.map((frame) => frame.ch), [[1], [2, 3]]);
+  assert.deepEqual(frames.map((frame) => frame.ch), [[1, 2], [3, 4]]);
+});
+
+test("binary: 夹在样本里的回显文本帧被丢弃（通道数守卫）", () => {
+  const decoder = createBinaryDecoder();
+  const clean = concat(binFrame([1, 2, 3]), binFrame([4, 5, 6]));
+  const banner = Uint8Array.from(Buffer.from("M wave mode=2\r\n", "latin1"));
+  const frames = decoder.push(concat(clean, banner, binFrame([7, 8, 9])), 102);
+  assert.equal(frames.length, 2, "干净的两帧正常解出");
+  assert.equal(frames.every((frame) => frame.ch.length === 3), true, "不能出现几百通道的脏帧");
+  assert.equal(decoder.stats().dropped >= 1, true, "夹着回显的那一帧被丢弃并计数");
+});
+
+test("binary: 连续三帧通道数不同才重新锁定", () => {
+  const decoder = createBinaryDecoder();
+  decoder.push(binFrame([1, 2]), 103);
+  assert.equal(decoder.push(binFrame([1, 2, 3]), 104).length, 0);
+  assert.equal(decoder.push(binFrame([1, 2, 3]), 105).length, 0);
+  assert.equal(decoder.push(binFrame([1, 2, 3]), 106).length, 1, "第三帧重新锁定");
+  assert.equal(decoder.push(binFrame([4, 5, 6]), 107).length, 1);
 });
 
 test("binary: 尾标被 chunk 切开（半包）", () => {
