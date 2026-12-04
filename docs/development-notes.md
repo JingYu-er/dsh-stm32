@@ -10145,3 +10145,13 @@ bridge.ps1  →  rx.raw.ndjson  →  readSerialRaw({fromOffset})  →  createWav
 **没验到的**
 
 选 RTT 后画布收到真实 RTT 帧这件事没联调：需要真调试会话 + 固件里跑 `SEGGER_RTT`。装置只桩了接口形状，服务端把 `dumpRtt` 的文本喂进 hub 这条链路目前只有单测与类型检查覆盖。
+
+### 二百八十八、波特率要一个框：datalist 才是「既能打字也能下拉」（S312）
+
+用户给的截图里，波特率是一个带箭头的输入框。上一版我做成「输入框 + 并排的常用值下拉」，是两件控件拼在一起，看着就不是一个东西。
+
+- `input` 加 `list="d32-wave-bauds"`，配一个 `<datalist>`；箭头用 `::-webkit-calendar-picker-indicator` 控制可见性。
+- 删掉并排的 `select` 与它的 CSS，否则「不再有第二个下拉」这条断言会挂。
+- 手打字符在 `onChange` 里过滤成纯数字：`2a5b0000` → `250000`；从下拉里选则直接回填。
+
+验收：装置里量到框宽 165 px、`8` 个 option、输入过滤与回填都对；client 55 pass，全量 1298 pass。

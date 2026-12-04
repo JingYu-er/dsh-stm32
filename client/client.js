@@ -1064,7 +1064,7 @@ window.__ModuleLoader__.load({
   ".d32-wave-field { display: flex; align-items: center; gap: 8px; min-width: 0; }",
   ".d32-wave-label { flex: 0 0 58px; font-family: var(--d32-ui-font); font-size: 11px; color: var(--vscode-descriptionForeground); }",
   ".d32-wave-combo { display: flex; flex: 1 1 auto; min-width: 0; gap: 4px; }",
-  ".d32-wave-baud-preset { flex: 0 0 62px; height: 22px; padding: 0 4px; font-family: var(--d32-ui-font); font-size: 11px; color: var(--vscode-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--d32-hair)); border-radius: 3px; }",
+  ".d32-wave-input::-webkit-calendar-picker-indicator { opacity: 0.75; cursor: pointer; }",
   ".d32-wave-combo .d32-wave-input { flex: 1 1 auto; min-width: 0; font-family: var(--d32-font-code); }",
   ".d32-wave-select, .d32-wave-input { flex: 1 1 auto; min-width: 0; height: 22px; padding: 0 6px; font-family: var(--d32-ui-font); font-size: 11px; color: var(--vscode-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--d32-hair)); border-radius: 3px; outline: none; }",
   ".d32-wave-select:focus, .d32-wave-input:focus { border-color: var(--vscode-focusBorder, #3f8cff); }",
@@ -5203,21 +5203,12 @@ function ensureDebugStyleTag() {
                 list: "d32-wave-bauds",
                 value: cfg.baudRate,
                 spellCheck: false,
-                title: "可以直接输入任意波特率，也可以从下拉里选常用值",
+                title: "可以直接输入任意波特率，也可以点右侧箭头从常用值里选",
                 onChange: (event) => patch({ baudRate: String(event.target.value).replace(/[^\d]/gu, "") }),
               }),
               e(
-                "select",
-                {
-                  className: "d32-wave-baud-preset",
-                  value: "",
-                  title: "常用波特率",
-                  onChange: (event) => {
-                    if (event.target.value !== "") patch({ baudRate: event.target.value });
-                    event.target.value = "";
-                  },
-                },
-                e("option", { value: "" }, "常用"),
+                "datalist",
+                { id: "d32-wave-bauds" },
                 baudOptions.map((value) => e("option", { key: value, value: value }, value)),
               ),
             ),
