@@ -1058,7 +1058,8 @@ window.__ModuleLoader__.load({
   /* 通道工作台（S292）：左栏配置、黑底画布、底栏两行工具栏 */
   ".d32-wave-config { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; overflow: auto; padding: 8px 12px 12px; }",
   ".d32-wave-block { border: 1px solid var(--d32-hair); border-radius: 4px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); }",
-  ".d32-wave-block-head { padding: 6px 10px; font-family: var(--d32-ui-font); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: var(--vscode-foreground); border-bottom: 1px solid var(--d32-hair); }",
+  ".d32-wave-block-title { flex: 1 1 auto; }",
+  ".d32-wave-block-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-family: var(--d32-ui-font); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: var(--vscode-foreground); border-bottom: 1px solid var(--d32-hair); }",
   ".d32-wave-block-body { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }",
   ".d32-wave-field { display: flex; align-items: center; gap: 8px; min-width: 0; }",
   ".d32-wave-label { flex: 0 0 58px; font-family: var(--d32-ui-font); font-size: 11px; color: var(--vscode-descriptionForeground); }",
@@ -4941,11 +4942,16 @@ function ensureDebugStyleTag() {
         patch(name === "dtr" ? { dtr: value } : { rts: value });
         sendSignals(name === "dtr" ? { dtr: value } : { rts: value });
       };
-      const block = (key, title, children) =>
+      const block = (key, title, children, headExtra) =>
         e(
           "div",
           { key: key, className: "d32-wave-block" },
-          e("div", { className: "d32-wave-block-head" }, title),
+          e(
+            "div",
+            { className: "d32-wave-block-head" },
+            e("span", { className: "d32-wave-block-title" }, title),
+            headExtra === undefined || headExtra === null ? null : headExtra,
+          ),
           e("div", { className: "d32-wave-block-body" }, children),
         );
       const field = (key, label, control) =>
@@ -4961,21 +4967,16 @@ function ensureDebugStyleTag() {
             "port",
             "端口",
             e(
-              "span",
-              { className: "d32-wave-inline" },
-              e(
-                "select",
-                {
-                  className: "d32-wave-select",
-                  value: cfg.port,
-                  title: ports.length > 0 ? portTitleOf(ports) : "点「刷新」列出本机串口",
-                  onMouseDown: refreshPorts,
-                  onChange: (event) => patch({ port: event.target.value }),
-                },
-                ports.length === 0 ? e("option", { value: cfg.port }, cfg.port === "" ? "未发现串口" : cfg.port) : null,
-                ports.map((item) => e("option", { key: portLabelOf(item), value: portLabelOf(item), title: portDetailOf(item) }, portLabelOf(item))),
-              ),
-              e("button", { type: "button", className: "d32-wave-mini", onClick: refreshPorts, title: "重新检测串口" }, "刷新"),
+              "select",
+              {
+                className: "d32-wave-select",
+                value: cfg.port,
+                title: ports.length > 0 ? portTitleOf(ports) : "点「刷新」列出本机串口",
+                onMouseDown: refreshPorts,
+                onChange: (event) => patch({ port: event.target.value }),
+              },
+              ports.length === 0 ? e("option", { value: cfg.port }, cfg.port === "" ? "未发现串口" : cfg.port) : null,
+              ports.map((item) => e("option", { key: portLabelOf(item), value: portLabelOf(item), title: portDetailOf(item) }, portLabelOf(item))),
             ),
           ),
           e(
@@ -4996,7 +4997,7 @@ function ensureDebugStyleTag() {
             e("span", { className: "d32-wave-hint" }, open ? String(serial.port) + " 已开" : "未打开"),
           ),
           note === "" ? null : e("div", { key: "note", className: "d32-wave-note" }, note),
-        ]),
+        ], e("button", { type: "button", className: "d32-wave-mini", onClick: refreshPorts, title: "重新检测串口" }, "刷新")),
         block(
           "protocol",
           "协议",
