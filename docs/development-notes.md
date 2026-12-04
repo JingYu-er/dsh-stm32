@@ -10109,3 +10109,11 @@ bridge.ps1  →  rx.raw.ndjson  →  readSerialRaw({fromOffset})  →  createWav
 同时给四种协议各补一句「注意」（换行才算一帧 / 上电半帧会丢 / 通道数与 CRC 任一不符整帧丢弃 / 原始字节不产生曲线），这句原来散在说明里，现在单独成段。
 
 左栏高度立刻从「协议占 5 行说明」变回「一行下拉」，`通道` 块不用滚就能看见。
+
+### 二百九十、右栏一开，底栏按钮被裁掉半截（S310）
+
+工具栏那一行是 `height: 30px` + `white-space: nowrap` + `overflow: hidden`——右栏一展开、中间区一窄，最后几个按钮（清空/暂停/A-/A+/波形·text）就被「看不见地裁掉」，用户以为是界面没画全。
+
+判据：固定高度的条里**不允许**出现横向溢出。改成 `flex-wrap: wrap` + `min-height: 30px` + `overflow: visible` + `row-gap: 4px`，窄了就折成两行，底栏高度由内容撑开、控制台自动让位（它是 `flex: 1 1 auto; min-height: 0`）。
+
+实测（对照装置，把容器压到 620 px）：两行分别 56 px 与 32 px，`scrollWidth === clientWidth`（零裁切），控制台仍 528 px、画布 211 px。

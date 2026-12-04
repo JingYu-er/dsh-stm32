@@ -940,3 +940,10 @@ test("编码切换同时影响发送与控制台已有行（S307）", () => {
   assert.ok(SERIAL.includes("export function parseHexText"), "服务端有十六进制解析");
   assert.ok(SERIAL.includes("hex?: boolean"), "发送请求能带 hex 标记");
 });
+
+test("窄窗口下工具栏换行而不是被裁掉（S310）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes("flex-wrap: wrap") && CLIENT.includes("min-height: 30px"), "工具栏行允许换行");
+  assert.ok(!CLIENT.includes("height: 30px; padding: 0 10px; border-bottom: 1px solid var(--d32-hair); white-space: nowrap; overflow: hidden;"), "不再用固定高度+溢出隐藏");
+  assert.ok(CLIENT.includes("overflow: visible;"), "溢出可见，按钮不会被裁");
+});
