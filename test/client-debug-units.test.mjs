@@ -834,11 +834,10 @@ test("S290 状态页只报状态，串口配置挪到通道页", () => {
   assert.ok(CLIENT.includes('e(ProjectStatusCard, { key: "project-card"'), "状态页要有工程只读卡");
   assert.ok(CLIENT.includes("ChannelStatusCard, {"), "状态页要有通道只读卡");
   assert.ok(CLIENT.includes("去通道页"), "通道卡要能跳到通道页");
-  const serialUses = CLIENT.split("e(SerialCard, {").length - 1;
-  assert.equal(serialUses, 1, "串口配置卡只应在一个地方渲染");
-  const dockAt = CLIENT.indexOf('dockDef.key === "serial"');
-  const cardAt = CLIENT.indexOf("e(SerialCard, {");
-  assert.ok(dockAt > 0 && cardAt > dockAt, "串口配置卡要挂在通道页的串口页签下");
+  // S305：底部面板整块移除，串口配置只剩通道页左栏这一份。
+  assert.equal(CLIENT.split("e(SerialCard, {").length - 1, 0, "串口配置卡不再单独渲染");
+  assert.ok(CLIENT.includes('block("serial", "串口参数"'), "串口参数在通道页左栏");
+  assert.ok(!CLIENT.includes("wb.layout.dockOpen === true"), "底部面板已从布局移除");
 });
 
 test("S293 串口端口自动检测：下拉列出设备，鼠标悬停给描述", () => {

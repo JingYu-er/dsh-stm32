@@ -6140,7 +6140,7 @@ function ensureDebugStyleTag() {
           taps: taps.channels,
           onOpenChannels: () => {
             setActivity("channels");
-            wb.update({ dockOpen: true });
+            setWaveConsoleOpen(true);
           },
         }),
         e(BuildCard, { key: "build-card", projectDir: projectDir }),
@@ -6216,7 +6216,6 @@ function ensureDebugStyleTag() {
                 e("div", { key: "note", style: { opacity: 0.62, fontSize: "12px", lineHeight: 1.7 } }, "宿主会话服务接入中。"),
                 e(HostProbe, { key: "probe" }),
               ]);
-      const dockDef = CHANNEL_DEFS.find((def) => def.key === activeChannel) ?? CHANNEL_DEFS[0];
       const failCountFromEvents = failCount;
       return e(
         "div",
@@ -6258,7 +6257,7 @@ function ensureDebugStyleTag() {
               // 点一下文件就把它收起来，等于每换一次视图都要重开一次（S252.4）。
               if (key === "channels") {
                 setActivity("channels");
-                wb.update({ dockOpen: true });
+                setWaveConsoleOpen(true);
                 return;
               }
               setActivity(key);
@@ -6513,41 +6512,6 @@ function ensureDebugStyleTag() {
                     onClear: clearWave,
                   }),
                 )
-              : wb.layout.dockOpen === true
-              ? [
-                  e(WbResizer, {
-                    key: "resize-dock",
-                    vertical: true,
-                    title: "拖动改底部面板高度",
-                    onPointerDown: wb.startDrag("dock", "y", WB_LIMITS.dock[0], WB_LIMITS.dock[1]),
-                  }),
-                  e(
-                    BottomDock,
-                    {
-                      key: "dock",
-                      tabs: CHANNEL_DEFS.map((def) => ({ key: def.key, label: def.label, count: tails[def.key].length })),
-                      active: dockDef.key,
-                      onPick: (key) => {
-                        setActiveChannel(key);
-                        wb.update({ dockOpen: true });
-                      },
-                      open: true,
-                      height: "var(--d32-h-dock, 240px)",
-                      onToggle: () => wb.update({ dockOpen: false }),
-                    },
-                    [
-                      dockDef.key === "serial"
-                        ? e(SerialCard, {
-                            key: "serial-card",
-                            serial: serialState.serial,
-                            error: serialState.error,
-                            onChanged: serialState.reload,
-                          })
-                        : null,
-                      channelBlock(dockDef),
-                    ],
-                  ),
-                ]
               : null,
                 ],
           ),
