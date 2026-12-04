@@ -924,3 +924,15 @@ test("横轴按时间窗取点，窗口可选 2/5/10/30 秒与全部（S308）",
   assert.ok(CLIENT.includes('{ value: "0", label: "全部" }'), "支持看全部");
   assert.ok(CLIENT.includes("windowMs: waveCfg.windowMs,"), "调用处把配置传进画布");
 });
+
+test("编码切换同时影响发送与控制台已有行（S307）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes("function lineInEncoding(line, encoding)"), "有按编码改写行的函数");
+  assert.ok(CLIENT.includes("lineInEncoding(line, waveCfg.encoding)"), "控制台渲染时按当前编码改写");
+  assert.ok(CLIENT.includes("{ hex: true }"), "HEX 模式发送带 hex 标记");
+  assert.ok(CLIENT.includes("function utf8TextToHex(text)"), "原文能编成十六进制");
+  assert.ok(CLIENT.includes("function hexTextToUtf8(text)"), "十六进制能译回原文");
+  const SERIAL = readFileSync(new URL("../src/engine/serial.ts", import.meta.url), "utf8");
+  assert.ok(SERIAL.includes("export function parseHexText"), "服务端有十六进制解析");
+  assert.ok(SERIAL.includes("hex?: boolean"), "发送请求能带 hex 标记");
+});
