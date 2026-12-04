@@ -1074,6 +1074,7 @@ window.__ModuleLoader__.load({
   ".d32-wave-btn:disabled { opacity: 0.45; cursor: default; }",
   ".d32-wave-toggle { height: 22px; min-width: 44px; padding: 0 8px; font-family: var(--d32-ui-font); font-size: 11px; color: var(--vscode-descriptionForeground); background: transparent; border: 1px solid var(--d32-hair); border-radius: 3px; cursor: pointer; }",
   ".d32-wave-toggle[data-on='1'] { color: var(--vscode-button-foreground, #ffffff); background: var(--vscode-button-background, #0e639c); border-color: transparent; }",
+  ".d32-wave-port-desc { margin: 0 0 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
   ".d32-wave-hint { font-family: var(--d32-ui-font); font-size: 10.5px; color: var(--vscode-descriptionForeground); line-height: 1.45; }",
   ".d32-wave-note { padding: 6px 8px; font-family: var(--d32-ui-font); font-size: 10.5px; color: var(--vscode-inputValidation-infoForeground, var(--vscode-foreground)); background: var(--vscode-inputValidation-infoBackground, transparent); border: 1px solid var(--vscode-inputValidation-infoBorder, var(--d32-hair)); border-radius: 3px; }",
   ".d32-wave-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }",
@@ -4611,12 +4612,18 @@ function ensureDebugStyleTag() {
         e(
           "div",
           { style: { display: "flex", alignItems: "center", gap: "6px", flexWrap: "nowrap", marginTop: "2px" } },
-          e("input", {
-            value: port,
-            placeholder: ports.length > 0 ? ports.map((item) => item.port).join(" / ") : "COM3",
-            onChange: (event) => setPort(event.target.value),
-            style: Object.assign({}, debugStyles.input, { flex: "1 1 auto", minWidth: "0" }),
-          }),
+          e(
+            "select",
+            {
+              value: port,
+              title: ports.length > 0 ? portTitleOf(ports) : "点「刷新端口」列出本机串口",
+              onMouseDown: refreshPorts,
+              onChange: (event) => setPort(event.target.value),
+              style: Object.assign({}, debugStyles.input, { flex: "1 1 auto", minWidth: "0" }),
+            },
+            ports.length === 0 ? e("option", { value: port }, port === "" ? "未发现串口" : port) : null,
+            ports.map((item) => e("option", { key: portLabelOf(item), value: portLabelOf(item), title: portDetailOf(item) }, portLabelOf(item))),
+          ),
           e("input", {
             value: baudRate,
             placeholder: "115200",
@@ -4642,6 +4649,11 @@ function ensureDebugStyleTag() {
             : null,
         ),
         props.error ? e("div", { style: { color: "var(--d32-err)", marginTop: "4px" } }, String(props.error)) : null,
+        (() => {
+          const hit = ports.find((item) => portLabelOf(item) === port.trim().toUpperCase());
+          const detail = hit === undefined ? "" : portDetailOf(hit);
+          return detail === "" ? null : e("div", { className: "d32-wave-hint" }, detail);
+        })(),
         note === "" ? null : e("div", { style: { opacity: 0.75, marginTop: "4px" } }, note),
       );
     }
@@ -4649,6 +4661,18 @@ function ensureDebugStyleTag() {
     /* ------------------------------ 通道工作台（S292） ------------------------------ */
 
     /* 协议、常用波特率与通道配色先在前端写死：等 serialCapabilities() 就绪后再换成接口数据。 */
+    /* 串口下拉：名字给 <option>，设备描述给 title 与下方说明行（Windows 的 PnP Name 带 " (COM5)" 尾巴，显示前剥掉）。 */
+    const portLabelOf = (item) => String(item && item.port ? item.port : "");
+    const portDetailOf = (item) => {
+      const description = typeof (item && item.description) === "string" ? item.description.replace(/\s*\(COM\d+\)\s*$/u, "").trim() : "";
+      const identity = [item && item.vid, item && item.pid].filter((part) => typeof part === "string" && part !== "").join(":");
+      return [description, identity].filter((part) => part !== "").join(" · ");
+    };
+    const portTitleOf = (ports) =>
+      ports
+        .map((item) => portLabelOf(item) + (portDetailOf(item) === "" ? "" : " — " + portDetailOf(item)))
+        .join("\n");
+
     const WAVE_PROTOCOLS = [
       { key: "text", label: "文本", title: "每行一组数值，逗号或空白分隔" },
       { key: "binary", label: "二进制浮点", title: "小端 float32 流，帧尾 00 00 80 7F" },
@@ -4837,6 +4861,18 @@ function ensureDebugStyleTag() {
       useEffect(() => {
         refreshPorts();
       }, []);
+      // 插拔设备不一定发生在面板打开时：窗口重新获得焦点、或页签切回来时再扫一次。
+      useEffect(() => {
+        const rescan = () => {
+          refreshPorts();
+        };
+        window.addEventListener("focus", rescan);
+        document.addEventListener("visibilitychange", rescan);
+        return () => {
+          window.removeEventListener("focus", rescan);
+          document.removeEventListener("visibilitychange", rescan);
+        };
+      }, []);
       const openSerial = async () => {
         const baud = Number(cfg.baudRate);
         const result = await callApi("POST", "serial/open", {
@@ -4888,14 +4924,30 @@ function ensureDebugStyleTag() {
             e(
               "span",
               { className: "d32-wave-inline" },
-              e("input", {
-                value: cfg.port,
-                placeholder: ports.length > 0 ? ports.map((item) => item.port).join(" / ") : "COM3",
-                onChange: (event) => patch({ port: event.target.value }),
-                className: "d32-wave-input",
-              }),
-              e("button", { type: "button", className: "d32-wave-mini", onClick: refreshPorts, title: "列出可用串口" }, "刷新"),
+              e(
+                "select",
+                {
+                  className: "d32-wave-select",
+                  value: cfg.port,
+                  title: ports.length > 0 ? portTitleOf(ports) : "点「刷新」列出本机串口",
+                  onMouseDown: refreshPorts,
+                  onChange: (event) => patch({ port: event.target.value }),
+                },
+                ports.length === 0 ? e("option", { value: cfg.port }, cfg.port === "" ? "未发现串口" : cfg.port) : null,
+                ports.map((item) => e("option", { key: portLabelOf(item), value: portLabelOf(item), title: portDetailOf(item) }, portLabelOf(item))),
+              ),
+              e("button", { type: "button", className: "d32-wave-mini", onClick: refreshPorts, title: "重新检测串口" }, "刷新"),
             ),
+          ),
+          e(
+            "div",
+            { className: "d32-wave-hint d32-wave-port-desc" },
+            (() => {
+              const hit = ports.find((item) => portLabelOf(item) === cfg.port.trim().toUpperCase());
+              if (hit === undefined) return ports.length === 0 ? "没有检测到串口：插上板子后点「刷新」。" : "这个端口不在当前清单里。";
+              const detail = portDetailOf(hit);
+              return detail === "" ? "系统没有给出设备描述。" : detail;
+            })(),
           ),
           e(
             "div",

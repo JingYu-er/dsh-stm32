@@ -181,7 +181,17 @@ const answer = (url, requestBody) => {
     };
   }
   if (path === "/serial/ports") {
-    return { ok: true, serialPorts: { ports: [{ port: "COM3" }, { port: "COM7" }] } };
+    return {
+      ok: true,
+      serialPorts: {
+        ok: true,
+        message: "可用端口 2 个",
+        ports: [
+          { port: "COM3", description: "USB-SERIAL CH340 (COM3)", vid: "1A86", pid: "7523" },
+          { port: "COM7", description: "STMicroelectronics STLink Virtual COM Port (COM7)", vid: "0483", pid: "374B" },
+        ],
+      },
+    };
   }
   return { ok: true };
 };

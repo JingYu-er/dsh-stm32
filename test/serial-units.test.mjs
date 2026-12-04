@@ -4,7 +4,7 @@
 // 关键点：引擎是单会话 + 模块级状态，所以这里的用例顺序有意义（每个用例自己 open、afterEach 收尾）。
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -490,3 +490,12 @@ test("status：活着的孤儿桥能被指出来", async () => {
   }
 });
 
+
+test("S293 端口查询强制 UTF-8：中文设备名不能变乱码", () => {
+  const ENGINE = readFileSync(new URL("../src/engine/serial.ts", import.meta.url), "utf8");
+  const at = ENGINE.indexOf("function portQueryScript()");
+  assert.ok(at > 0, "portQueryScript 应存在");
+  const head = ENGINE.slice(at, at + 700);
+  assert.ok(head.includes("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8"), "查询脚本要先设 UTF-8 输出");
+  assert.ok(head.indexOf("OutputEncoding") < head.indexOf("Get-CimInstance"), "设编码要在读 WMI 之前");
+});

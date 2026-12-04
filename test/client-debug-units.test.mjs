@@ -840,3 +840,18 @@ test("S290 状态页只报状态，串口配置挪到通道页", () => {
   const cardAt = CLIENT.indexOf("e(SerialCard, {");
   assert.ok(dockAt > 0 && cardAt > dockAt, "串口配置卡要挂在通道页的串口页签下");
 });
+
+test("S293 串口端口自动检测：下拉列出设备，鼠标悬停给描述", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 端口控件必须是 select（输入框靠人记 COM 号，插拔后就错了）。
+  assert.ok(CLIENT.includes('className: "d32-wave-select",'), "通道页端口要用下拉");
+  assert.ok(CLIENT.includes("onMouseDown: refreshPorts,"), "点开下拉时要重新扫一遍端口");
+  assert.ok(CLIENT.includes("title: ports.length > 0 ? portTitleOf(ports)"), "下拉要带整份端口清单的 tooltip");
+  assert.ok(CLIENT.includes("d32-wave-port-desc"), "下拉下面要有一行当前设备描述");
+  assert.ok(CLIENT.includes('window.addEventListener("focus", rescan)'), "窗口回到前台要重扫");
+  // 描述里的 " (COM5)" 尾巴要剥掉，设备名与 VID:PID 用 · 连接。
+  const detail = CLIENT.indexOf("const portDetailOf = (item) => {");
+  assert.ok(detail > 0, "portDetailOf 应存在于模块级");
+  assert.ok(CLIENT.includes("replace(/\\s*\\(COM\\d+\\)\\s*$/u, \"\")"), "剥掉 (COMx) 尾巴");
+  assert.ok(CLIENT.includes('join(" · ")'), "设备名与 VID:PID 用 · 连接");
+});

@@ -550,6 +550,8 @@ let portCache: { key: string; at: number; value: PortEnumeration } | null = null
 /** PowerShell：拿端口名（权威）+ PnP 事实（VID/PID/序列号/位置）。 */
 function portQueryScript(): string {
   return [
+    // PowerShell 5.1 默认按 OEM 代码页写 stdout，中文设备名（"USB 串行设备"）会被读成乱码。
+    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
     "$ErrorActionPreference = 'SilentlyContinue'",
     "$items = @()",
     "foreach ($p in [System.IO.Ports.SerialPort]::GetPortNames()) {",
