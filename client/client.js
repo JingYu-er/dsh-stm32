@@ -5248,7 +5248,7 @@ function ensureDebugStyleTag() {
             { className: "d32-wave-row" },
             e("button", { type: "button", className: "d32-wave-toggle", "data-on": cfg.dtr === true ? "1" : "0", onClick: () => toggleSignal("dtr"), title: "切换 DTR" }, "DTR"),
             e("button", { type: "button", className: "d32-wave-toggle", "data-on": cfg.rts === true ? "1" : "0", onClick: () => toggleSignal("rts"), title: "切换 RTS" }, "RTS"),
-            e("button", { type: "button", className: "d32-wave-btn", onClick: () => sendSignals({ breakMs: 200 }), title: "把 TX 拉低 200 ms 再放开" }, "Break 200ms"),
+            e("button", { type: "button", className: "d32-wave-btn", onClick: () => sendSignals({ breakMs: 200 }), title: "把 TX 拉低 200 ms 再放开" }, "Break"),
           ),
         ]),
         block("sampling", "采样", [

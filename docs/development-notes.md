@@ -10155,3 +10155,13 @@ bridge.ps1  →  rx.raw.ndjson  →  readSerialRaw({fromOffset})  →  createWav
 - 手打字符在 `onChange` 里过滤成纯数字：`2a5b0000` → `250000`；从下拉里选则直接回填。
 
 验收：装置里量到框宽 165 px、`8` 个 option、输入过滤与回填都对；client 55 pass，全量 1298 pass。
+
+### 二百八十九、按钮上只写动作，时长放 tooltip（S313）
+
+「Break 200ms」把参数写进了标签，三个按钮并排时长短不一、也没必要让用户每次读一遍 200。
+
+- 标签改为 `Break`，200 ms 移进 `title`：「把 TX 拉低 200 ms 再放开」。
+- 行为不变，仍发送 `breakMs: 200`。
+- 判据：按钮文字只表达「做什么」，参数与副作用放 tooltip；相邻按钮宽度对齐。
+
+验收：装置里量到 `label === "Break"`、`title` 含 200 ms；client 55 pass。
