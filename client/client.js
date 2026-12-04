@@ -1081,9 +1081,7 @@ window.__ModuleLoader__.load({
   ".d32-wave-port-desc { margin: 0 0 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
   ".d32-wave-hint { font-family: var(--d32-ui-font); font-size: 10.5px; color: var(--vscode-descriptionForeground); line-height: 1.45; }",
   ".d32-wave-proto { display: flex; flex-direction: column; gap: 6px; }",
-  ".d32-wave-proto-body { display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; border: 1px solid var(--d32-line); background: var(--d32-bg); }",
-  ".d32-wave-proto-text { color: var(--d32-text-2); font-size: 12px; line-height: 1.55; }",
-  ".d32-wave-proto-eg { color: var(--d32-text-3); font-family: var(--d32-font-mono); font-size: 11px; line-height: 1.5; }",
+
   ".d32-wave-note { padding: 6px 8px; font-family: var(--d32-ui-font); font-size: 10.5px; color: var(--vscode-inputValidation-infoForeground, var(--vscode-foreground)); background: var(--vscode-inputValidation-infoBackground, transparent); border: 1px solid var(--vscode-inputValidation-infoBorder, var(--d32-hair)); border-radius: 3px; }",
   ".d32-wave-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }",
   ".d32-wave-seg > button { height: 24px; padding: 0 4px; font-family: var(--d32-ui-font); font-size: 11px; color: var(--vscode-descriptionForeground); background: transparent; border: 1px solid var(--d32-hair); border-radius: 3px; cursor: pointer; }",
@@ -4697,6 +4695,7 @@ function ensureDebugStyleTag() {
         example: "1.25,0.50,-0.30",
         detail: "每行一组数值，逗号或空白分隔；行首可带 *名字: 前缀。每行结束（\\n）才算一帧，所以一定要有换行。非数字的行（例如日志 T loops=…）会被整行丢弃。",
         extraExample: "*ADC:1.25,0.50,-0.30",
+        note: "必须每帧以换行结尾才算一帧；很多人以为发出去就行，其实是没换行。",
       },
       {
         key: "binary",
@@ -4704,6 +4703,7 @@ function ensureDebugStyleTag() {
         example: "3 通道：12 字节数据 + 4 字节帧尾",
         detail: "连续的 float32（每通道 4 字节，按通道顺序排）为一帧，帧尾固定 00 00 80 7F（float 的 0x7F800000）。解析器会先按尾部锁定通道数，通道数不符的帧直接丢弃，不会把后半截拼到下一帧。",
         extraExample: "1F 85 3F 00 00 00 00 3F ... 00 00 80 7F",
+        note: "上电瞬间可能收到半帧，会被丢弃，属正常。",
       },
       {
         key: "frame",
@@ -4711,6 +4711,7 @@ function ensureDebugStyleTag() {
         example: "5A 5A 03 0C 00 01 | 12 字节数据 | CRC16",
         detail: "帧头 5A 5A，随后是通道数（u8）、负载长度（u16 小端）、类型（u8，01 表示 float32）、负载、CRC16（u16 小端）。CRC16 用 CCITT-FALSE（初值 0xFFFF，多项式 0x1021），校验范围从 5A 5A 到负载末尾。校验失败时跳帧并计丢弃。",
         extraExample: "5A 5A 03 0C 00 01 1F 85 3F … 8A 2C",
+        note: "通道数、长度或 CRC16 任一不符，整帧丢弃。",
       },
       {
         key: "raw",
@@ -4718,9 +4719,18 @@ function ensureDebugStyleTag() {
         example: "无固定格式",
         detail: "不解码数值，只把收到的字节留在下边栏，适合看 HEX、验证协议的裸字节，或者固件还没定好格式时先确认「线通了」。波形区不会有曲线。",
         extraExample: "48 65 6C 6C 6F",
+        note: "只显示字节，不产生曲线。",
       },
     ];
     const protocolOf = (key) => WAVE_PROTOCOLS.find((item) => item.key === key) ?? WAVE_PROTOCOLS[0];
+
+    /** 悬停提示：格式说明 + 例子 + 注意事项，换行分隔，放进 select/option 的 title。 */
+    function protocolTip(item) {
+      const lines = [item.label, "", item.detail, "", "例：" + item.example];
+      if (item.extraExample !== undefined) lines.push("或：" + item.extraExample);
+      if (item.note !== undefined) lines.push("", "注意：" + item.note);
+      return lines.join("\n");
+    }
     const WAVE_BAUDS = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
     const WAVE_COLORS = ["#4fc3f7", "#ffb74d", "#81c784", "#e57373", "#ba68c8", "#4dd0e1", "#f06292", "#aed581"];
     const WAVE_GEAR_TABS = [
@@ -5067,21 +5077,12 @@ function ensureDebugStyleTag() {
               {
                 className: "d32-wave-select",
                 value: cfg.protocol,
-                title: protocolOf(cfg.protocol).detail,
+                title: protocolTip(protocolOf(cfg.protocol)),
                 onChange: (event) => patch({ protocol: event.target.value }),
               },
               WAVE_PROTOCOLS.map((item) =>
-                e("option", { key: item.key, value: item.key, title: item.detail }, item.label),
+                e("option", { key: item.key, value: item.key, title: protocolTip(item) }, item.label),
               ),
-            ),
-            e(
-              "div",
-              { className: "d32-wave-proto-body" },
-              e("div", { className: "d32-wave-proto-text" }, protocolOf(cfg.protocol).detail),
-              e("div", { className: "d32-wave-proto-eg" }, "例：" + protocolOf(cfg.protocol).example),
-              protocolOf(cfg.protocol).extraExample === undefined
-                ? null
-                : e("div", { className: "d32-wave-proto-eg" }, "或：" + protocolOf(cfg.protocol).extraExample),
             ),
           ),
         ),

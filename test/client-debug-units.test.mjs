@@ -902,7 +902,11 @@ test("协议改成下拉，带说明与示例（S302）", () => {
   assert.ok(CLIENT.includes("example: \"3 通道：12 字节数据 + 4 字节帧尾\""), "二进制协议给了示例");
   assert.ok(CLIENT.includes("extraExample: \"5A 5A 03 0C 00 01 1F 85 3F"), "自定义帧给了帧样例");
   assert.ok(CLIENT.includes('".d32-wave-proto {'), "下拉容器有样式");
-  assert.ok(CLIENT.includes("protocolOf(cfg.protocol).detail"), "说明跟着选择变");
+  assert.ok(CLIENT.includes("function protocolTip(item)"), "说明走 tooltip");
+  assert.ok(CLIENT.includes("title: protocolTip(protocolOf(cfg.protocol))"), "下拉的提示跟着选择变");
+  assert.ok(CLIENT.includes("title: protocolTip(item)"), "每个选项各有自己的提示");
+  assert.ok(!CLIENT.includes("d32-wave-proto-body"), "左栏不再常驻长段说明");
+  assert.ok(CLIENT.includes("注意："), "提示里带注意事项");
   assert.ok(CLIENT.includes('e("select", {') || CLIENT.includes('"select"'), "用 select 而不是按钮组");
 });
 
