@@ -5786,7 +5786,7 @@ function ensureDebugStyleTag() {
           const limit = Number(view.autoPoints);
           if (Number.isFinite(limit) && limit > 0 && list.length > limit) list = list.slice(list.length - limit);
         }
-        if (list.length > 2400) list = list.slice(list.length - 2400);
+        /* 不再按行数硬截断：绘制已按像素列降采样，截断会让任何窗口都变成「最近 2400 帧」（S320）。 */
         const gridStroke = (x1, y1, x2, y2, color, lineWidth) => {
           context.strokeStyle = color;
           context.lineWidth = lineWidth;
@@ -5907,6 +5907,7 @@ function ensureDebugStyleTag() {
           }
           t0 = Number(list[0][0]);
           t1 = Number(list[list.length - 1][0]);
+          if (typeof window !== "undefined") window.__waveAxis = { t0: Math.round(t0), t1: Math.round(t1), rows: list.length };
           const span = Math.max(1, t1 - t0);
           const mapX = (t) => padLeft + ((t - t0) / span) * plotWidth;
           const mapY = (value) => padTop + (1 - (value - minValue) / (maxValue - minValue)) * plotHeight;

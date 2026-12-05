@@ -1064,3 +1064,10 @@ test("帧数据不进 React state，画布自己 rAF 读 ref（S319）", () => {
   assert.ok(CLIENT.includes("const data = typeof dataOf === \"function\" ? dataOf() : null;"), "画布 rAF 里读 ref");
   assert.ok(CLIENT.includes("data.version !== seen"), "按版本号触发重绘");
 });
+
+test("视窗缩窄后横轴真的变窄：不再按 2400 行硬截断（S320）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(!CLIENT.includes('if (list.length > 2400) list = list.slice(list.length - 2400);'), "行数硬截断会让任何窗口都变成最近 2400 帧");
+  assert.ok(CLIENT.includes("t0 = Number(list[0][0]);"), "横轴仍取窗口首帧");
+  assert.ok(CLIENT.includes("if (win !== null && list.length > 2) {"), "窗口切片仍在");
+});
