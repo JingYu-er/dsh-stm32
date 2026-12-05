@@ -1123,3 +1123,24 @@ test("脏帧进不了画布：通道数不符、非有限值、时间倒流一�
   assert.ok(source.includes("dropped: dropped"), "守卫计数要透给工具栏");
   assert.ok(source.includes('" · 丢弃 " + String(props.dropped)'), "工具栏要显示丢弃数");
 });
+
+test("切走再切回：活动页记住、数据按 since 补齐（S328）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes('const ACTIVITY_KEY = "dsh-stm32:activity"'), "活动页要存档");
+  assert.ok(source.includes("window.localStorage.setItem(ACTIVITY_KEY, activity)"), "切换时写回");
+  assert.ok(source.includes("wave/snapshot?since="), "回来时要按 since 拉缓冲");
+  assert.ok(source.includes("limit="), "补齐要带条数上限");
+  const clears = source.match(/list: \[\], version: dataRef\.current\.version \+ 1/gu) ?? [];
+  assert.equal(clears.length, 1, "只有用户按清空时才允许清空，重连不许");
+});
+
+test("泵跟着串口走：打开启动、关闭停止，SSE 不再管泵（S328）", () => {
+  const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  const bridge = readFileSync(new URL("../src/engine/wave-bridge.ts", import.meta.url), "utf8");
+  assert.ok(api.includes("if (opened.ok) ensureWavePump(env);"), "打开串口后启动泵");
+  assert.ok(api.includes("if (closed.ok) stopWavePump();"), "关闭串口后停泵");
+  assert.ok(bridge.includes("export function ensureWavePump"), "要有幂等启动");
+  assert.ok(bridge.includes("export function stopWavePump"), "要有停止");
+  assert.ok(bridge.includes("export function waveSnapshotSince"), "要有按时间补齐");
+  assert.ok(bridge.includes("if (state.timer !== undefined) return;"), "重复启动不能叠定时器");
+});

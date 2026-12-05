@@ -113,22 +113,50 @@ async function pump(env: Record<string, string | undefined>): Promise<void> {
 }
 
 /** 打开泵：引用计数，最后一个订阅者断开后停。 */
-export function startWavePump(env: Record<string, string | undefined> = process.env): () => void {
-  state.subscribers += 1;
-  if (state.timer === undefined) {
+/* 泵的生命周期跟「串口是否打开」，不跟「有没有人看」（S328）：
+   面板一切走就没人订阅，但采集不该停——否则回来时中间那段数据永远是空的。 */
+export function ensureWavePump(env: Record<string, string | undefined> = process.env): void {
+  if (state.timer !== undefined) return;
     state.timer = setInterval(() => {
       void pump(env).catch((error: unknown) => {
         state.error = error instanceof Error ? error.message : String(error);
       });
     }, PUMP_MS);
     state.timer.unref?.();
+}
+
+/** 串口关掉时停泵。 */
+export function stopWavePump(): void {
+  if (state.timer !== undefined) {
+    clearInterval(state.timer);
+    state.timer = undefined;
   }
-  return () => {
-    state.subscribers = Math.max(0, state.subscribers - 1);
-    if (state.subscribers === 0 && state.timer !== undefined) {
-      clearInterval(state.timer);
-      state.timer = undefined;
-    }
+}
+
+/** 兜底入口：老代码里按订阅计数调用，这里退化成幂等启动。 */
+export function startWavePump(env: Record<string, string | undefined> = process.env): () => void {
+  ensureWavePump(env);
+  return () => {};
+}
+/** 从环形缓冲里取一段给刚回来的面板（S328）。 */
+export function waveSnapshotSince(since: number, limit: number): WaveRingSnapshot {
+  const snapshot = state.hub.snapshot();
+  const cap = Math.max(1, Math.round(limit));
+  const series: number[][] = [];
+  const count = snapshot.series.length;
+  for (let index = 0; index < count; index += 1) {
+    const value = snapshot.series[index];
+    if (value === undefined) continue;
+    if (since > 0 && snapshot.t0 + index * snapshot.dt < since) continue;
+    series.push(value);
+  }
+  const kept = series.length > cap ? series.slice(series.length - cap) : series;
+  const skip = series.length - kept.length;
+  return {
+    t0: snapshot.t0 + skip * snapshot.dt,
+    dt: snapshot.dt,
+    channels: snapshot.channels,
+    series: kept,
   };
 }
 

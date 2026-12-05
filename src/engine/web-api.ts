@@ -58,7 +58,7 @@ import {
   serialStatus,
   setSerialSignals,
 } from "./serial.js";
-import { pushWaveText, resetWave, startWavePump, subscribeWave, waveLines, wavePending, waveSnapshot, waveStatus, type WaveFrame } from "./wave-bridge.js";
+import { ensureWavePump, pushWaveText, resetWave, startWavePump, stopWavePump, subscribeWave, type WaveFrame, waveLines, wavePending, waveSnapshot, waveSnapshotSince, waveStatus } from "./wave-bridge.js";
 import { readInterrupts, setInterruptPriorities, setInterruptPriority } from "./interrupts.js";
 import { readIocSync } from "./ioc-sync.js";
 import { addWatches, clearWatches, listWatches, removeWatches } from "./watch-admin.js";
@@ -586,6 +586,7 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/serial/capabilities",
   WEB_API_PREFIX + "/wave/stream",
   WEB_API_PREFIX + "/wave/status",
+  WEB_API_PREFIX + "/wave/snapshot",
   WEB_API_PREFIX + "/wave/lines",
   WEB_API_PREFIX + "/wave/reset",
   WEB_API_PREFIX + "/schematic",
@@ -1609,6 +1610,7 @@ export async function handleWebApi(input: {
       ...extra.value,
       env,
     });
+    if (opened.ok) ensureWavePump(env);
     return ok({
       serial: {
         ok: opened.ok,
@@ -1624,6 +1626,7 @@ export async function handleWebApi(input: {
     const force = parsed.value.force;
     if (force !== undefined && typeof force !== "boolean") return fail(400, "force 必须是布尔值");
     const closed = await closeSerial({ ...(force === true ? { force: true } : {}), env });
+    if (closed.ok) stopWavePump();
     return ok({
       serial: {
         ok: closed.ok,
@@ -1655,6 +1658,13 @@ export async function handleWebApi(input: {
   }
   if (path === WEB_API_PREFIX + "/wave/status") {
     return ok({ wave: waveStatus() });
+  }
+  if (path === WEB_API_PREFIX + "/wave/snapshot") {
+    const rawSince = typeof query["since"] === "string" ? Number(query["since"]) : 0;
+    const rawLimit = typeof query["limit"] === "string" ? Number(query["limit"]) : 0;
+    const since = Number.isFinite(rawSince) && rawSince > 0 ? Math.round(rawSince) : 0;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.round(rawLimit) : 5000;
+    return ok({ wave: waveSnapshotSince(since, Math.min(50000, limit)) });
   }
   if (path === WEB_API_PREFIX + "/wave/lines") {
     const rawAfter = typeof query["after"] === "string" ? Number(query["after"]) : 0;
@@ -1802,7 +1812,8 @@ export function openWaveStream(request: any, response: any, options: { dt?: numb
   const dt = Math.min(WAVE_DT_MAX, Math.max(WAVE_DT_MIN, Math.round(raw)));
   let closed = false;
   let buffered: WaveFrame[] = [];
-  const stopPump = startWavePump();
+  ensureWavePump();
+  const stopPump = () => {};
   /* RTT 源：不经过串口字节流，直接按固定间隔取一次 RTT 记录喂进总线。 */
   const rttTimer =
     options.source === "rtt"
