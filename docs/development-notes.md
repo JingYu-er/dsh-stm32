@@ -10299,3 +10299,22 @@ client 56 pass。
 验收（对照装置，真实渲染）：进「通道」页 uPlot 挂载成功（1 个 canvas、无兜底 canvas、无异常文本），8 通道曲线正常绘制，左栏「通道」清单与实时速率同步。
 
 回归：新增 1 条测试（加载器指向 vendor 单文件、`setUplotApi(() => api)` 存在且旧写法不存在、无 uPlot 时保留 canvas 兜底、挂载点常驻）；client 62 pass，全量 **1305 pass / 0 fail**，包体护栏通过。
+## 二百九十九、换了 uPlot 还是卡：两个「每帧都重算」的源头（S323）
+
+用户反馈「特别特别卡」，截图里 X 轴刻度挤成一串 8 位毫秒数字（`179644872700179644872800…`），曲线也糊成一片。两个问题同源：**每渲染一次就重算一遍全量数据**，以及刻度文本太长。
+
+判断依据：
+
+1. `useEffect` 的数据依赖里写了 `frames`。`frames` 是从 ref 里取出来的数组，每次渲染都是新引用（`framesKey` 才是版本号），于是鼠标动一下、菜单开合都会让这个 effect 重跑：整窗口 5 万行重新切、重新组 `Float64Array`、再 `plot.setData` 一次。这就是「点点鼠标也卡」的原因。
+2. X 轴 `values` 用 `tick - aimWindow().t0` 拼 `ms`。绝对时间戳是 13 位，六个刻度就是 78 个字符，底部 padding 只有 22 px，直接糊成一片；而且 `aimWindow()` 在首帧可能返回 `null`，退化成 `tick - tick = 0`，于是整排都是 `0.00 s`。
+
+改法：
+
+- 数据 effect 的依赖改成 `[framesKey, channelCount, uplotApi, view.kind, size.width]`，`framesKey` 是唯一触发器；注释里写明「frames 引用每次都新，别拿它当依赖」。
+- 灌数据前先按桶取 min/max 抽稀到 `maxPoints = clamp(width*2, 800, 6000)`：uPlot 自己会抽稀，但让我们每批只拷 6000 点 × 9 列，比 5 万点轻一个量级。
+- X 刻度改成相对秒、两位小数，起点取 **uPlot 自己的 `scales.x.min`**（不依赖组件状态，绘制时机怎么变都一致）；底部 padding 22 → 34，轴 `size: 22`，刻度不再被裁。
+- Y 轴刻度保留 `view.yDecimals`。
+
+验收（对照装置，真实渲染）：X 轴显示 `0.00 s / 20.00 s / … / 120.00 s`，不再重叠；连续 120 帧间隔 median/p95/max 全 **17 ms**；8 通道曲线清晰可辨。
+
+回归：全量 1305 pass（本轮无新增测试，改动集中在绘制参数与 effect 依赖；uPlot 加载与降级已有测试覆盖）。

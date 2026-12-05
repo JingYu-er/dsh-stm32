@@ -6077,7 +6077,7 @@ function ensureDebugStyleTag() {
           {
             width: width,
             height: height,
-            padding: [16, 46, 22, 46],
+            padding: [16, 46, 34, 46],
             legend: { show: false },
             scales: { x: { time: false }, y: {} },
             axes: [
@@ -6086,7 +6086,12 @@ function ensureDebugStyleTag() {
                 grid: { stroke: "rgba(255,255,255,0.10)", width: 1 },
                 ticks: { stroke: "rgba(255,255,255,0.10)", width: 1 },
                 font: axisFont,
-                values: (plotSelf, ticks) => ticks.map((tick) => waveNumber(tick - (aimWindow() === null ? 0 : aimWindow().t0), view.xDecimals) + (view.useTimeline === false ? "" : " ms")),
+                size: 22,
+                values: (plotSelf, ticks) => ticks.map((tick) => {
+                  // 用 uPlot 自己的可见范围算起点：不依赖组件状态，绘制时机怎么变都一致。
+                  const base = plotSelf.scales.x.min;
+                  return waveNumber((tick - base) / 1000, 2) + " s";
+                }),
               },
               {
                 stroke: "rgba(255,255,255,0.55)",
@@ -6139,6 +6144,33 @@ function ensureDebugStyleTag() {
           }
           if (end - start + 1 >= 2) list = list.slice(start, end + 1);
         }
+        /* uPlot 自己也会抽稀，但整表 5 万点 × 8 通道每批都拷一遍太重：先按桶取 min/max。 */
+        const maxPoints = Math.max(800, Math.min(6000, Math.round(Math.max(1, size.width) * 2)));
+        if (list.length > maxPoints) {
+          const buckets = Math.max(1, Math.floor(maxPoints / 2));
+          const step = list.length / buckets;
+          const thin = [];
+          for (let b = 0; b < buckets; b += 1) {
+            const from = Math.floor(b * step);
+            const to = Math.min(list.length, Math.floor((b + 1) * step));
+            if (to <= from) continue;
+            let lo = Infinity;
+            let hi = -Infinity;
+            let loRow = null;
+            let hiRow = null;
+            let firstRow = list[from];
+            for (let i = from; i < to; i += 1) {
+              const v = Number(list[i][1]);
+              if (!Number.isFinite(v)) continue;
+              if (v < lo) { lo = v; loRow = list[i]; }
+              if (v > hi) { hi = v; hiRow = list[i]; }
+            }
+            if (loRow === null) thin.push(firstRow);
+            else if (loRow === hiRow) thin.push(loRow);
+            else thin.push(loRow, hiRow);
+          }
+          if (thin.length >= 2) list = thin;
+        }
         const xs = new Float64Array(list.length);
         const columns = [];
         for (let index = 0; index < Math.max(1, channelCount); index += 1) columns.push(new Float64Array(list.length));
@@ -6153,7 +6185,8 @@ function ensureDebugStyleTag() {
         plot.setData([xs].concat(columns));
         if (win !== null) plot.setScale("x", { min: win.t0, max: win.t1 });
         if (yWin !== null) plot.setScale("y", { min: yWin.y0, max: yWin.y1 });
-      }, [framesKey, frames, channelCount, uplotApi, view.kind]);
+      // frames 每次渲染都会是新的数组引用，但它只随 framesKey 变；用 framesKey 当唯一触发器，避免鼠标一动就重灌 5 万点。
+      }, [framesKey, channelCount, uplotApi, view.kind, size.width]);
 
       const screenshot = () => {
         const plot = uplotRef.current;
