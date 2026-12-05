@@ -887,16 +887,8 @@ test("串口一开自动开常驻通道，空态提示分三层（S297）", () =
   assert.ok(CLIENT.includes('taps.toggle("serial", true)'), "自动开 serial tap");
   assert.ok(CLIENT.includes("串口已打开，但一个字节都没收到"), "没字节时提示查波特率与固件");
   assert.ok(CLIENT.includes("但没有一行是数值"), "有行无数值时指出格式");
-  assert.ok(CLIENT.includes("lineCount: consoleLines.length"), "行数传给画布");
+  assert.ok(CLIENT.includes("lineCount: (wave.streamLines.length > 0"), "行数传给画布（S331 起取自 SSE 行）");
   assert.ok(CLIENT.includes("演示固件先发 o 才开始流"), "告诉用户演示固件要发 o");
-});
-
-test("控制台的行走 /wave/lines，画布拿到真实行数（S298）", () => {
-  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(CLIENT.includes('callApi("GET", "wave/lines?after="'), "按游标增量取行");
-  assert.ok(CLIENT.includes("lineCount: consoleLines.length"), "行数传给画布");
-  assert.ok(!CLIENT.includes('capacity: waveCfg.capacity,\n                        lineCount'), "lineCount 不能挂在控制台上");
-  assert.ok(CLIENT.includes("consoleLines.length > 0 ? consoleLines : (tails.serial ?? [])"), "总线有行就优先用它");
 });
 
 test("协议改成下拉，带说明与示例（S302）", () => {
@@ -1124,16 +1116,6 @@ test("脏帧进不了画布：通道数不符、非有限值、时间倒流一�
   assert.ok(source.includes('" · 丢弃 " + String(props.dropped)'), "工具栏要显示丢弃数");
 });
 
-test("切走再切回：活动页记住、数据按 since 补齐（S328）", () => {
-  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(source.includes('const ACTIVITY_KEY = "dsh-stm32:activity"'), "活动页要存档");
-  assert.ok(source.includes("window.localStorage.setItem(ACTIVITY_KEY, activity)"), "切换时写回");
-  assert.ok(source.includes("wave/snapshot?since="), "回来时要按 since 拉缓冲");
-  assert.ok(source.includes("limit="), "补齐要带条数上限");
-  const clears = source.match(/list: \[\], version: dataRef\.current\.version \+ 1/gu) ?? [];
-  assert.equal(clears.length, 1, "只有用户按清空时才允许清空，重连不许");
-});
-
 test("泵跟着串口走：打开启动、关闭停止，SSE 不再管泵（S328）", () => {
   const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
   const bridge = readFileSync(new URL("../src/engine/wave-bridge.ts", import.meta.url), "utf8");
@@ -1152,4 +1134,14 @@ test("切回来从零开始：连上先发 backfill，客户端直接并进缓�
   assert.ok(api.includes("waveSnapshotSince(0, waveStatus().capacity"), "backfill 取整个缓冲");
   assert.ok(client.includes('if (payload.type === "backfill")'), "客户端要认 backfill");
   assert.ok(client.includes("previous.length === 0 ? clean : previous.concat(clean)"), "并进已有缓冲，不清空");
+});
+
+test("视图状态要能在切页签后恢复，而且不被预设冲掉（S331）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('"dsh-stm32:wave-view:" + String(projectDir)'), "视图状态按工程落盘");
+  assert.ok(client.includes('viewStoreKey + ":canvas"'), "滑块与 Y 窗也按工程落盘");
+  assert.ok(client.includes("if (presetRef.current === props.windowMs) return;"), "预设只在换了预设时生效");
+  assert.ok(client.includes("waveViewRestoredRef"), "恢复要早于落盘");
+  assert.ok(!client.includes("wave/lines"), "旧的轮询行通路已删");
+  assert.ok(!client.includes("wave/snapshot?"), "旧的 HTTP 补齐已删");
 });

@@ -4877,25 +4877,6 @@ function ensureDebugStyleTag() {
         pendingRef.current = [];
         rateRef.current = { at: Date.now(), frames: 0 };
         setRate(0);
-        /* 补齐离开期间的数据：最多取缓冲上限，服务端会截断。 */
-        void callApi(
-          "GET",
-          "wave/snapshot?since=" + String(resumeAt) + "&limit=" + String(Math.max(100, Math.round(Number(capacityRef.current) || 50000))),
-        ).then((snapshot) => {
-          if (!alive || snapshot.ok !== true) return;
-          const wave = snapshot.value?.wave ?? {};
-          const series = Array.isArray(wave.series) ? wave.series : [];
-          if (series.length === 0) return;
-          /* 服务端给的每一行已经是 [t, ch0, ch1, …]（S328 修正：原来这里又拼了一次时间，行被喂成 [t, t, …]）。 */
-          const filled = series
-            .map((values) => (Array.isArray(values) ? values.map((item) => Number(item)) : []))
-            .filter((row) => row.length >= 2 && Number.isFinite(row[0]));
-          const previous = dataRef.current.list;
-          const merged = previous.concat(filled);
-          const limit = Math.max(100, Math.round(Number(capacityRef.current) || 50000));
-          dataRef.current = { list: merged.length > limit ? merged.slice(merged.length - limit) : merged, version: dataRef.current.version + 1 };
-          setCount(dataRef.current.list.length);
-        });
         const accept = (payload) => {
           if (payload === null || typeof payload !== "object") return;
           if (payload.type === "meta") {
@@ -5612,6 +5593,32 @@ function ensureDebugStyleTag() {
       const [winFrac, setWinFrac] = useState(null);
       const [yWin, setYWin] = useState(null);
       const [autoY, setAutoY] = useState(true);
+      /* 滑块与 Y 窗也按工程记住（S331）：切页签是重新挂载，不存就一直回到默认。 */
+      const viewStoreKey = String(props.viewKey ?? "");
+      const viewRestoredRef = React.useRef(false);
+      useEffect(() => {
+        if (viewStoreKey === "") return;
+        try {
+          const raw = window.localStorage.getItem(viewStoreKey + ":canvas");
+          if (typeof raw !== "string" || raw === "") return;
+          const saved = JSON.parse(raw);
+          if (saved === null || typeof saved !== "object") return;
+          if (saved.winFrac !== undefined) setWinFrac(saved.winFrac);
+          if (saved.yWin !== undefined) setYWin(saved.yWin);
+          if (saved.autoY !== undefined) setAutoY(saved.autoY === true);
+        } catch (error) {
+          /* 存档坏了就当没有。 */
+        }
+        window.setTimeout(() => { viewRestoredRef.current = true; }, 0);
+      }, [viewStoreKey]);
+      useEffect(() => {
+        if (viewStoreKey === "" || viewRestoredRef.current !== true) return;
+        try {
+          window.localStorage.setItem(viewStoreKey + ":canvas", JSON.stringify({ winFrac: winFrac, yWin: yWin, autoY: autoY }));
+        } catch (error) {
+          /* 存不下就算了。 */
+        }
+      }, [viewStoreKey, winFrac, yWin, autoY]);
       const yExtentRef = React.useRef(null);
       const drawKeyRef = React.useRef("");
       const panRef = React.useRef(null);
@@ -5631,15 +5638,18 @@ function ensureDebugStyleTag() {
         if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) return null;
         return { t0: lo, t1: hi };
       }, [frames]);
-      /* 预设（2/5/10/30 秒、全部）只在被选中或首次有数据时换算成一次占比。 */
+      /* 预设换了才换算一次占比。这里**不能**依赖「有没有数据」：
+         一旦数据到达就重置，会把用户拖过的窗口、以及 S331 从存档恢复的窗口一起冲掉。 */
       const hasExtent = extent !== null;
+      const presetRef = React.useRef(props.windowMs);
       useEffect(() => {
         if (!hasExtent || extent === null) return;
+        if (presetRef.current === props.windowMs) return;
+        presetRef.current = props.windowMs;
         const span = extent.t1 - extent.t0;
         const windowMs = Number(props.windowMs) || 0;
         const width = windowMs > 0 && span > windowMs ? windowMs / span : 1;
         setWinFrac({ a: 1 - width, b: 1 });
-        // 只在预设或「有没有数据」变化时换算：数据继续增长不应再动视窗。
       }, [props.windowMs, hasExtent]);
 
       /* 视窗 = 整条历史里的一个占比区间：滑块位置固定，数据变长时窗口同比后移（S317）。 */
@@ -6878,34 +6888,6 @@ function ensureDebugStyleTag() {
       };
       const taps = useChannelTaps(3000);
       const serialState = useSerialState(4000);
-      /* 控制台的行直接读波形总线的文本环（S298）：不依赖事件流，也就不会因为没开会话而空。 */
-      const [consoleLines, setConsoleLines] = useState([]);
-      const waveLinesRef = React.useRef(0);
-      useEffect(() => {
-        /* 面板的串口状态可能已经过期（例如另一个窗口关掉了端口）——轮询不跟它走，
-           否则会话一关，下边栏就冻在最后几行。 */
-        if (document.visibilityState === "hidden") return undefined;
-        let alive = true;
-        const pull = async () => {
-          const result = await callApi("GET", "wave/lines?after=" + String(waveLinesRef.current));
-          if (alive !== true || result.ok !== true) return;
-          const value = result.value ?? {};
-          const fresh = Array.isArray(value.lines) ? value.lines.map((item) => String(item)) : [];
-          waveLinesRef.current = Number(value.next) || waveLinesRef.current;
-          if (fresh.length > 0) {
-            setConsoleLines((previous) => {
-              const next = previous.concat(fresh);
-              return next.length > 400 ? next.slice(next.length - 400) : next;
-            });
-          }
-        };
-        void pull();
-        const timer = window.setInterval(() => { void pull(); }, 700);
-        return () => {
-          alive = false;
-          window.clearInterval(timer);
-        };
-      }, [serialState.serial]);
       /* 波形页要靠常驻通道才有「行」可看（S297）：串口一开就把 serial tap 打开，只开一次。 */
       const serialTapArmedRef = React.useRef(false);
       useEffect(() => {
@@ -6979,6 +6961,29 @@ function ensureDebugStyleTag() {
         grid: true,
         hidden: {},
       });
+      /* 视图状态按工程记在本机（S331）：切走再回来，滑块窗口、Y 窗、自适应都还在。 */
+      const waveViewKey = "dsh-stm32:wave-view:" + String(projectDir);
+      /* 先恢复、后落盘：两段 effect 同帧执行，顺序反了就会把存档覆盖成默认值（S331）。 */
+      const waveViewRestoredRef = React.useRef(false);
+      useEffect(() => {
+        try {
+          const raw = window.localStorage.getItem(waveViewKey);
+          if (typeof raw !== "string" || raw === "") return;
+          const saved = JSON.parse(raw);
+          if (saved !== null && typeof saved === "object") setWaveView((previous) => Object.assign({}, previous, saved));
+        } catch (error) {
+          /* 存档坏了就当没有，不因为一段坏 JSON 打不开面板。 */
+        }
+        window.setTimeout(() => { waveViewRestoredRef.current = true; }, 0);
+      }, [waveViewKey]);
+      useEffect(() => {
+        if (waveViewRestoredRef.current !== true) return;
+        try {
+          window.localStorage.setItem(waveViewKey, JSON.stringify(waveView));
+        } catch (error) {
+          /* 存不下就算了：视图状态丢了不影响采数。 */
+        }
+      }, [waveViewKey, waveView]);
       const waveDtTimer = React.useRef(null);
       const updateWaveCfg = useCallback((next) => {
         setWaveCfg((previous) => {
@@ -7321,7 +7326,7 @@ function ensureDebugStyleTag() {
             { key: "editor", className: "d32-editor", style: { flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", minHeight: 0 } },
             [
             activity === "channels"
-              ? e(WaveCanvas, {
+              ? e(WaveCanvas, { viewKey: waveViewKey,
                   key: "wave",
                   getData: wave.getData,
                   channelCount: wave.channelCount,
@@ -7334,7 +7339,7 @@ function ensureDebugStyleTag() {
                   serialOpen: waveCfg.source !== "rtt" && serialState.serial !== null && serialState.serial.open === true,
                 windowMs: waveCfg.windowMs,
                   packetCount: wave.packetCount,
-                  lineCount: consoleLines.length,
+                  lineCount: (wave.streamLines.length > 0 ? wave.streamLines.length : (tails.serial ?? []).length),
                   view: waveView,
                   onView: updateWaveView,
                   onToggleChannel: toggleWaveChannel,
@@ -7495,7 +7500,7 @@ function ensureDebugStyleTag() {
                   waveConsoleOpen
                     ? e(WaveConsole, {
                         key: "wave-console",
-                        lines: (wave.streamLines.length > 0 ? wave.streamLines : consoleLines.length > 0 ? consoleLines : (tails.serial ?? [])).map((line) =>
+                        lines: (wave.streamLines.length > 0 ? wave.streamLines : (tails.serial ?? [])).map((line) =>
                           lineInEncoding(line, waveCfg.encoding),
                         ),
                         capacity: waveCfg.capacity,
