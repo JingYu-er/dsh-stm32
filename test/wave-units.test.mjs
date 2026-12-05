@@ -398,3 +398,23 @@ test("hub: 同一块里的多帧按间隔摊开时间（S302）", () => {
   const gaps = [times[1] - times[0], times[2] - times[1]];
   assert.ok(gaps.every((gap) => gap > 0 && gap < 40), "间隔合理");
 });
+
+test("补齐快照给的是「一行一帧」，不是每通道一条数组（S329）", async () => {
+  const bridge = await import("../lib/engine/wave-bridge.js");
+  bridge.resetWave();
+  bridge.setWaveProtocol("text");
+  bridge.pushWaveText("1,2\n3,4\n5,6\n");
+  const snapshot = bridge.waveSnapshotSince(0, 10);
+  assert.equal(snapshot.channels, 2);
+  assert.equal(snapshot.series.length, 3);
+  for (const row of snapshot.series) {
+    assert.equal(row.length, 3, "每行必须是 [t, ch0, ch1]");
+    assert.ok(Number.isFinite(row[0]) && Number.isFinite(row[1]) && Number.isFinite(row[2]));
+  }
+  assert.deepEqual(snapshot.series.map((row) => [row[1], row[2]]), [[1, 2], [3, 4], [5, 6]]);
+  assert.equal(snapshot.t0, snapshot.series[0][0], "t0 必须等于第一行的时间");
+  const tail = bridge.waveSnapshotSince(0, 2);
+  assert.equal(tail.series.length, 2, "limit 要按尾部截断");
+  assert.deepEqual([tail.series[1][1], tail.series[1][2]], [5, 6]);
+  bridge.resetWave();
+});

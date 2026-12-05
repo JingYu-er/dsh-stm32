@@ -139,25 +139,27 @@ export function startWavePump(env: Record<string, string | undefined> = process.
   return () => {};
 }
 /** 从环形缓冲里取一段给刚回来的面板（S328）。 */
-export function waveSnapshotSince(since: number, limit: number): WaveRingSnapshot {
+/** 从环形缓冲里取一段给刚回来的面板（S328）。返回的是「一行一帧」：`[t, ch0, ch1, …]`。 */
+export function waveSnapshotSince(since: number, limit: number): { t0: number; dt: number; channels: number; series: number[][] } {
   const snapshot = state.hub.snapshot();
-  const cap = Math.max(1, Math.round(limit));
-  const series: number[][] = [];
-  const count = snapshot.series.length;
+  const channels = snapshot.channels;
+  const first = snapshot.series[0];
+  const count = first === undefined ? 0 : first.length;
+  const rows: number[][] = [];
   for (let index = 0; index < count; index += 1) {
-    const value = snapshot.series[index];
-    if (value === undefined) continue;
-    if (since > 0 && snapshot.t0 + index * snapshot.dt < since) continue;
-    series.push(value);
+    const t = snapshot.t0 + index * snapshot.dt;
+    if (since > 0 && t < since) continue;
+    const row: number[] = [t];
+    for (let channel = 0; channel < channels; channel += 1) {
+      const column = snapshot.series[channel];
+      row.push(column === undefined ? Number.NaN : (column[index] ?? Number.NaN));
+    }
+    rows.push(row);
   }
-  const kept = series.length > cap ? series.slice(series.length - cap) : series;
-  const skip = series.length - kept.length;
-  return {
-    t0: snapshot.t0 + skip * snapshot.dt,
-    dt: snapshot.dt,
-    channels: snapshot.channels,
-    series: kept,
-  };
+  const cap = Math.max(1, Math.round(limit));
+  const kept = rows.length > cap ? rows.slice(rows.length - cap) : rows;
+  const t0 = kept.length > 0 ? (kept[0]?.[0] ?? 0) : 0;
+  return { t0, dt: snapshot.dt, channels, series: kept };
 }
 
 /** 订阅增量帧；返回取消函数。 */
