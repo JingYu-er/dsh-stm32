@@ -10333,3 +10333,19 @@ client 56 pass。
 验收（对照装置）：进「通道」页后 `.d32-wave-uplot` 与内部 `.u-wrap` 高度一致（465 px），无多余 `.u-wrap`（只有 1 个），没有回落成 canvas；容器高度变化后画布跟着变，不再叠出第二块。
 
 教训：拿 `getBoundingClientRect` 的尺寸当 React 依赖，等于让「布局抖动」驱动「销毁重建」。第三方内核有 `setSize`/`resize` 就用它，别重建。
+## 三百零一、曲线有数、控制台只有 T loops：两路数据各走各的（S325）
+
+用户报「上面有曲线，下面却只有 `T loops=`、`S uart tx ok`、`→ 1`，看不到单片机发的那串数字」。
+
+判断依据：控制台的行有两条来源——优先 `/wave/lines` 轮询（S298 加的、读服务端 400 行环），拿不到就退回事件流的 `channel:serial` 尾巴（S295 的兜底）。而 `channel:serial` 是通道监听器按「状态行」过滤出来的，只含 `T loops=` 这类行；数值行本来就不在它里面。所以出现这个组合，说明轮询那一路返回空：`after` 游标与环的 seq 一旦不同步（重开端口、reset、进程重启），就会一直取不到新行，直到面板重载。
+
+改法：**别开第二条通道，行跟着批一起走**。
+
+- 服务端 `openWaveStream()` 里为每个连接维护 `sentLineSeq`，每次推 `{type:"batch"}` 时附上这一批新增的文本行（`lines`，最多 120 条，没有就不带字段）。
+- 客户端 `useWaveStream` 收到 batch 时把 `lines` 收进 `pendingLinesRef`，与帧一起在 rAF flush 里更新 `streamLines`；`reset()` 一并清空。
+- 控制台取行顺序改成：`wave.streamLines`（SSE）→ `consoleLines`（旧轮询兜底）→ `tails.serial`（事件流兜底）。
+
+验收（对照装置，真实渲染）：底部控制台 118 行，交替出现 `T loops=228 led=1 mode=1` 与 `1.00,0.50,-0.50`，说明数值行确实跟着 SSE 到了控制台。
+
+教训：同一个「面板要看的东西」不要拆成两条独立通道——一条断了另一条会悄悄接上，表现成「数据看起来不对」而不是报错。
+

@@ -99,7 +99,7 @@ const waveStreamResponse = (url, init) => {
           frames.push(row);
         }
         tick += 4;
-        push({ type: "batch", frames: frames });
+        push({ type: "batch", frames: frames, lines: ["T loops=" + String(tick) + " led=1 mode=1", (tick % 2 === 0 ? "1.00,0.50,-0.50" : "*ADC:1.00,0.50,-0.50")] });
       }, dt);
       if (init && init.signal) {
         if (init.signal.aborted) stop();
