@@ -10194,3 +10194,18 @@ bridge.ps1  →  rx.raw.ndjson  →  readSerialRaw({fromOffset})  →  createWav
 - 判据：**交互只改状态，绘制只读状态**；任何一个手势都不许直接调画布参数。
 
 client 56 pass。
+
+### 二百九十二、卡顿不是「数据没到」，是每批都整表重算（S316）
+
+用户报「图像刷新会很卡，好像是数据接收出问题了」。读代码即可排除接收侧：`useWaveStream` 每批都做 `setFrames(prev.concat(incoming).slice(-capacity))`，`WaveCanvas` 的绘制 effect 没有依赖数组、每次渲染整表 filter 50k 行并重画 8 条曲线，`WaveConsole` 每批重建 400 行并逐行转码。200 fps 下每秒 4 次整表拷贝 + 30 次全量重画，主线程被吃满，表现就是「卡」和「像是收不到数据」。
+
+四处改法：
+
+1. 批次合并：`pendingRef` 收增量，`requestAnimationFrame` 里一次 flush，最多约 30 次 setState/秒。
+2. 画布切片从尾向前走，走到窗口左界即停，代价是 O(可见点数) 而不是 O(总帧数)。
+3. 控制台 `visible` 用 `useMemo` 只随 `lines/clearAt/showRx/showTx` 重算，最多画 200 行。
+4. 绘制加 `drawKey` 门：尺寸、帧数、末帧时间、视窗、Y 窗、autoY、类型、点数、网格、字号、隐藏位、协议与状态都没变就直接 return。
+
+对照装置里把 stub 改成 8 通道、Δt 调到 20 ms（= 200 fps）实测：7716 帧时仍是「实时 · 200 Hz」，连续 180 帧间隔 median/p95/max 全为 17 ms，`longtask` 0 条；把缓冲压到 3000 让裁剪每批都发生，仍是 17 ms、0 条长任务。
+
+教训：波形这类高频数据流，不要在「每批数据」上触发完整 React 渲染；把「累积」和「呈现」分成两条路径，前者用 ref，后者用 rAF。

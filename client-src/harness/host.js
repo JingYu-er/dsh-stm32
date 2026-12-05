@@ -82,7 +82,7 @@ const waveStreamResponse = (url, init) => {
           /* 已关闭 */
         }
       };
-      push({ type: "meta", channels: 3 });
+      push({ type: "meta", channels: 8 });
       timer = setInterval(() => {
         if (protocol === "raw") {
           tick += 1;
@@ -92,12 +92,11 @@ const waveStreamResponse = (url, init) => {
         const frames = [];
         for (let step = 0; step < 4; step += 1) {
           const phase = (tick + step) / 9;
-          frames.push([
-            Math.round((tick + step) * dt),
-            Math.round(Math.sin(phase) * 120) / 100 + 0.1,
-            Math.round(Math.sin(phase * 2 + 0.6) * 60) / 100,
-            Math.round(Math.sin(phase * 0.5 + 1.2) * 180) / 100,
-          ]);
+          const row = [Math.round((tick + step) * dt)];
+          for (let c = 0; c < 8; c += 1) {
+            row.push(Math.round(Math.sin(phase * (1 + c * 0.5) + c) * (120 + c * 10)) / 100);
+          }
+          frames.push(row);
         }
         tick += 4;
         push({ type: "batch", frames: frames });
