@@ -37,6 +37,9 @@ copyFileSync(join(root, "client", "client.js"), join(out, "client.js"));
 copyFileSync(join(root, "client", "vendor", "cm6", "cm6.min.js"), join(out, "cm6.min.js"));
 copyFileSync(join(root, "client", "vendor", "codicons", "codicon.css"), join(out, "codicon.css"));
 copyFileSync(join(root, "client", "vendor", "codicons", "codicon.ttf"), join(out, "codicon.ttf"));
+// uPlot 走 <script>/<link> 直接引，file:// 下由 loader 先看 window.uPlot（S322）。
+copyFileSync(join(root, "client", "vendor", "uplot", "uPlot.iife.min.js"), join(out, "uplot.js"));
+copyFileSync(join(root, "client", "vendor", "uplot", "uPlot.min.css"), join(out, "uplot.css"));
 
 const html = `<!doctype html>
 <html lang="zh-CN">
@@ -78,6 +81,8 @@ const html = `<!doctype html>
   </div>
 </div>
 <script src="react.js?v=${stamp}"></script>
+<link rel="stylesheet" href="uplot.css">
+<script src="uplot.js"></script>
 <script src="cm6.min.js"></script>
 <script>
   /* 宿主那个输入框是 Lexical：DOM 上直接改文字会被它的模型覆盖，只有 paste 事件才算数（S253）。

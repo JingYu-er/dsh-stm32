@@ -1078,3 +1078,15 @@ test("窗口右端要裁、绘制要 clip，越界采样不许画到轴外（S32
   assert.ok(CLIENT.includes("context.rect(padLeft, padTop, plotWidth, plotHeight);"), "绘制前裁到绘图区");
   assert.ok(CLIENT.includes("context.restore();"), "裁完要还原");
 });
+
+test("波形画布换成 uPlot 内核，加载失败要退回内置 canvas（S322）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.match(CLIENT, /function loadUplot\(/u, "要有 uPlot 的加载器");
+  assert.ok(CLIENT.includes("uplot/uPlot.iife.min.js"), "加载器要指向 vendor 的单文件");
+  assert.ok(CLIENT.includes("uplot/uPlot.min.css"), "样式也要走 /static");
+  // setState 收到函数会当 updater 调用，uPlot 构造函数本身是函数，必须包一层。
+  assert.ok(CLIENT.includes("setUplotApi(() => api)"), "uPlot 实例不能直接塞进 setState");
+  assert.ok(!CLIENT.includes("setUplotApi(api)"), "直接塞会被 React 当 updater 调用");
+  assert.ok(CLIENT.includes('uplotApi === null\n          ? e("canvas"'), "没有 uPlot 时要有 canvas 兜底");
+  assert.ok(CLIENT.includes('className: "d32-wave-uplot"'), "uPlot 的挂载点要一直在（切回 canvas 时也不能塌）");
+});

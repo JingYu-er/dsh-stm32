@@ -10279,3 +10279,23 @@ client 56 pass。
 实测（装置内派发真实 PointerEvent）：右端拖到 45%，`__waveAxis.t1` 收到窗口右界，窗口内 1571 行，绘制 1.7 ms，画面上不再有轴外的线。
 
 顺带说明：全窗口下每像素列塞进几十个样本，min/max 画出来是密实的带，这是降采样的正常形态；要看波形形状把窗口收到 1 秒以内。
+## 二百九十八、画布换成 uPlot：一个 setState 的坑（S322）
+
+判断：自研的 canvas 绘制已经能跑到 0.6 ms/帧，但「专业感」差在坐标轴、十字光标、降采样这些细节上，继续堆代码不如换内核。选 uPlot（MIT、1.6.32、单文件 IIFE 51 KB、自带 min/max 降采样），与 CodeMirror 6 同一套 vendoring 路径。
+
+做法：
+
+- `client/vendor/uplot/` 放 `uPlot.iife.min.js`、`uPlot.min.css`、`LICENSE`（`npm pack uplot` 取的原文件）。
+- `loadUplot()` 先认 `window.uPlot`（对照装置直接 `<script>` 引入），否则走 `/static?path=uplot/…`；失败只 reject，`WaveCanvas` 继续用内置 canvas，面板不会因为换库整块挂掉。
+- 只替换绘制层：`uplotApi(...)` 建实例，数据 effect 里按 `win.t0/t1` 切片后 `setData` + `setScale`；滑块、拖拽、Ctrl/Shift 滚轮、Y 位置条全部保留（它们只算窗口，与绘制解耦）。
+- 轴刻度用 `values` 把毫秒映射成 `1234 ms`，`legend: { show: false }` 因为左栏已有通道清单。
+
+踩的坑：
+
+1. **`setUplotApi(api)` 把 uPlot 当成了 updater**。React 的 `setState` 收到函数参数会当「更新函数」调用，而 uPlot 构造函数本身就是函数，于是它被以 `(prevState)` 调用 → `Cannot read properties of null (reading 'mode')`，整块面板被兜底。修法 `setUplotApi(() => api)`。判断依据：堆栈里 `en (uplot.js)` ← `Xt` ← `eu` ← `Object.useState` ← `WaveCanvas`，即崩在 React 的 useState 内部，而不是我们的构造调用里。
+2. **只加 `try/catch` 抓不到**。第一反应是在构造处包 try/catch 并记 `window.__uplotErr`，结果该值一直是 null——因为异常发生在 React 的 setState 内部，根本不在那个 try 里。教训：报错位置要看堆栈的第一帧，不要凭「最像的那行代码」猜。
+3. **兜底画布会被 unmount**。uPlot 实例就绪时 `uplotApi === null ? <canvas> : null` 会把 canvas 摘掉；但挂载点 `div` 必须常驻，否则来回切换时定位错乱。
+
+验收（对照装置，真实渲染）：进「通道」页 uPlot 挂载成功（1 个 canvas、无兜底 canvas、无异常文本），8 通道曲线正常绘制，左栏「通道」清单与实时速率同步。
+
+回归：新增 1 条测试（加载器指向 vendor 单文件、`setUplotApi(() => api)` 存在且旧写法不存在、无 uPlot 时保留 canvas 兜底、挂载点常驻）；client 62 pass，全量 **1305 pass / 0 fail**，包体护栏通过。
