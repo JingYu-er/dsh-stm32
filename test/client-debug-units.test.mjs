@@ -1055,3 +1055,12 @@ test("绘制按像素列取 min/max，点数不随采样率增长（S318）", ()
   assert.ok(CLIENT.includes("if (total > budget * 2) {"), "超出预算才降采样");
   assert.ok(CLIENT.includes("window.__waveDraw = {"), "绘制耗时留了可读的口子");
 });
+
+test("帧数据不进 React state，画布自己 rAF 读 ref（S319）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes("const dataRef = React.useRef({ list: [], version: 0 });"), "帧数据放 ref");
+  assert.ok(!CLIENT.includes("setFrames("), "不应再有 setFrames");
+  assert.ok(CLIENT.includes("getData: () => dataRef.current,"), "对外给读数据的口");
+  assert.ok(CLIENT.includes("const data = typeof dataOf === \"function\" ? dataOf() : null;"), "画布 rAF 里读 ref");
+  assert.ok(CLIENT.includes("data.version !== seen"), "按版本号触发重绘");
+});

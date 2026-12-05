@@ -10233,3 +10233,20 @@ client 56 pass。
 装置里实测（8 通道、Δt=20 ms 即 200 fps、缓冲 3000 帧打满）：`__waveDraw` = 0.7–1.5 ms，`rows` 2400，`width` 410；连续 120 帧间隔 median/p95/max 全 17 ms，`longtask` 0 条。
 
 还没对齐的：数据仍然走「SSE → React state → 整树渲染」。真正的 1:1 做法是把帧搬进 `Float32Array` 环形缓冲，由 rAF 直接读缓冲绘制，React 只保留计数（下一步）。
+
+### 二百九十五、数据通路与渲染通路分开：帧不进 React（S319）
+
+参考工具 1 ms 的 Δt 也丝滑，原因是它把「数据到达」与「重绘」解耦：数据进环形缓冲，绘制由固定计时器驱动。我们这边原来每批帧都 `setState`，整块通道页（左栏配置 + 工具栏 + 控制台 + 画布）跟着重渲染——采样率越高、树越大，越卡，跟串口收没收到数据无关。
+
+改法：`useWaveStream` 里帧数据搬进 `dataRef = { list, version }`，每批只改 ref；React 只保留计数（`count`/`lastRow`/`rate`），在 800 ms 的速率块里更新一次。`WaveCanvas` 自己起一个 `requestAnimationFrame` 循环比较 `version`，变了才重渲染自己这一棵子树。
+
+装置实测（8 通道、Δt=20 ms 即 200 Hz、窗口「全部」）：
+
+| 指标 | 值 |
+| --- | --- |
+| 单次绘制 `__waveDraw.ms` | 0.3–0.6 ms（rows 532–2400、画布 410 px） |
+| 连续 150 帧间隔 median / p95 / max | 17 / 17 / 17 ms |
+| `longtask` | 0 条 |
+| 帧数推进 | 476 → 4676 帧，页面无卡顿 |
+
+剩下的开销只剩绘制本身，而绘制已被「每像素列 min/max」限住（S318）。
