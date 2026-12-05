@@ -1048,3 +1048,10 @@ test("时间轴双滑块、Y 自适应、拖拽平移与 Ctrl/Shift 滚轮缩放
   assert.ok(CLIENT.includes('className: "d32-wave-ybar"'), "有纵向位置条（方案 B）");
   assert.ok(CLIENT.includes("yExtentRef.current = { y0: minValue, y1: maxValue };"), "满量程记给位置条");
 });
+
+test("绘制按像素列取 min/max，点数不随采样率增长（S318）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes("const budget = Math.max(2, Math.round(plotWidth));"), "按像素宽度定预算");
+  assert.ok(CLIENT.includes("if (total > budget * 2) {"), "超出预算才降采样");
+  assert.ok(CLIENT.includes("window.__waveDraw = {"), "绘制耗时留了可读的口子");
+});
