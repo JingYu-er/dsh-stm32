@@ -1859,6 +1859,13 @@ export function openWaveStream(request: any, response: any, options: { dt?: numb
   if (typeof response.write === "function") response.write(": connected\n\n");
   const snapshot = waveSnapshot();
   write({ type: "meta", channels: snapshot.channels, dt, protocol: waveStatus().protocol });
+  /* 连上先补一段历史：切页回来不该从零开始（S330）。容量就是面板的缓冲上限。 */
+  {
+    const backfill = waveSnapshotSince(0, waveStatus().capacity || 50000);
+    if (backfill.series.length > 0) {
+      write({ type: "backfill", channels: backfill.channels, dt: backfill.dt, frames: backfill.series });
+    }
+  }
   let sentLineSeq = 0;
   const unsubscribe = subscribeWave((frames) => {
     buffered = buffered.concat(frames);

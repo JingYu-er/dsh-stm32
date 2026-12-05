@@ -4906,6 +4906,20 @@ function ensureDebugStyleTag() {
             setChannelCount(channelsRef.current);
             return;
           }
+          if (payload.type === "backfill") {
+            const rows = Array.isArray(payload.frames) ? payload.frames : [];
+            const clean = rows
+              .map((values) => (Array.isArray(values) ? values.map((item) => Number(item)) : []))
+              .filter((row) => row.length >= 2 && Number.isFinite(row[0]));
+            if (clean.length === 0) return;
+            const previous = dataRef.current.list;
+            const merged = previous.length === 0 ? clean : previous.concat(clean);
+            const limit = Math.max(100, Math.round(Number(capacityRef.current) || 50000));
+            dataRef.current = { list: merged.length > limit ? merged.slice(merged.length - limit) : merged, version: dataRef.current.version + 1 };
+            setCount(dataRef.current.list.length);
+            setChannelCount(Number(payload.channels) || channelsRef.current);
+            return;
+          }
           if (payload.type !== "batch") return;
           if (Array.isArray(payload.lines)) pendingLinesRef.current = pendingLinesRef.current.concat(payload.lines.map((item) => String(item)));
           if (Array.isArray(payload.frames) !== true) return;

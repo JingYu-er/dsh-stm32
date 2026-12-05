@@ -1144,3 +1144,12 @@ test("泵跟着串口走：打开启动、关闭停止，SSE 不再管泵（S328
   assert.ok(bridge.includes("export function waveSnapshotSince"), "要有按时间补齐");
   assert.ok(bridge.includes("if (state.timer !== undefined) return;"), "重复启动不能叠定时器");
 });
+
+test("切回来从零开始：连上先发 backfill，客户端直接并进缓冲（S330）", () => {
+  const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(api.includes('write({ type: "backfill"'), "服务端连上要发 backfill");
+  assert.ok(api.includes("waveSnapshotSince(0, waveStatus().capacity"), "backfill 取整个缓冲");
+  assert.ok(client.includes('if (payload.type === "backfill")'), "客户端要认 backfill");
+  assert.ok(client.includes("previous.length === 0 ? clean : previous.concat(clean)"), "并进已有缓冲，不清空");
+});
