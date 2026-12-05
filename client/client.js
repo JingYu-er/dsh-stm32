@@ -4805,9 +4805,11 @@ function ensureDebugStyleTag() {
       let bad = 0;
       let backwards = 0;
       let previous = lastT;
-      const expect = Math.max(2, Math.round(Number(channels) || 0) + 1);
+      const channelsKnown = Number(channels) > 0;
+      const expect = channelsKnown ? Math.round(Number(channels)) + 1 : 0;
       for (const row of rows) {
-        if (!Array.isArray(row) || row.length !== expect) { bad += 1; continue; }
+        if (!Array.isArray(row) || row.length < 2) { bad += 1; continue; }
+        if (expect > 0 && row.length !== expect) { bad += 1; continue; }
         const t = Number(row[0]);
         if (!Number.isFinite(t)) { bad += 1; continue; }
         let ok = true;
@@ -4879,6 +4881,8 @@ function ensureDebugStyleTag() {
           if (payload.type === "meta") {
             channelsRef.current = Number(payload.channels) || 0;
             lastTimeRef.current = null;
+            guardRef.current = { bad: 0, backwards: 0 };
+            setDropped(0);
             setChannelCount(channelsRef.current);
             return;
           }
@@ -4894,6 +4898,7 @@ function ensureDebugStyleTag() {
               bad: guardRef.current.bad + checked.bad,
               backwards: guardRef.current.backwards + checked.backwards,
             };
+            setDropped(guardRef.current.bad + guardRef.current.backwards);
           }
           if (incoming.length === 0 && pendingLinesRef.current.length === 0) return;
           if (incoming.length === 0) {

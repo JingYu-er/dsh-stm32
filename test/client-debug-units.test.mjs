@@ -1115,6 +1115,11 @@ test("脏帧进不了画布：通道数不符、非有限值、时间倒流一�
   assert.equal(checked.bad, 2, "非有限值 1 条 + 通道数不符 1 条");
   assert.equal(checked.backwards, 1, "时间倒流 1 条");
   assert.equal(checked.lastT, 15, "游标跟到最后一个被接收的时间");
+  /* 通道数还没到（meta 未达）时不能按 0 卡列数，否则整批帧都会被判成脏帧（S327）。 */
+  const unknown = fn(rows, 0, null);
+  assert.equal(unknown.kept.length, 5, "通道数未知时只按列数<2、非有限、倒流来卡");
+  assert.equal(unknown.bad, 1, "只剩非有限值那 1 条");
+  assert.equal(unknown.backwards, 1, "时间倒流仍要拦");
   assert.ok(source.includes("dropped: dropped"), "守卫计数要透给工具栏");
   assert.ok(source.includes('" · 丢弃 " + String(props.dropped)'), "工具栏要显示丢弃数");
 });
