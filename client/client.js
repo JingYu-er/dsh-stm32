@@ -4798,6 +4798,30 @@ function ensureDebugStyleTag() {
      * 通道数据流（S292）：按 SSE 契约读 wave/stream，帧结构 [t, v0, v1, ...]。
      * t 由服务端给，前端只负责按容量裁剪与暂停；暂停时继续读流但不追加。
      */
+    /* 数据守卫（S326）：脏帧不许进画布——通道数不符、含非有限值、时间倒流，一律丢掉并计数。
+       以前这类帧会被直接画出来，表现为「跨轴的乱线」，看不出是哪来的。 */
+    function sanitizeWaveRows(rows, channels, lastT) {
+      const kept = [];
+      let bad = 0;
+      let backwards = 0;
+      let previous = lastT;
+      const expect = Math.max(2, Math.round(Number(channels) || 0) + 1);
+      for (const row of rows) {
+        if (!Array.isArray(row) || row.length !== expect) { bad += 1; continue; }
+        const t = Number(row[0]);
+        if (!Number.isFinite(t)) { bad += 1; continue; }
+        let ok = true;
+        for (let index = 1; index < row.length; index += 1) {
+          if (!Number.isFinite(Number(row[index]))) { ok = false; break; }
+        }
+        if (!ok) { bad += 1; continue; }
+        if (previous !== null && t <= previous) { backwards += 1; continue; }
+        previous = t;
+        kept.push(row);
+      }
+      return { kept, bad, backwards, lastT: previous };
+    }
+    
     function useWaveStream(options) {
       /* 帧数据不进 React state：每批只改这个 ref，React 只管计数（S319）。 */
       const dataRef = React.useRef({ list: [], version: 0 });
@@ -4815,6 +4839,10 @@ function ensureDebugStyleTag() {
       /* 文本行也从这条流里来：曲线能到、控制台不到，说明另外那路轮询不可靠（S325）。 */
       const [streamLines, setStreamLines] = useState([]);
       const pendingLinesRef = React.useRef([]);
+      const channelsRef = React.useRef(0);
+      const lastTimeRef = React.useRef(null);
+      const guardRef = React.useRef({ bad: 0, backwards: 0 });
+      const [dropped, setDropped] = useState(0);
       const pausedRef = React.useRef(false);
       pausedRef.current = paused;
       const capacityRef = React.useRef(options.capacity);
@@ -4849,14 +4877,24 @@ function ensureDebugStyleTag() {
         const accept = (payload) => {
           if (payload === null || typeof payload !== "object") return;
           if (payload.type === "meta") {
-            setChannelCount(Number(payload.channels) || 0);
+            channelsRef.current = Number(payload.channels) || 0;
+            lastTimeRef.current = null;
+            setChannelCount(channelsRef.current);
             return;
           }
           if (payload.type !== "batch") return;
           if (Array.isArray(payload.lines)) pendingLinesRef.current = pendingLinesRef.current.concat(payload.lines.map((item) => String(item)));
           if (Array.isArray(payload.frames) !== true) return;
           if (pausedRef.current) return;
-          const incoming = payload.frames.filter((row) => Array.isArray(row) && row.length >= 2 && Number.isFinite(Number(row[0])));
+          const checked = sanitizeWaveRows(payload.frames, channelsRef.current, lastTimeRef.current);
+          const incoming = checked.kept;
+          lastTimeRef.current = checked.lastT;
+          if (checked.bad > 0 || checked.backwards > 0) {
+            guardRef.current = {
+              bad: guardRef.current.bad + checked.bad,
+              backwards: guardRef.current.backwards + checked.backwards,
+            };
+          }
           if (incoming.length === 0 && pendingLinesRef.current.length === 0) return;
           if (incoming.length === 0) {
             if (flushRef.current === 0) {
@@ -4879,6 +4917,7 @@ function ensureDebugStyleTag() {
           const elapsed = now - rateRef.current.at;
           if (elapsed >= 800) {
             setRate(Math.round((rateRef.current.frames * 1000) / Math.max(1, elapsed) * 10) / 10);
+            setDropped(guardRef.current.bad + guardRef.current.backwards);
             rateRef.current = { at: now, frames: 0 };
             const snapshot = dataRef.current.list;
             setCount(snapshot.length);
@@ -4961,6 +5000,7 @@ function ensureDebugStyleTag() {
         callApi("POST", "wave/reset", {});
       }, []);
       return {
+        dropped: dropped,
         streamLines: streamLines,
         getData: () => dataRef.current,
         count: count,
@@ -6652,7 +6692,8 @@ function ensureDebugStyleTag() {
             e(
               "span",
               { className: "d32-wave-progress-text" },
-              String(used) + " / " + String(capacity) + " · " + (props.paused === true ? "暂停" : String(props.rate ?? 0) + " Hz"),
+              String(used) + " / " + String(capacity) + " · " + (props.paused === true ? "暂停" : String(props.rate ?? 0) + " Hz") +
+                (Number(props.dropped ?? 0) > 0 ? " · 丢弃 " + String(props.dropped) : ""),
             ),
           ),
           e("span", { className: "d32-wave-tb-sep" }),
@@ -7414,6 +7455,7 @@ function ensureDebugStyleTag() {
                     onView: updateWaveView,
                     paused: wave.paused,
                     rate: wave.rate,
+                    dropped: wave.dropped,
                     frameCount: wave.count,
                     consoleOpen: waveConsoleOpen,
                     onToggleConsole: () => setWaveConsoleOpen(waveConsoleOpen !== true),

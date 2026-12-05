@@ -1093,3 +1093,28 @@ test("波形画布换成 uPlot 内核，加载失败要退回内置 canvas（S32
   assert.ok(CLIENT.includes("plot.setSize("), "容器变了要 setSize，不要重建实例");
   assert.ok(CLIENT.includes('className: "d32-wave-uplot"'), "uPlot 的挂载点要一直在（切回 canvas 时也不能塌）");
 });
+
+test("脏帧进不了画布：通道数不符、非有限值、时间倒流一律丢弃并计数（S326）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = source.indexOf("function sanitizeWaveRows");
+  assert.ok(start > 0, "client/client.js 要有 sanitizeWaveRows");
+  const end = source.indexOf("function useWaveStream", start);
+  const body = source.slice(start, end);
+  const fn = new Function(body + "\nreturn sanitizeWaveRows;")();
+  const rows = [
+    [10, 1, 2],
+    [11, 1, 2],
+    [12, 1, 2],
+    [11.5, 1, 2],
+    [13, 1, Number.NaN],
+    [14, 1],
+    [15, 1, 2],
+  ];
+  const checked = fn(rows, 2, null);
+  assert.equal(checked.kept.length, 4, "只留 4 条干净的（含 15 那条）");
+  assert.equal(checked.bad, 2, "非有限值 1 条 + 通道数不符 1 条");
+  assert.equal(checked.backwards, 1, "时间倒流 1 条");
+  assert.equal(checked.lastT, 15, "游标跟到最后一个被接收的时间");
+  assert.ok(source.includes("dropped: dropped"), "守卫计数要透给工具栏");
+  assert.ok(source.includes('" · 丢弃 " + String(props.dropped)'), "工具栏要显示丢弃数");
+});
