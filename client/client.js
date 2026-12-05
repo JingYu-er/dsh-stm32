@@ -5780,7 +5780,15 @@ function ensureDebugStyleTag() {
             if (!(Number.isFinite(t) && t >= win.t0)) break;
             cut = i;
           }
-          if (right - cut + 1 >= 2) list = list.slice(cut, right + 1);
+          let end = right;
+          for (let i = cut; i <= right; i += 1) {
+            const t = Number(list[i][0]);
+            if (!(Number.isFinite(t) && t <= win.t1)) {
+              end = i - 1;
+              break;
+            }
+          }
+          if (end - cut + 1 >= 2) list = list.slice(cut, end + 1);
         }
         if (view.autoPoints !== "off") {
           const limit = Number(view.autoPoints);
@@ -5912,6 +5920,10 @@ function ensureDebugStyleTag() {
           const mapX = (t) => padLeft + ((t - t0) / span) * plotWidth;
           const mapY = (value) => padTop + (1 - (value - minValue) / (maxValue - minValue)) * plotHeight;
           /* 每像素列取 min/max：点数被像素宽度限住，与采样率无关（S318）。 */
+          context.save();
+          context.beginPath();
+          context.rect(padLeft, padTop, plotWidth, plotHeight);
+          context.clip();
           const trace = (index) => {
             context.beginPath();
             const total = list.length;
@@ -5985,6 +5997,7 @@ function ensureDebugStyleTag() {
             context.lineJoin = "round";
             context.stroke();
           }
+          context.restore();
           yMin = minValue;
           yMax = maxValue;
         }

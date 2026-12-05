@@ -1071,3 +1071,10 @@ test("视窗缩窄后横轴真的变窄：不再按 2400 行硬截断（S320）"
   assert.ok(CLIENT.includes("t0 = Number(list[0][0]);"), "横轴仍取窗口首帧");
   assert.ok(CLIENT.includes("if (win !== null && list.length > 2) {"), "窗口切片仍在");
 });
+
+test("窗口右端要裁、绘制要 clip，越界采样不许画到轴外（S321）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(CLIENT.includes("if (!(Number.isFinite(t) && t <= win.t1)) {"), "右端按 win.t1 收尾");
+  assert.ok(CLIENT.includes("context.rect(padLeft, padTop, plotWidth, plotHeight);"), "绘制前裁到绘图区");
+  assert.ok(CLIENT.includes("context.restore();"), "裁完要还原");
+});
