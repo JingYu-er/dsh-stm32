@@ -1087,6 +1087,9 @@ test("波形画布换成 uPlot 内核，加载失败要退回内置 canvas（S32
   // setState 收到函数会当 updater 调用，uPlot 构造函数本身是函数，必须包一层。
   assert.ok(CLIENT.includes("setUplotApi(() => api)"), "uPlot 实例不能直接塞进 setState");
   assert.ok(!CLIENT.includes("setUplotApi(api)"), "直接塞会被 React 当 updater 调用");
-  assert.ok(CLIENT.includes('uplotApi === null\n          ? e("canvas"'), "没有 uPlot 时要有 canvas 兜底");
+  // 没有 uPlot、或布局高度还没量出来（< 40px）时，必须退回内置 canvas。
+  assert.ok(CLIENT.includes('uplotApi === null || size.height < 40'), "没有 uPlot 或高度未知时要退回 canvas");
+  assert.ok(CLIENT.includes('? e("canvas"'), "要有 canvas 兜底分支");
+  assert.ok(CLIENT.includes("plot.setSize("), "容器变了要 setSize，不要重建实例");
   assert.ok(CLIENT.includes('className: "d32-wave-uplot"'), "uPlot 的挂载点要一直在（切回 canvas 时也不能塌）");
 });
