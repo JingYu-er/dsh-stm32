@@ -1156,3 +1156,17 @@ test("协议下拉只留短名，括号内容进 tooltip（S333）", () => {
   assert.equal(hints.length, 4, "每项都带短说明");
   assert.ok(client.includes('item.label + (item.shortHint !== undefined ? "（" + item.shortHint + "）" : "")'), "tooltip 首行拼回括号说明");
 });
+
+test("采样三项的说明挪进 label 的 tooltip，不再各占一行（S338）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const field = (key, label, control, hint)"), "field 支持第 4 个参数");
+  assert.ok(client.includes("title: hint !== undefined ? hint : null"), "hint 进 label 的 title");
+  for (const text of [
+    "服务端往面板推数据的间隔",
+    "每通道环形缓冲的帧数上限",
+    "画布最多画多少个点",
+  ]) {
+    assert.ok(!client.includes('e("div", { className: "d32-wave-hint" }, "' + text), "这行说明不再单独渲染：" + text);
+    assert.ok(client.includes(text), "tooltip 文案还在：" + text);
+  }
+});
