@@ -169,7 +169,13 @@ export function createWaveHub(options: WaveHubOptions): WaveHub {
       if (next === protocol) return;
       protocol = next;
       decoder = createDecoder(protocol);
-      /* 换协议只换解码器：已解出的帧保留，之后的新字节按新协议解（S336）。 */
+      /* 换协议清缓存（S337）：旧帧按旧协议解出、列宽与新通道数未必一致，留着只会画出错图；
+         但读偏移不回退（S336），否则旧字节会被按新协议重解一遍。 */
+      store = makeStore(store.capacity);
+      pending = [];
+      frames = 0;
+      dropped = 0;
+      recent = [];
     },
 
     getProtocol(): WaveProtocol {

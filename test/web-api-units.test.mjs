@@ -1629,3 +1629,9 @@ test("协议要从连接上带到总线，否则切协议解码器不换（S334�
   assert.ok(routes.includes('url.query.protocol'), "路由读查询串里的 protocol");
   assert.ok(routes.includes("{ dt: Number.isFinite(dt) ? dt : 50, source, protocol }"), "路由把 protocol 传下去");
 });
+
+test("一帧都解不出时也要把文本行送给控制台（S337）", () => {
+  const api = fs.readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  assert.ok(api.includes("if (frames.length === 0 && tail.lines.length === 0)"), "没有帧但有行时不能提前 return");
+  assert.ok(api.indexOf("const tail = waveLines(sentLineSeq);") < api.indexOf("if (frames.length === 0 && tail.lines.length === 0)"), "先取行再判断");
+});

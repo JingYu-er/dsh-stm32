@@ -1864,13 +1864,14 @@ export function openWaveStream(request: any, response: any, options: { dt?: numb
   const timer = setInterval(() => {
     if (closed) return;
     const frames = buffered.length > 0 ? buffered.splice(0, buffered.length) : wavePending();
-    if (frames.length === 0) {
+    /* 文本行与协议无关（S337）：即使一帧都解不出（协议对不上、或是原始字节），
+       只要收到过字节就要把行送给控制台。先取行，再决定要不要发。 */
+    const tail = waveLines(sentLineSeq);
+    sentLineSeq = tail.next;
+    if (frames.length === 0 && tail.lines.length === 0) {
       if (typeof response.write === "function") response.write(": ping\n\n");
       return;
     }
-    /* 同一批里带上新增的文本行：控制台与曲线共用一条连接，不再靠另一路轮询。 */
-    const tail = waveLines(sentLineSeq);
-    sentLineSeq = tail.next;
     write({
       type: "batch",
       frames: frames.map((frame) => [Math.round(frame.t), ...frame.ch]),
