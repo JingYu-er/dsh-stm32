@@ -1145,3 +1145,14 @@ test("视图状态要能在切页签后恢复，而且不被预设冲掉（S331�
   assert.ok(!client.includes("wave/lines"), "旧的轮询行通路已删");
   assert.ok(!client.includes("wave/snapshot?"), "旧的 HTTP 补齐已删");
 });
+
+test("协议下拉只留短名，括号内容进 tooltip（S333）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const block = client.slice(client.indexOf("const WAVE_PROTOCOLS"), client.indexOf("const WAVE_BAUDS"));
+  const labels = block.match(/label: "[^"]*"/gu) ?? [];
+  assert.equal(labels.length, 4, "四个协议标签都在");
+  for (const item of labels) assert.ok(!item.includes("（"), "标签里不再带括号：" + item);
+  const hints = block.match(/shortHint: "[^"]*"/gu) ?? [];
+  assert.equal(hints.length, 4, "每项都带短说明");
+  assert.ok(client.includes('item.label + (item.shortHint !== undefined ? "（" + item.shortHint + "）" : "")'), "tooltip 首行拼回括号说明");
+});
