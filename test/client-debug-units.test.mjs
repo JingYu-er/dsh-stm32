@@ -1170,3 +1170,11 @@ test("采样三项的说明挪进 label 的 tooltip，不再各占一行（S338�
     assert.ok(client.includes(text), "tooltip 文案还在：" + text);
   }
 });
+
+test("波形页能把区间发给对话：取数 + 渲染 + 统计表（S340）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("wave/range?render=1"), "要真的走区间取数并出图");
+  assert.ok(client.includes('"发区间"'), "工具栏要有入口");
+  assert.ok(client.includes('callApi("POST", "chat/send"'), "发到主对话");
+  assert.ok(client.includes("| 通道 | min | max | mean | rms |"), "带统计表，agent 不用再问");
+});
