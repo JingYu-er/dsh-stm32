@@ -418,3 +418,14 @@ test("补齐快照给的是「一行一帧」，不是每通道一条数组（S3
   assert.deepEqual([tail.series[1][1], tail.series[1][2]], [5, 6]);
   bridge.resetWave();
 });
+
+test("换协议要连缓冲一起清，旧协议的帧不许留在环里（S335）", () => {
+  const hub = createWaveHub({ protocol: "text", capacity: 100 });
+  hub.pushBytes(new TextEncoder().encode("1,2\n3,4\n5,6\n"), 1000);
+  assert.equal(hub.take().length, 3, "文本先解出三帧");
+  hub.setProtocol("binary");
+  assert.equal(hub.snapshot().series.length, 0, "换协议后旧帧清空");
+  assert.equal(hub.stats().frames, 0, "帧计数归零");
+  hub.pushBytes(new TextEncoder().encode("1,2\n"), 1200);
+  assert.equal(hub.take().length, 0, "文本字节在二进制协议下不解帧");
+});
