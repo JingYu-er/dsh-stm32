@@ -18,6 +18,7 @@ import type {
   WaveFrame,
   WaveProtocol,
   WaveRingSnapshot,
+  WaveSegment,
 } from "./types.js";
 
 /** 默认保留 50000 帧。 */
@@ -93,10 +94,19 @@ interface RingStore {
   count: number;
   times: Float64Array;
   columns: Float32Array[];
+  /** 每格属于哪种协议，按 WAVE_PROTOCOLS 下标存（S339）。 */
+  protocols: Uint8Array;
 }
 
 function makeStore(capacity: number): RingStore {
-  return { capacity, head: 0, count: 0, times: new Float64Array(capacity), columns: [] };
+  return {
+    capacity,
+    head: 0,
+    count: 0,
+    times: new Float64Array(capacity),
+    columns: [],
+    protocols: new Uint8Array(capacity),
+  };
 }
 
 /** 升序取出环形缓冲里的 [时刻, 各通道值]。 */
@@ -113,6 +123,13 @@ function drainStore(store: RingStore): { t: number; ch: number[] }[] {
   return out;
 }
 
+function protocolCode(protocol: WaveProtocol): number {
+  const index = WAVE_PROTOCOLS_ORDER.indexOf(protocol);
+  return index < 0 ? 0 : index;
+}
+
+const WAVE_PROTOCOLS_ORDER: readonly WaveProtocol[] = ["text", "binary", "frame", "raw"];
+
 function writeStore(store: RingStore, frame: WaveFrame): void {
   while (store.columns.length < frame.ch.length) {
     const column = new Float32Array(store.capacity);
@@ -121,6 +138,7 @@ function writeStore(store: RingStore, frame: WaveFrame): void {
   }
   const index = store.head;
   store.times[index] = frame.t;
+  store.protocols[index] = protocolCode(frame.protocol ?? "text");
   for (let i = 0; i < store.columns.length; i += 1) {
     const column = store.columns[i];
     if (column === undefined) continue;
@@ -128,6 +146,27 @@ function writeStore(store: RingStore, frame: WaveFrame): void {
   }
   store.head = (store.head + 1) % store.capacity;
   if (store.count < store.capacity) store.count += 1;
+}
+
+/** 把环形缓冲按协议切成连续区间（S339）。 */
+function segmentsOf(store: RingStore): WaveSegment[] {
+  const out: WaveSegment[] = [];
+  if (store.count === 0) return out;
+  const start = (store.head - store.count + store.capacity) % store.capacity;
+  let current: WaveSegment | null = null;
+  for (let i = 0; i < store.count; i += 1) {
+    const index = (start + i) % store.capacity;
+    const protocol = WAVE_PROTOCOLS_ORDER[store.protocols[index] ?? 0] ?? "text";
+    const t = store.times[index] ?? 0;
+    const channels = store.columns.length;
+    if (current !== null && current.protocol === protocol && current.channels === channels) {
+      current.to = t;
+      continue;
+    }
+    current = { from: t, to: t, protocol, channels };
+    out.push(current);
+  }
+  return out;
 }
 
 export function createWaveHub(options: WaveHubOptions): WaveHub {
@@ -157,11 +196,12 @@ export function createWaveHub(options: WaveHubOptions): WaveHub {
     }));
   }
 
-  function append(frame: WaveFrame): void {
-    writeStore(store, frame);
-    pending.push(frame);
+  function append(frame: WaveFrame, protocolOfFrame: WaveProtocol): void {
+    const tagged: WaveFrame = { t: frame.t, ch: frame.ch, protocol: protocolOfFrame };
+    writeStore(store, tagged);
+    pending.push(tagged);
     frames += 1;
-    recent.push(frame.t);
+    recent.push(tagged.t);
   }
 
   return {
@@ -169,13 +209,8 @@ export function createWaveHub(options: WaveHubOptions): WaveHub {
       if (next === protocol) return;
       protocol = next;
       decoder = createDecoder(protocol);
-      /* 换协议清缓存（S337）：旧帧按旧协议解出、列宽与新通道数未必一致，留着只会画出错图；
-         但读偏移不回退（S336），否则旧字节会被按新协议重解一遍。 */
-      store = makeStore(store.capacity);
-      pending = [];
-      frames = 0;
-      dropped = 0;
-      recent = [];
+      /* S339：切协议**不清缓存**。每帧在写入时记下自己的协议，绘制按段分组；
+         旧段与新段通道数不一致时由绘制侧跳过，不再用「清空」来掩盖错配。 */
     },
 
     getProtocol(): WaveProtocol {
@@ -200,7 +235,7 @@ export function createWaveHub(options: WaveHubOptions): WaveHub {
       const decoded = spreadFrames(decoder.push(chunk, atMs), atMs);
       lastPushAt = atMs;
       dropped = decoder.stats().dropped;
-      for (const frame of decoded) append(frame);
+      for (const frame of decoded) append(frame, protocol);
       const floor = atMs - 1000;
       recent = recent.filter((t) => t > floor);
     },
@@ -226,7 +261,7 @@ export function createWaveHub(options: WaveHubOptions): WaveHub {
         const last = frames[frames.length - 1]?.t ?? 0;
         dt = (last - first) / (frames.length - 1);
       }
-      return { t0, dt, channels, series };
+      return { t0, dt, channels, series, segments: segmentsOf(store) };
     },
 
     reset(): void {

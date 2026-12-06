@@ -121,6 +121,7 @@ const suites = [
   "serial-units.test.mjs",
   "serial-wave-units.test.mjs",
   "wave-units.test.mjs",
+  "wave-range-units.test.mjs",
   "download-units.test.mjs",
   "session-units.test.mjs",
   "text-encoding-units.test.mjs",

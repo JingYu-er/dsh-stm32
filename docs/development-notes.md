@@ -10551,3 +10551,43 @@ client 56 pass。
 改法：`field(key, label, control)` 增第 4 个参数 `hint`，渲染成 `<label title={hint}>`；三处调用各把自己的说明作为第 4 参数传进去，删掉原来那三段 `.d32-wave-hint` 渲染。名词本身成为 tooltip 落点，鼠标移到「Δt（ms）」「缓冲上限」「对齐」上就能看到完整解释。
 
 验收（对照装置）：三个 label 的 `title` 都带原文，采样块内 `.d32-wave-hint` 数量为 0；整块从原来约 12 行压到 3 行，通道清单不再被挤出可视区。
+
+## 三百零九、让 agent 自己看波形：按段记协议、区间取数、服务端出图（S339）
+
+用户要三件事：切协议别清缓存、agent 能读数据也能看图、人圈选能引用进对话。这一轮先把前两件做完。
+
+### 一、切协议不清缓存
+
+旧做法是 `setProtocol()` 里把环形缓冲清空——省事，但会让人正看的图突然消失，也让 agent 改一次协议等于毁掉一份证据。改成**每帧记下自己的协议**，快照额外返回按协议切好的连续段 `segments[{from,to,protocol,channels}]`；绘制时只画「列宽与当前通道数一致」的段，不一致的段跳过且**不推进时间轴**，宁可停在那儿，也不在中间留一段空白。
+
+判据：文本 → 二进制 → 文本 连续切换，`snapshot().segments` 依次出现三段，旧段的数据点仍在。
+
+### 二、agent 读数据：窗口是唯一的分辨率旋钮
+
+新增 `GET /wave/range` 与工具 `stm32_wave`：
+
+- 参数 `from/to/channels/maxPoints/maxTotalPoints/stats/render`；
+- 每通道默认 2000 点、硬顶 4000；全部通道合计默认 6000、硬顶 20000，超出按通道数均分并写 `notes`；
+- 抽稀用**每桶 min/max**，保峰值不保形状；
+- 越界夹紧并明确写 `notes`（"窗口超出缓冲范围，已夹到 [...]"）；
+- 想看更细就缩 `from/to` —— 数据不出服务端、不落盘、不进上下文。
+
+### 三、agent 看图：自己写的极简光栅渲染器
+
+`src/engine/wave/render.ts`：RGB 画布 → PNG（zlib deflate + CRC32），只画网格、坐标轴、折线、5×7 ASCII 刻度。`render:true` 时把图写到 `%TEMP%/dsh-stm32-wave/wave-<ts>.png` 并回传路径。
+
+不引入 canvas、不依赖 Electron，面板关着也能出图。中文一律放 caption（点阵字库只有 ASCII 子集）。
+
+### 四、写操作：`stm32_wave_action`
+
+`openPort / closePort / send / setProtocol / setCapacity / clear` 走服务端真实状态；`setBaud / selectPort / setSource / toggleChannel / pause` 只影响面板下次用的参数，如实回 `notes`，不假装改了后端。
+
+### 验收
+
+- 单测 5 条（抽稀保峰、统计口径、切协议分段、窗口夹紧、PNG 签名与尺寸）在 `test/wave-range-units.test.mjs`；
+- 全量 **1319 pass / 0 fail**；路由 64 → 66；
+- 旧的「换协议清缓存」用例按新契约改写为「新旧两段按各自协议解释」。
+
+### 还没做
+
+人侧「圈选一段时间 → 引用到对话」这一层：需要在画布上做出选区交互（复用现有双滑块），把 `{通道:[[t,v],…]}` + 统计 + PNG 路径拼成引用块发给主对话。接口与服务端能力都已经就位，剩下的是面板交互。

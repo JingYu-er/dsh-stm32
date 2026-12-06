@@ -5930,7 +5930,10 @@ function ensureDebugStyleTag() {
           if (hidden[index] !== true) visible.push(index);
         }
         /* 可视窗口：手动拖过就用它，否则跟随「最近 N 秒」；再按点数兜底。 */
-        let list = frames;
+        /* S339：按段解释协议。列宽与当前通道数不一致的段（切协议前后的旧数据）不画，
+           也不推进时间轴——宁可停住，也不要在中间留一段空白。 */
+        let list = frames.filter((row) => Array.isArray(row) && row.length === channelCount + 1);
+        if (list.length === 0) return;
         const win = aimWindow();
         if (win !== null && list.length > 2) {
           /* 帧按时间递增：从尾往前走，命中窗口就停，代价是 O(窗口长度)（S316）。 */

@@ -43,6 +43,7 @@ import { registerLayoutTools } from "./tools/layout.js";
 import { registerDatasheetTools } from "./tools/datasheet.js";
 import { registerRtt } from "./tools/rtt.js";
 import { registerSerial } from "./tools/serial.js";
+import { registerWave } from "./tools/wave.js";
 import { registerWatchTool } from "./tools/watch.js";
 import { setAssistRuntime, type AssistLlm, type AssistModelRoute } from "./engine/assist.js";
 import { registerWebRoutes } from "./engine/web-routes.js";

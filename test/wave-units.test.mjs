@@ -353,7 +353,11 @@ test("hub: reset 清空缓冲、待取队列与计数", () => {
   hub.take();
   hub.reset();
   assert.deepEqual(hub.take(), []);
-  assert.deepEqual(hub.snapshot(), { t0: 0, dt: 0, channels: 0, series: [] });
+  const empty = hub.snapshot();
+  assert.equal(empty.t0, 0);
+  assert.equal(empty.channels, 0);
+  assert.deepEqual(empty.series, []);
+  assert.deepEqual(empty.segments, [], "reset 后没有协议段");
   assert.deepEqual(hub.stats(), { bytes: 0, frames: 0, dropped: 0, channels: 0, rate: 0 });
 });
 
@@ -419,13 +423,17 @@ test("补齐快照给的是「一行一帧」，不是每通道一条数组（S3
   bridge.resetWave();
 });
 
-test("换协议清缓存，新字节按新协议解（S337）", () => {
+test("切协议不清缓存，新旧两段按各自协议解释（S339）", () => {
   const hub = createWaveHub({ protocol: "text", capacity: 100 });
   hub.pushBytes(new TextEncoder().encode("1,2\n3,4\n5,6\n"), 1000);
   assert.equal(hub.take().length, 3, "文本先解出三帧");
   hub.setProtocol("binary");
-  assert.equal(hub.stats().frames, 0, "换协议后旧帧作废");
-  assert.equal(hub.snapshot().series.length, 0, "缓冲清空");
+  assert.equal(hub.stats().frames, 3, "切协议不清缓存");
+  assert.equal(hub.snapshot().series[0].length, 3, "旧帧留着");
+  const segments = hub.snapshot().segments ?? [];
+  assert.equal(segments.length, 1);
+  assert.equal(segments[0].protocol, "text");
   hub.pushBytes(new TextEncoder().encode("1,2\n"), 1200);
   assert.equal(hub.take().length, 0, "新字节按二进制解，文本行不出帧");
 });
+

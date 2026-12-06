@@ -16,6 +16,8 @@ export const WAVE_PROTOCOLS: readonly WaveProtocol[] = ["text", "binary", "frame
 export interface WaveFrame {
   t: number;
   ch: number[];
+  /** 这一帧是按哪种协议解出来的（S339：切换协议后旧帧仍按旧协议解释）。 */
+  protocol?: WaveProtocol;
 }
 
 /** 解码器契约。 */
@@ -45,9 +47,19 @@ export interface WaveDecoderWithStats extends WaveDecoder {
  * t0 = 最旧样本的时刻（ms，没有样本时为 0）；dt = 平均采样间隔（ms，不足两帧时为 0）；
  * series[ch] 按时间从旧到新排列，长度一致（后出现的通道以 NaN 补齐）。
  */
+/** 一段连续使用同一协议的帧区间，时间以毫秒表示。 */
+export interface WaveSegment {
+  from: number;
+  to: number;
+  protocol: WaveProtocol;
+  channels: number;
+}
+
 export interface WaveRingSnapshot {
   t0: number;
   dt: number;
   channels: number;
   series: number[][];
+  /** 按协议切分的连续区间（S339）。 */
+  segments?: WaveSegment[];
 }
