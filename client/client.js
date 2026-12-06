@@ -4975,13 +4975,7 @@ function ensureDebugStyleTag() {
             flushRef.current = typeof window.requestAnimationFrame === "function" ? window.requestAnimationFrame(flush) : window.setTimeout(flush, 33);
           }
         };
-        /* 换协议/改 Δt 都会重连：本地旧帧若留着，会和新协议的帧混在一张图上（S335）。清空等 backfill。 */
-        dataRef.current = { list: [], version: dataRef.current.version + 1 };
-        pendingRef.current = [];
-        pendingLinesRef.current = [];
-        setCount(0);
-        setLastRow(null);
-        rateRef.current = { at: Date.now(), frames: 0 };
+        /* 重连不清本地帧（S336）：旧图保留，新帧按新协议追加。 */
         const run = async () => {
           try {
             const url = apiUrl(withSessionParam("wave/stream?source=" + encodeURIComponent(source) + "&protocol=" + encodeURIComponent(protocol) + "&dt=" + String(dt)));

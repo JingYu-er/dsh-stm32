@@ -173,7 +173,7 @@ export function subscribeWave(listener: (frames: WaveFrame[]) => void): () => vo
 export function setWaveProtocol(protocol: WaveProtocol): void {
   state.protocol = protocol;
   state.hub.setProtocol(protocol);
-  state.offset = 0;
+  /* 偏移不动（S336）：回退到 0 会把整段旧字节按新协议重解一遍，画出假的密集线。 */
 }
 
 export function setWaveCapacity(capacity: number): void {

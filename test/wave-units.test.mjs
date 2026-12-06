@@ -419,13 +419,12 @@ test("补齐快照给的是「一行一帧」，不是每通道一条数组（S3
   bridge.resetWave();
 });
 
-test("换协议要连缓冲一起清，旧协议的帧不许留在环里（S335）", () => {
+test("换协议保留旧帧，新字节按新协议解（S336）", () => {
   const hub = createWaveHub({ protocol: "text", capacity: 100 });
   hub.pushBytes(new TextEncoder().encode("1,2\n3,4\n5,6\n"), 1000);
   assert.equal(hub.take().length, 3, "文本先解出三帧");
   hub.setProtocol("binary");
-  assert.equal(hub.snapshot().series.length, 0, "换协议后旧帧清空");
-  assert.equal(hub.stats().frames, 0, "帧计数归零");
+  assert.equal(hub.stats().frames, 3, "旧帧保留");
   hub.pushBytes(new TextEncoder().encode("1,2\n"), 1200);
-  assert.equal(hub.take().length, 0, "文本字节在二进制协议下不解帧");
+  assert.equal(hub.take().length, 0, "新字节按二进制解，文本行不出帧");
 });
