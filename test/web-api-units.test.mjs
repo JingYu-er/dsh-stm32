@@ -1620,11 +1620,12 @@ test("IPC 输出解析：取最后一行 JSON，忽略 KiCad 的告警（S153）
   assert.equal(garbage.kind, "INTERNAL");
 });
 
-
-
-
-
-
-
-
-
+test("协议要从连接上带到总线，否则切协议解码器不换（S334）", async () => {
+  const api = fs.readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  assert.ok(api.includes('options: { dt?: number; source?: string; protocol?: string }'), "openWaveStream 收 protocol");
+  assert.ok(api.includes('if (options.protocol === "text" || options.protocol === "binary"'), "只接受四种合法协议");
+  assert.ok(api.includes("setWaveProtocol(options.protocol);"), "设到总线上");
+  const routes = fs.readFileSync(new URL("../src/engine/web-routes.ts", import.meta.url), "utf8");
+  assert.ok(routes.includes('url.query.protocol'), "路由读查询串里的 protocol");
+  assert.ok(routes.includes("{ dt: Number.isFinite(dt) ? dt : 50, source, protocol }"), "路由把 protocol 传下去");
+});

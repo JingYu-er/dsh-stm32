@@ -241,7 +241,8 @@ export function registerWebRoutes(ctx: DshContext): void {
             const url = parseUrl(request?.url);
             const dt = Number(url.query.dt ?? "50");
             const source = String(url.query.source ?? "serial");
-            openWaveStream(request, response, { dt: Number.isFinite(dt) ? dt : 50, source });
+            const protocol = typeof url.query.protocol === "string" ? url.query.protocol : "";
+            openWaveStream(request, response, { dt: Number.isFinite(dt) ? dt : 50, source, protocol });
           },
         });
         continue;

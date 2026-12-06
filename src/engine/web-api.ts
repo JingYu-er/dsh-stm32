@@ -58,7 +58,7 @@ import {
   serialStatus,
   setSerialSignals,
 } from "./serial.js";
-import { ensureWavePump, pushWaveText, resetWave, stopWavePump, subscribeWave, type WaveFrame, waveLines, wavePending, waveSnapshot, waveSnapshotSince, waveStatus } from "./wave-bridge.js";
+import { ensureWavePump, pushWaveText, resetWave, setWaveProtocol, stopWavePump, subscribeWave, type WaveFrame, waveLines, wavePending, waveSnapshot, waveSnapshotSince, waveStatus } from "./wave-bridge.js";
 import { readInterrupts, setInterruptPriorities, setInterruptPriority } from "./interrupts.js";
 import { readIocSync } from "./ioc-sync.js";
 import { addWatches, clearWatches, listWatches, removeWatches } from "./watch-admin.js";
@@ -1793,11 +1793,16 @@ const WAVE_DT_MAX = 1000;
  * 首帧先发 meta（通道数），之后每条 batch 是 `[[t, v0, v1, ...], ...]`。
  * 结束后自动停泵（引用计数归零）。
  */
-export function openWaveStream(request: any, response: any, options: { dt?: number; source?: string } = {}): () => void {
+export function openWaveStream(request: any, response: any, options: { dt?: number; source?: string; protocol?: string } = {}): () => void {
   const raw = typeof options.dt === "number" && Number.isFinite(options.dt) ? options.dt : 50;
   const dt = Math.min(WAVE_DT_MAX, Math.max(WAVE_DT_MIN, Math.round(raw)));
   let closed = false;
   let buffered: WaveFrame[] = [];
+  /* 协议由连接带上（S334）：此前查询串里的 protocol 被忽略，切协议后解码器没换，
+     文本流仍按文本解，表现成「选了二进制还照常出图」。 */
+  if (options.protocol === "text" || options.protocol === "binary" || options.protocol === "frame" || options.protocol === "raw") {
+    setWaveProtocol(options.protocol);
+  }
   ensureWavePump();
   const stopPump = () => {};
   /* RTT 源：不经过串口字节流，直接按固定间隔取一次 RTT 记录喂进总线。 */

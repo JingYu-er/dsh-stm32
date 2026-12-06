@@ -10494,3 +10494,15 @@ client 56 pass。
 文本与二进制各有 5–6 条丢弃，都是切换协议时打印的 `M wave mode=` / `O done` 一类非数值行，属预期；自定义帧带 CRC 校验，丢弃为 0。原始字节按设计不解析，只看字节数增长。测完把固件切回文本模式并重新打开常发，串口正常关闭。
 
 教训：下拉里塞整段解释会把控件挤成长条，解释天然属于 tooltip；而「四个协议都能用」这种结论必须逐协议跑真机，不能拿一个协议的通过去推其余。
+
+## 三百一十、切了协议解码器没换：查询串带过去没人接（S334）
+
+用户问：固件明明还在发文本 CSV，界面切成「二进制浮点」后曲线却照常刷，按说协议对不上应该不出图。
+
+判断依据：客户端 `useWaveStream` 早就把 `protocol` 拼进了 `wave/stream` 的查询串，切协议也会重连；但服务端 `openWaveStream(request, response, options)` 的签名只声明 `{ dt, source }`，路由也只从查询串取 `source` 与 `dt`——`protocol` 一路被丢掉。总线里始终是默认的文本解码器，所以界面写着「波形 · binary」，帧却仍按文本解出来，看起来「切了协议照样出图」。
+
+改法：`openWaveStream` 增 `protocol?`，开头按白名单校验后调用 `setWaveProtocol()`（它会把解码器换掉并把读偏移归零）；`web-routes` 读 `url.query.protocol` 传下去。
+
+验收：不接板子也能验——用假 response 调 `openWaveStream({}, fake, { dt: 50, protocol: "binary" })`，首帧 `meta.protocol` 输出 `binary`（修前恒为 `text`）。新增测试钉住签名、白名单、`setWaveProtocol()` 调用与路由传参。
+
+教训：前后端之间只靠「客户端承诺会带这个参数」是不够的——服务端签名里没写的参数，等于没写。
