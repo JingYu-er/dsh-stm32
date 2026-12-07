@@ -210,5 +210,5 @@ test("换协议要丢掉积压帧，单批也不能无限大（S346，属性测�
   assert.ok(api.includes("buffered = list.slice(WAVE_BATCH_MAX);"), "溢出留到下一拍");
 
   const bridge = readFileSync(new URL("../src/engine/wave-bridge.ts", import.meta.url), "utf8");
-  assert.ok(bridge.includes("state.pending = [];"), "换协议要清积压帧");
+  assert.ok(bridge.includes("target.pending = [];"), "换协议要清积压帧");
 });

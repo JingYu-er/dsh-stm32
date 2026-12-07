@@ -58,7 +58,7 @@ import {
   serialStatus,
   setSerialSignals,
 } from "./serial.js";
-import { ensureWavePump, pushWaveText, resetWave, setWaveCapacity, setWaveProtocol, stopWavePump, subscribeWave, type WaveFrame, waveLines, wavePending, waveSnapshot, waveSnapshotSince, waveStatus } from "./wave-bridge.js";
+import { activeSourceOf, ensureWavePump, pushWaveText, resetWave, setActiveSource, setWaveCapacity, setWaveProtocol, stopWavePump, subscribeWave, type WaveFrame, waveLines, wavePending, waveSnapshot, waveSnapshotSince, waveStatus } from "./wave-bridge.js";
 import { readWaveRange } from "./wave/range.js";
 import { renderWavePng } from "./wave/render.js";
 import { WAVE_PROTOCOLS as WAVE_PROTOCOL_NAMES, type WaveProtocol } from "./wave/types.js";
@@ -1751,9 +1751,17 @@ export async function handleWebApi(input: {
         resetWave();
         return ok({ ok: true, wave: waveStatus(), notes });
       }
+      /* setSource 现在真生效：每个来源一份桶，切走不清空（S357）。 */
+      case "setSource": {
+        const source = typeof parsed.value.source === "string" ? parsed.value.source : "";
+        if (source !== "serial" && source !== "rtt") {
+          return fail(400, "source 只能是 serial 或 rtt");
+        }
+        setActiveSource(source);
+        return ok({ ok: true, source: activeSourceOf(), wave: waveStatus(source), notes });
+      }
       case "setBaud":
       case "selectPort":
-      case "setSource":
       case "toggleChannel":
       case "pause": {
         notes.push("这个动作只影响面板显示与下次打开的参数，服务端没有需要改的状态");
@@ -1906,7 +1914,7 @@ export function openWaveStream(request: any, response: any, options: { dt?: numb
   /* 协议由连接带上（S334）：此前查询串里的 protocol 被忽略，切协议后解码器没换，
      文本流仍按文本解，表现成「选了二进制还照常出图」。 */
   if (options.protocol === "text" || options.protocol === "binary" || options.protocol === "frame" || options.protocol === "raw") {
-    setWaveProtocol(options.protocol);
+    setWaveProtocol(options.protocol, options.source === "rtt" ? "rtt" : "serial");
   }
   ensureWavePump();
   const stopPump = () => {};
@@ -1916,7 +1924,7 @@ export function openWaveStream(request: any, response: any, options: { dt?: numb
       ? setInterval(() => {
           void dumpRtt({ seconds: 0.25, maxRecords: 200 })
             .then((dump) => {
-              for (const record of dump.records) pushWaveText(record.text);
+              for (const record of dump.records) pushWaveText(record.text, "rtt");
             })
             .catch(() => {
               /* RTT 停了就等下一轮，不在这里报错 */
@@ -1952,14 +1960,17 @@ export function openWaveStream(request: any, response: any, options: { dt?: numb
       "x-accel-buffering": "no",
     });
   }
+  const streamSource: "serial" | "rtt" = options.source === "rtt" ? "rtt" : "serial";
   if (typeof response.write === "function") response.write(": connected\n\n");
-  const snapshot = waveSnapshot();
-  write({ type: "meta", channels: snapshot.channels, dt, protocol: waveStatus().protocol, pumpError: waveStatus().error, pumping: waveStatus().pumping, offset: waveStatus().offset });
+  /* 每个来源一份桶（S357）：打开的是哪个来源，就用哪个桶的元信息与历史。 */
+  const streamStatus = waveStatus(streamSource);
+  const snapshot = waveSnapshot(streamSource);
+  write({ type: "meta", source: streamSource, channels: snapshot.channels, dt, protocol: streamStatus.protocol, pumpError: streamStatus.error, pumping: streamStatus.pumping, offset: streamStatus.offset });
   /* 连上先补一段历史：切页回来不该从零开始（S330）。容量就是面板的缓冲上限。 */
   {
-    const backfill = waveSnapshotSince(0, waveStatus().capacity || 50000);
+    const backfill = waveSnapshotSince(0, streamStatus.capacity || 50000, streamSource);
     if (backfill.series.length > 0) {
-      write({ type: "backfill", channels: backfill.channels, dt: backfill.dt, frames: backfill.series, protocol: waveStatus().protocol });
+      write({ type: "backfill", source: streamSource, channels: backfill.channels, dt: backfill.dt, frames: backfill.series, protocol: backfill.protocol });
     }
   }
   let sentLineSeq = 0;
@@ -1979,10 +1990,10 @@ export function openWaveStream(request: any, response: any, options: { dt?: numb
       buffered = list.slice(WAVE_BATCH_MAX);
       return head;
     };
-    const frames = take(buffered.length > 0 ? buffered : wavePending());
+    const frames = take(buffered.length > 0 ? buffered : wavePending(streamSource));
     /* 文本行与协议无关（S337）：即使一帧都解不出（协议对不上、或是原始字节），
        只要收到过字节就要把行送给控制台。先取行，再决定要不要发。 */
-    const tail = waveLines(sentLineSeq);
+    const tail = waveLines(sentLineSeq, streamSource);
     sentLineSeq = tail.next;
     if (frames.length === 0 && tail.lines.length === 0) {
       if (typeof response.write === "function") response.write(": ping\n\n");

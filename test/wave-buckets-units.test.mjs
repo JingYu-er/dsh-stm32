@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  pushWaveText,
+  resetWave,
+  setActiveSource,
+  waveLines,
+  waveSnapshotSince,
+  waveStatus,
+} from "../lib/engine/wave-bridge.js";
+
+test("每个来源一份桶：切走不清空，切回来数据与行都还在（S357）", () => {
+  resetWave("serial");
+  resetWave("rtt");
+
+  for (let index = 0; index < 10; index += 1) {
+    pushWaveText("1.00,0.50,-0.50\n", "serial");
+  }
+  pushWaveText("RAW 7\n", "rtt");
+
+  const serialRows = waveSnapshotSince(0, 1000, "serial");
+  const rttRows = waveSnapshotSince(0, 1000, "rtt");
+  assert.ok(serialRows.series.length >= 9, "串口桶要有帧");
+  assert.equal(rttRows.series.length, 0, "RTT 桶不能串到串口帧");
+
+  const serialLines = waveLines(0, "serial").lines;
+  const rttLines = waveLines(0, "rtt").lines;
+  assert.ok(serialLines.includes("1.00,0.50,-0.50"), "串口行在自己的桶里");
+  assert.ok(rttLines.includes("RAW 7"), "RTT 行在自己的桶里");
+  assert.ok(!serialLines.includes("RAW 7"), "两个桶的行不互相污染");
+
+  const status = waveStatus("serial");
+  assert.ok(status.buckets.serial.frames >= 9, "状态里能分别看到两个桶");
+  assert.equal(status.buckets.rtt.frames, 0);
+
+  setActiveSource("rtt");
+  assert.equal(waveStatus().source, "rtt", "setSource 要真的切换当前来源");
+  setActiveSource("serial");
+  assert.ok(waveSnapshotSince(0, 1000).series.length >= 9, "切回串口来源仍拿到原来的帧");
+});
