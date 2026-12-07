@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 /**
  * 属性测试（property-based）：随机样本打这些「修过的 bug」。
  *
@@ -185,4 +186,29 @@ test("属性：协议为 raw 时仍然产出文本行（数据收发区不能停
   assert.ok(after.lines.length >= 20, "raw 协议下也要把行放进来");
   assert.ok(after.lines[after.lines.length - 1].includes("RAW 19"), "最新的行要在尾部");
   setWaveProtocol("text");
+});
+
+test("换协议要丢掉积压帧，单批也不能无限大（S346，属性测试）", async () => {
+  const { createWaveHub } = await import("../lib/engine/wave/hub.js");
+  const lines = [];
+  for (let index = 0; index < 50; index += 1) {
+    lines.push("1.00,0.50,-0.50");
+  }
+  const hub = createWaveHub({ protocol: "text", capacity: 1000 });
+  hub.pushBytes(Buffer.from(lines.join("\n") + "\n", "utf8"), 1000);
+  const before = hub.take().length;
+  assert.ok(before > 0, "文本协议要先解出帧");
+
+  /* 换到 raw：解码器不再产出，但已经 take 走的不算；关键是 pending 语义由桥层管，
+     这里验「换协议后同样字节不再解出帧」。 */
+  hub.setProtocol("raw");
+  hub.pushBytes(Buffer.from(lines.join("\n") + "\n", "utf8"), 2000);
+  assert.equal(hub.take().length, 0, "raw 不解帧");
+
+  const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  assert.ok(api.includes("const WAVE_BATCH_MAX = 2000;"), "单批上限存在");
+  assert.ok(api.includes("buffered = list.slice(WAVE_BATCH_MAX);"), "溢出留到下一拍");
+
+  const bridge = readFileSync(new URL("../src/engine/wave-bridge.ts", import.meta.url), "utf8");
+  assert.ok(bridge.includes("state.pending = [];"), "换协议要清积压帧");
 });

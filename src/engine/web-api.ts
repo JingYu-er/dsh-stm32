@@ -1895,6 +1895,9 @@ const WAVE_DT_MAX = 1000;
  * 首帧先发 meta（通道数），之后每条 batch 是 `[[t, v0, v1, ...], ...]`。
  * 结束后自动停泵（引用计数归零）。
  */
+/** 单批最多推多少帧：太大浏览器解析不过来，太小 SSE 帧数过多。 */
+const WAVE_BATCH_MAX = 2000;
+
 export function openWaveStream(request: any, response: any, options: { dt?: number; source?: string; protocol?: string } = {}): () => void {
   const raw = typeof options.dt === "number" && Number.isFinite(options.dt) ? options.dt : 50;
   const dt = Math.min(WAVE_DT_MAX, Math.max(WAVE_DT_MIN, Math.round(raw)));
@@ -1965,7 +1968,18 @@ export function openWaveStream(request: any, response: any, options: { dt?: numb
   });
   const timer = setInterval(() => {
     if (closed) return;
-    const frames = buffered.length > 0 ? buffered.splice(0, buffered.length) : wavePending();
+    /* 单批上限（S346）：一次推几十万帧会让浏览器 JSON.parse 卡住，看起来像「面板不刷新」。
+       多出来的留到下一拍，不丢数据。 */
+    const take = (list: WaveFrame[]): WaveFrame[] => {
+      if (list.length <= WAVE_BATCH_MAX) {
+        buffered = [];
+        return list;
+      }
+      const head = list.slice(0, WAVE_BATCH_MAX);
+      buffered = list.slice(WAVE_BATCH_MAX);
+      return head;
+    };
+    const frames = take(buffered.length > 0 ? buffered : wavePending());
     /* 文本行与协议无关（S337）：即使一帧都解不出（协议对不上、或是原始字节），
        只要收到过字节就要把行送给控制台。先取行，再决定要不要发。 */
     const tail = waveLines(sentLineSeq);

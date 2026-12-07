@@ -173,6 +173,9 @@ export function subscribeWave(listener: (frames: WaveFrame[]) => void): () => vo
 export function setWaveProtocol(protocol: WaveProtocol): void {
   state.protocol = protocol;
   state.hub.setProtocol(protocol);
+  /* 换协议要把「还没被任何订阅者取走」的旧帧丢掉（S346）：否则第一次连上时会把
+     十几分钟的文本帧当成新协议的数据一次性倒出去，几百 KB 的 JSON 直接把面板卡死。 */
+  state.pending = [];
   /* 偏移不动（S336）：回退到 0 会把整段旧字节按新协议重解一遍，画出假的密集线。 */
 }
 
