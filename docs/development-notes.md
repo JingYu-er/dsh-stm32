@@ -10944,3 +10944,21 @@ watcher.Received += handler;
 客户端：蓝牙模式下 BLE 分支有「扫描」按钮与设备下拉（`名称 · 地址 · RSSI`），选中地址记在 `cfg.bleAddress`；连接与订阅还没接（需要 BT24 真机先验 UUID 策略）。
 
 测试：`test/bluetooth-units.test.mjs` 五条（解析器空名/无 UUID/排序、非法输入、脚本要 csc+winmd+facade+BOM、客户端契约、路由登记），全量 **1347 pass / 0 fail**。
+
+---
+
+## 三百二十九、数据源与蓝牙模式收回下拉（S363）
+
+用户给了一张左栏截图：三段标签 + 两个单选，一共吃掉约 90 px 高度，把「通道」列表挤到需要滚动。
+
+改法：
+- 数据源：三段按钮（`.d32-wave-source-tabs`）→ 一个 `<select>`（串口 / 蓝牙（SPP / BLE）/ RTT），绑定 `source`；
+- 蓝牙模式：两个单选 → 一个 `<select>`（经典蓝牙（SPP）/ 低功耗（BLE）），绑定 `btMode`；
+- 新增 `.d32-wave-select` 统一宽度（`flex: 1 1 auto; min-width: 0; height: 22px`），与端口、协议、波特率下拉同高。
+- 省下来的高度换成了「通道清单不用滚动」；顺带把「串口参数」的灰显条件收紧成 `source === "bt" && btMode !== "spp"`——SPP 本质上还是串口，不该灰。
+
+验收（对照装置 1914×960）：左栏 `select` 8 个、`input[type=radio]` 0 个；截图 `C:/Users/Admin/AppData/Local/Temp/s363-selects.png`。
+
+测试：S360 那条从「三段标签」改成「下拉里有三个选项、标签已撤掉」；新增 S363 契约（`value: source` / `value: btMode` / BLE 选项 / 无 `d32-bt-mode` / 有 `.d32-wave-select` 样式）。全量 **1348 pass / 0 fail**。
+
+教训：改测试断言时用 `!CLIENT.includes("d32-wave-source-tab")` 会误伤 CSS 选择器（`.d32-wave-source-tabs` 里就含这段），要断言 JSX 侧的具体串（`className: "d32-wave-source-tab`）。

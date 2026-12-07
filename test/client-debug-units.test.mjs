@@ -981,11 +981,11 @@ test("监视页：活动条第四项、WatchPanel、采样请求与空态文案�
 
 test("来源支持串口 / 蓝牙 / RTT 三段标签，RTT 走 rtt/start|stop/status（S311/S360）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  // 三段标签：串口 / 蓝牙 / RTT，默认串口（S360 把下拉换成标签）。
-  assert.ok(CLIENT.includes('d32-wave-source-tabs'), "数据源是三段标签");
-  assert.ok(CLIENT.includes('{ key: "serial", label: "串口" }'), "第一段是串口");
-  assert.ok(CLIENT.includes('{ key: "bt", label: "蓝牙" }'), "第二段是蓝牙");
-  assert.ok(CLIENT.includes('{ key: "rtt", label: "RTT" }'), "第三段是 RTT");
+  // 数据源是一个下拉（S360 先做成三段标签，S363 按用户要求收回下拉省空间）。
+  assert.ok(CLIENT.includes('e("option", { value: "serial" }, "串口")'), "下拉里有串口");
+  assert.ok(CLIENT.includes('e("option", { value: "bt" }, "蓝牙（SPP / BLE）")'), "下拉里有蓝牙");
+  assert.ok(CLIENT.includes('e("option", { value: "rtt" }, "RTT")'), "下拉里有 RTT");
+  assert.ok(!CLIENT.includes("className: \"d32-wave-source-tab"), "三段标签已经撤掉");
   assert.ok(CLIENT.includes('source: "serial",'), "默认来源是串口");
   assert.ok(CLIENT.includes('rttAddress: "0x20000000",'), "控制块地址默认 0x20000000");
   assert.ok(CLIENT.includes('title: "RTT 控制块地址，固件里的 _SEGGER_RTT 符号地址"'), "地址框带说明");
@@ -1324,4 +1324,13 @@ test("点过引用按钮就直接拖拽框选，不用再按 Shift（S356）", (
   assert.ok(client.includes('disabled: false,'), "引用按钮不能再因为没选区而禁用");
   assert.ok(client.includes('"aria-pressed": quoteMode === true ? "true" : "false"'), "按钮要能看出是否在选区模式");
   assert.ok(client.includes("点一下进入选区模式"), "提示要说明先点再拖");
+});
+
+test("数据源与蓝牙模式都用下拉，省出空间（S363）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('value: source,'), "数据源下拉绑定 source");
+  assert.ok(client.includes('value: btMode,'), "蓝牙模式下拉绑定 btMode");
+  assert.ok(client.includes('e("option", { value: "ble" }, "低功耗（BLE）")'), "模式里有 BLE");
+  assert.ok(!client.includes("d32-bt-mode"), "单选按钮已经撤掉");
+  assert.ok(client.includes(".d32-wave-select {"), "下拉要有统一宽度样式");
 });
