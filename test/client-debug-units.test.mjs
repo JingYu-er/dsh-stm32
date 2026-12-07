@@ -1313,3 +1313,13 @@ test("控制台首屏就把已有行铺满，切回页签不重播（S355）", (
   assert.ok(client.includes("const initialLines = React.useRef("), "首屏用已有行初始化");
   assert.ok(client.includes("React.useRef(initialLines.current)"), "shown/prev 都从同一份初值起");
 });
+
+test("点过引用按钮就直接拖拽框选，不用再按 Shift（S356）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const [quoteMode, setQuoteMode] = React.useState(false)"), "选区模式要有独立状态");
+  assert.ok(client.includes("(event.shiftKey === true || quoteMode === true)"), "Shift 与选区模式都能起框选");
+  assert.ok(client.includes("setQuoteMode(false)"), "框选结束要退出选区模式");
+  assert.ok(client.includes('disabled: false,'), "引用按钮不能再因为没选区而禁用");
+  assert.ok(client.includes('"aria-pressed": quoteMode === true ? "true" : "false"'), "按钮要能看出是否在选区模式");
+  assert.ok(client.includes("点一下进入选区模式"), "提示要说明先点再拖");
+});
