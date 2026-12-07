@@ -583,6 +583,7 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/probe-info",
   WEB_API_PREFIX + "/serial",
   WEB_API_PREFIX + "/serial/ports",
+  WEB_API_PREFIX + "/bluetooth/devices",
   WEB_API_PREFIX + "/serial/open",
   WEB_API_PREFIX + "/serial/close",
   WEB_API_PREFIX + "/serial/signals",
@@ -1585,6 +1586,31 @@ export async function handleWebApi(input: {
         bridgeAlive: status.bridge.alive,
         message: status.message,
         notes: status.notes,
+      },
+    });
+  }
+  if (path === WEB_API_PREFIX + "/bluetooth/devices") {
+    const listed = await listPorts({ env });
+    const isBluetooth = (text: string): boolean => /蓝牙|bluetooth/iu.test(text);
+    const devices = listed.ports
+      .filter((port) => isBluetooth(port.description))
+      .map((port) => ({
+        port: port.port,
+        name: port.description === "" ? port.port : port.description,
+        description: port.description,
+        vid: port.vid,
+        pid: port.pid,
+        kind: "spp",
+      }));
+    return ok({
+      bluetooth: {
+        ok: listed.ok,
+        devices: devices,
+        message:
+          devices.length > 0
+            ? ""
+            : "没找到蓝牙虚拟串口：先让系统把模块配对（Windows 设置 → 蓝牙和其他设备），配对成功后会多出一个 COM 口。",
+        hint: "经典蓝牙（HC-05/HC-06、SPP）配对后是虚拟串口，波特率不生效；BLE 模块要走「蓝牙 · BLE」。",
       },
     });
   }

@@ -1058,6 +1058,7 @@ window.__ModuleLoader__.load({
   /* 通道工作台（S292）：左栏配置、黑底画布、底栏两行工具栏 */
   ".d32-wave-config { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; overflow: auto; padding: 8px 12px 12px; }",
   ".d32-wave-block { border: 1px solid var(--d32-hair); border-radius: 4px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); }",
+  ".d32-wave-block-head-actions { display: flex; align-items: center; gap: 4px; }",
   ".d32-wave-block-title { flex: 1 1 auto; }",
   ".d32-wave-block-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-family: var(--d32-ui-font); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: var(--vscode-foreground); border-bottom: 1px solid var(--d32-hair); }",
   ".d32-wave-block-body { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }",
@@ -1066,6 +1067,14 @@ window.__ModuleLoader__.load({
   ".d32-wave-combo { display: flex; flex: 1 1 auto; min-width: 0; gap: 4px; }",
   ".d32-wave-input::-webkit-calendar-picker-indicator { opacity: 0.75; cursor: pointer; }",
   ".d32-wave-combo .d32-wave-input { flex: 1 1 auto; min-width: 0; font-family: var(--d32-font-code); }",
+  ".d32-wave-source-tabs { display: flex; align-items: stretch; gap: 0; margin: 0 0 8px; border: 1px solid var(--d32-hair); border-radius: 3px; overflow: hidden; }",
+  ".d32-wave-source-tab { flex: 1 1 0; height: 24px; font-family: var(--d32-ui-font); font-size: 11px; color: var(--d32-text-3); background: transparent; border: 0; cursor: pointer; }",
+  ".d32-wave-source-tab + .d32-wave-source-tab { border-left: 1px solid var(--d32-hair); }",
+  ".d32-wave-source-tab[data-on=\"true\"] { color: #ffffff; background: var(--vscode-button-background, #0e639c); }",
+  ".d32-wave-radio { display: flex; flex: 1 1 auto; gap: 10px; align-items: center; min-width: 0; flex-wrap: wrap; }",
+  ".d32-wave-radio-item { display: inline-flex; align-items: center; gap: 4px; font-family: var(--d32-ui-font); font-size: 11px; color: var(--d32-text); white-space: nowrap; }",
+  ".d32-wave-radio-item input { width: 12px; height: 12px; margin: 0; }",
+  ".d32-wave-params.is-off { opacity: .45; pointer-events: none; }",
   ".d32-wave-select, .d32-wave-input { flex: 1 1 auto; min-width: 0; height: 22px; padding: 0 6px; font-family: var(--d32-ui-font); font-size: 11px; color: var(--vscode-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--d32-hair)); border-radius: 3px; outline: none; }",
   ".d32-wave-select:focus, .d32-wave-input:focus { border-color: var(--vscode-focusBorder, #3f8cff); }",
   ".d32-wave-number { flex: 0 0 92px; font-family: var(--d32-font-code); }",
@@ -5188,6 +5197,24 @@ function ensureDebugStyleTag() {
         setNote("可用端口 " + String(list.length) + " 个");
         if (cfg.port.trim() === "" && list.length > 0) patch({ port: String(list[0].port ?? "") });
       };
+      /* 经典蓝牙（SPP）配对后就是一个虚拟串口：只把「蓝牙设备的 COM」列出来，省得用户自己认。
+         BLE 模块没有 COM，走的是另一条链路（S359）。 */
+      const scanBluetooth = async () => {
+        const result = await callApi("GET", "bluetooth/devices");
+        if (!result.ok) {
+          setNote(result.error);
+          return;
+        }
+        const payload = result.value?.bluetooth;
+        const list = payload?.devices ?? [];
+        if (list.length === 0) {
+          setNote(String(payload?.message ?? "没找到蓝牙虚拟串口。"));
+          return;
+        }
+        setPorts(list);
+        setNote("蓝牙串口 " + String(list.length) + " 个 · " + String(payload?.hint ?? ""));
+        if (cfg.port.trim() === "" && list.length > 0) patch({ port: String(list[0].port ?? "") });
+      };
       useEffect(() => {
         refreshPorts();
       }, []);
@@ -5261,7 +5288,8 @@ function ensureDebugStyleTag() {
           control,
         );
       const baudOptions = WAVE_BAUDS.map((value) => String(value));
-      const source = cfg.source === "rtt" ? "rtt" : "serial";
+      const source = cfg.source === "rtt" ? "rtt" : cfg.source === "bt" ? "bt" : "serial";
+      const btMode = cfg.btMode === "ble" ? "ble" : "spp";
       /* 串口那组控件：来源选 RTT 时整组收起来，避免两个「打开」并排（S311）。 */
       const serialRows = [
         field(
@@ -5324,27 +5352,95 @@ function ensureDebugStyleTag() {
         rtt.note === "" ? null : e("div", { key: "rtt-note", className: "d32-wave-note" }, rtt.note),
         e("div", { key: "rtt-hint", className: "d32-wave-hint" }, "RTT 走调试探针读内存，不需要占用串口；需要先连上调试会话。"),
       ];
+
+      /* 蓝牙那组控件（S360）：SPP 复用串口的「打开/关闭」，BLE 走另一条链路（S361）。 */
+      const btRows = [
+        field(
+          "bt-mode",
+          "模式",
+          e(
+            "span",
+            { className: "d32-wave-radio" },
+            e(
+              "label",
+              { className: "d32-wave-radio-item" },
+              e("input", { type: "radio", name: "d32-bt-mode", checked: btMode === "spp", onChange: () => patch({ btMode: "spp" }) }),
+              "经典蓝牙（SPP）",
+            ),
+            e(
+              "label",
+              { className: "d32-wave-radio-item" },
+              e("input", { type: "radio", name: "d32-bt-mode", checked: btMode === "ble", onChange: () => patch({ btMode: "ble" }) }),
+              "低功耗（BLE）",
+            ),
+          ),
+        ),
+        field(
+          "bt-device",
+          "设备",
+          e(
+            "span",
+            { className: "d32-wave-combo" },
+            e(
+              "select",
+              {
+                className: "d32-wave-select",
+                value: cfg.port,
+                onChange: (event) => patch({ port: event.target.value }),
+                title: "已配对设备里的虚拟串口",
+              },
+              ports.length === 0
+                ? e("option", { value: "" }, "还没扫描")
+                : ports.map((item) => e("option", { key: item.port, value: item.port, title: item.description }, String(item.name ?? item.port) + " · " + item.port)),
+            ),
+            e("button", { type: "button", className: "d32-wave-mini", onClick: btMode === "spp" ? scanBluetooth : null, disabled: btMode !== "spp", title: btMode === "spp" ? "扫描已配对的经典蓝牙虚拟串口" : "BLE 扫描在 S361 接入" }, btMode === "spp" ? "扫描" : "待接入"),
+          ),
+        ),
+        e(
+          "div",
+          { className: "d32-wave-hint", key: "bt-hint" },
+          btMode === "spp"
+            ? "经典蓝牙：先在 Windows 设置里配对，配对后会多出一个虚拟串口；波特率对 SPP 不生效。"
+            : "低功耗蓝牙：需要 BLE 桥（S361），这里会列出设备、服务与通知特征。",
+        ),
+      ];
       return e(
         "div",
         { className: "d32-wave-config" },
         block("source", "数据源", [
-          field(
-            "src",
-            "来源",
-            waveSelect(
-              source,
-              [
-                { value: "serial", label: "串口" },
-                { value: "rtt", label: "RTT" },
-              ],
-              (value) => patch({ source: value }),
-              { title: "串口读 UART；RTT 走调试探针读内存" },
+          e(
+            "div",
+            { className: "d32-wave-source-tabs" },
+            [
+              { key: "serial", label: "串口" },
+              { key: "bt", label: "蓝牙" },
+              { key: "rtt", label: "RTT" },
+            ].map((item) =>
+              e(
+                "button",
+                {
+                  key: item.key,
+                  type: "button",
+                  className: "d32-wave-source-tab",
+                  "data-on": source === item.key ? "true" : "false",
+                  onClick: () => patch({ source: item.key }),
+                  title:
+                    item.key === "serial"
+                      ? "读 UART 串口"
+                      : item.key === "bt"
+                        ? "读蓝牙模块（经典 SPP 或 BLE）"
+                        : "走调试探针读内存",
+                },
+                item.label,
+              ),
             ),
           ),
-          ...(source === "rtt" ? rttRows : serialRows),
+          ...(source === "rtt" ? rttRows : source === "bt" ? btRows : serialRows),
           /* 串口那边的提示（端口计数、参数错误）在 RTT 下不成立，跟着串口行一起收起来（S311）。 */
           note === "" || source === "rtt" ? null : e("div", { key: "note", className: "d32-wave-note" }, note),
-        ], source === "rtt" ? null : e("button", { type: "button", className: "d32-wave-mini", onClick: refreshPorts, title: "重新检测串口" }, "刷新")),
+        ], source === "serial"
+          ? e("button", { type: "button", className: "d32-wave-mini", onClick: refreshPorts, title: "重新检测串口" }, "刷新")
+          : null),
         block(
           "protocol",
           "协议",
@@ -5365,7 +5461,7 @@ function ensureDebugStyleTag() {
             ),
           ),
         ),
-        block("serial", "串口参数", [
+        e("div", { className: "d32-wave-params" + (source === "bt" ? " is-off" : "") }, block("serial", "串口参数", [
           field(
             "baud",
             "波特率",
@@ -5417,7 +5513,7 @@ function ensureDebugStyleTag() {
               (value) => patch({ flow: value }),
             ),
           ),
-        ]),
+        ])),
         block("signals", "信号", [
           e(
             "div",

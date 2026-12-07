@@ -979,11 +979,13 @@ test("监视页：活动条第四项、WatchPanel、采样请求与空态文案�
   assert.ok(HOST.includes('expression: "g_led_blink_count"'), "桩里的登记表有一条示例变量");
 });
 
-test("来源支持 RTT：下拉两项、rtt/start|stop/status 与 source=rtt（S311）", () => {
+test("来源支持串口 / 蓝牙 / RTT 三段标签，RTT 走 rtt/start|stop/status（S311/S360）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  // 下拉：串口 / RTT 两项，默认串口。
-  assert.ok(CLIENT.includes('{ value: "serial", label: "串口" }'), "来源第一项仍是串口");
-  assert.ok(CLIENT.includes('{ value: "rtt", label: "RTT" }'), "来源第二项是 RTT");
+  // 三段标签：串口 / 蓝牙 / RTT，默认串口（S360 把下拉换成标签）。
+  assert.ok(CLIENT.includes('d32-wave-source-tabs'), "数据源是三段标签");
+  assert.ok(CLIENT.includes('{ key: "serial", label: "串口" }'), "第一段是串口");
+  assert.ok(CLIENT.includes('{ key: "bt", label: "蓝牙" }'), "第二段是蓝牙");
+  assert.ok(CLIENT.includes('{ key: "rtt", label: "RTT" }'), "第三段是 RTT");
   assert.ok(CLIENT.includes('source: "serial",'), "默认来源是串口");
   assert.ok(CLIENT.includes('rttAddress: "0x20000000",'), "控制块地址默认 0x20000000");
   assert.ok(CLIENT.includes('title: "RTT 控制块地址，固件里的 _SEGGER_RTT 符号地址"'), "地址框带说明");

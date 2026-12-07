@@ -187,6 +187,19 @@ const answer = (url, requestBody) => {
       ],
     };
   }
+  if (path === "/bluetooth/devices") {
+    return {
+      ok: true,
+      bluetooth: {
+        ok: true,
+        devices: [
+          { port: "COM7", name: "HC-05", description: "Standard Serial over Bluetooth link (COM7)", vid: "", pid: "", kind: "spp" },
+        ],
+        message: "",
+        hint: "经典蓝牙配对后是虚拟串口，波特率不生效；BLE 模块要走「蓝牙 · BLE」。",
+      },
+    };
+  }
   if (path === "/serial/ports") {
     return {
       ok: true,
