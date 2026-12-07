@@ -1261,3 +1261,10 @@ test("自动 Y 用分位数，单点尖峰不该把整段压扁（S351）", () =
   assert.ok(dirty.max - dirty.min < 3, "范围仍在信号量级内");
   assert.ok(dirty.clipped === true, "裁掉尖峰时要标记");
 });
+
+test("波形页的滚轮手势也进快捷键表（S352）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('{ keys: "Ctrl + 滚轮"'), "Ctrl+滚轮要有条目");
+  assert.ok(client.includes('{ keys: "Shift + 滚轮"'), "Shift+滚轮要有条目");
+  assert.ok(client.includes("缩放纵轴") && client.includes("缩放时间轴"), "说明要写清缩哪个轴");
+});
