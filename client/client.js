@@ -1146,6 +1146,9 @@ window.__ModuleLoader__.load({
   ".d32-wave-toolbar { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }",
   ".d32-wave-toolbar-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; row-gap: 4px; min-height: 30px; padding: 3px 10px; border-bottom: 1px solid var(--d32-hair); white-space: nowrap; overflow: visible; }",
   ".d32-wave-toolbar-row:last-child { border-bottom: 0; }",
+  ".d32-wave-diag { flex: 0 0 auto; font-family: var(--d32-mono); font-size: 10px; letter-spacing: 0.02em; color: var(--d32-text-3); }",
+  ".d32-wave-diag.warn { color: #e8b339; }",
+  ".d32-wave-diag.err { color: #f48771; }",
   ".d32-wave-tb-label { font-family: var(--d32-ui-font); font-size: 11px; color: var(--vscode-descriptionForeground); }",
   ".d32-wave-tb-input { width: 64px; height: 20px; padding: 0 5px; font-family: var(--d32-font-code); font-size: 11px; color: var(--vscode-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--d32-hair)); border-radius: 3px; outline: none; }",
   ".d32-wave-tb-input:focus { border-color: var(--vscode-focusBorder, #3f8cff); }",
@@ -4844,6 +4847,9 @@ function ensureDebugStyleTag() {
       const [rate, setRate] = useState(0);
       /* 文本行也从这条流里来：曲线能到、控制台不到，说明另外那路轮询不可靠（S325）。 */
       const [streamLines, setStreamLines] = useState([]);
+      /* 诊断（S344）：把「服务端用的哪个协议、断过几次、最后一条事件多久前」显示出来，
+         避免「到底断没断」只能靠猜。 */
+      const [diag, setDiag] = useState({ serverProtocol: "", down: 0, lastAt: 0 });
       const [pumpError, setPumpError] = useState("");
       const [pumpState, setPumpState] = useState({ pumping: true, offset: 0 });
       const pendingLinesRef = React.useRef([]);
@@ -4889,6 +4895,7 @@ function ensureDebugStyleTag() {
             setPumpError(typeof payload.pumpError === "string" ? payload.pumpError : "");
             setPumpState({ pumping: payload.pumping === true, offset: Number(payload.offset) || 0 });
             channelsRef.current = Number(payload.channels) || 0;
+            setDiag((previous) => ({ serverProtocol: typeof payload.protocol === "string" ? payload.protocol : previous.serverProtocol, down: previous.down, lastAt: Date.now() }));
             lastTimeRef.current = null;
             guardRef.current = { bad: 0, backwards: 0 };
             setDropped(0);
@@ -4912,6 +4919,7 @@ function ensureDebugStyleTag() {
             return;
           }
           if (payload.type !== "batch") return;
+          setDiag((previous) => ({ serverProtocol: typeof payload.protocol === "string" ? payload.protocol : previous.serverProtocol, down: previous.down, lastAt: Date.now() }));
           if (Array.isArray(payload.lines)) pendingLinesRef.current = pendingLinesRef.current.concat(payload.lines.map((item) => String(item)));
           if (Array.isArray(payload.frames) !== true) return;
           if (pausedRef.current) return;
@@ -5018,6 +5026,7 @@ function ensureDebugStyleTag() {
             }
             if (alive) {
               setStatus("reconnecting");
+              setDiag((previous) => ({ serverProtocol: previous.serverProtocol, down: previous.down + 1, lastAt: previous.lastAt }));
               await new Promise((resolve) => window.setTimeout(resolve, 800));
               continue;
             }
@@ -5027,6 +5036,7 @@ function ensureDebugStyleTag() {
             setError(runError instanceof Error ? runError.message : String(runError));
             if (alive) {
               setStatus("reconnecting");
+              setDiag((previous) => ({ serverProtocol: previous.serverProtocol, down: previous.down + 1, lastAt: previous.lastAt }));
               await new Promise((resolve) => window.setTimeout(resolve, 1500));
             }
           }
@@ -5051,6 +5061,7 @@ function ensureDebugStyleTag() {
         streamLines: streamLines,
         pumpError: pumpError,
         pumpState: pumpState,
+        diag: diag,
         getData: () => dataRef.current,
         count: count,
         lastRow: lastRow,
@@ -6459,6 +6470,11 @@ function waveStepOf(rows) {
                   ? "空闲"
                   : "待机";
       const statusTone = status === "error" ? "err" : props.paused === true ? "warn" : status === "live" ? "ok" : "idle";
+      const diag = props.diag ?? { serverProtocol: "", down: 0, lastAt: 0 };
+      const ageSeconds = diag.lastAt > 0 ? Math.round((Date.now() - diag.lastAt) / 100) / 10 : -1;
+      const stale = ageSeconds < 0 || ageSeconds > 3;
+      const mismatch = diag.serverProtocol !== "" && String(props.protocol ?? "") !== diag.serverProtocol;
+      const diagText = "流 " + String(status) + " · 服务端 " + (diag.serverProtocol === "" ? "?" : diag.serverProtocol) + " · 断开 " + String(diag.down) + " · " + (ageSeconds < 0 ? "无事件" : String(ageSeconds) + "s 前");
       const patchView = props.onView;
       const checkbox = (checked, onChange) =>
         e("input", { type: "checkbox", checked: checked === true, onChange: (event) => onChange(event.target.checked), className: "d32-wave-check" });
@@ -6790,6 +6806,19 @@ function waveStepOf(rows) {
 
     /** 底栏通道工具栏（S292）：第一行采样与画布参数，第二行发送。 */
     function WaveToolbar(props) {
+  /* 诊断文字（S344）：每秒重算一次「多久没事件」，冻结时也能看出来。 */
+  const diag = props.diag ?? { serverProtocol: "", down: 0, lastAt: 0 };
+  const ageSeconds = diag.lastAt > 0 ? Math.round((Date.now() - diag.lastAt) / 100) / 10 : -1;
+  const stale = ageSeconds < 0 || ageSeconds > 3;
+  const mismatch = diag.serverProtocol !== "" && String(props.protocol ?? "") !== diag.serverProtocol;
+  const diagText =
+    "流 " + String(props.status ?? "-") + " · 服务端 " + (diag.serverProtocol === "" ? "?" : diag.serverProtocol) +
+    " · 断开 " + String(diag.down) + " · " + (ageSeconds < 0 ? "无事件" : String(ageSeconds) + "s 前");
+  const [, forceDiagTick] = React.useState(0);
+  React.useEffect(() => {
+    const timer = window.setInterval(() => forceDiagTick((value) => value + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
       const cfg = props.cfg;
       const view = props.view;
       const patch = (next) => props.setCfg(next);
@@ -6856,6 +6885,15 @@ function waveStepOf(rows) {
         e(
           "div",
           { className: "d32-wave-toolbar-row" },
+          e(
+            "span",
+            {
+              key: "diag",
+              className: "d32-wave-diag" + (mismatch === true ? " err" : stale === true ? " warn" : ""),
+              title: "数据流状态：是否在推、服务端按哪个协议解码、断开过几次、最后一条事件多久前",
+            },
+            diagText,
+          ),
           e(
             "button",
             {
@@ -7665,6 +7703,9 @@ function waveStepOf(rows) {
                   e(WaveToolbar, {
                     key: "wave-toolbar-body",
                     cfg: waveCfg,
+                    diag: wave.diag,
+                    protocol: waveCfg.protocol,
+                    status: wave.status,
                     setCfg: updateWaveCfg,
                     view: waveView,
                     onView: updateWaveView,
