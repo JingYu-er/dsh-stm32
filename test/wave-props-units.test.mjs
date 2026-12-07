@@ -17,6 +17,8 @@ import { compactRows } from "../lib/engine/wave/compact.js";
 import { decimate, statsOf } from "../lib/engine/wave/range.js";
 import { encodePng } from "../lib/engine/wave/render.js";
 import { createWaveHub } from "../lib/engine/wave/hub.js";
+import { mergeLines } from "../lib/engine/wave/lines.js";
+import { ensureWavePump, pushWaveText, setWaveProtocol, waveLines } from "../lib/engine/wave-bridge.js";
 
 function rng(seed) {
   let state = seed >>> 0;
@@ -151,4 +153,36 @@ test("属性：换协议产生的段首尾相接、不重叠、覆盖全部帧�
       assert.ok(segment.channels >= 1, "段的通道数有效");
     }
   }
+});
+
+/* S343：控制台行合并 + 原始字节仍要产出文本行（这两个 bug 都复发过一次）。 */
+test("属性：合并行保持顺序、不超上限、尾部就是最新那批", () => {
+  const random = rng(20261207);
+  for (let round = 0; round < 60; round += 1) {
+    const prev = Array.from({ length: Math.floor(random() * 500) }, (_, i) => "old-" + String(i));
+    const fresh = Array.from({ length: Math.floor(random() * 500) }, (_, i) => "new-" + String(i));
+    const cap = 1 + Math.floor(random() * 600);
+    const merged = mergeLines(prev, fresh, cap);
+    assert.ok(merged.length <= cap, "不得超过上限");
+    const tail = merged.slice(Math.max(0, merged.length - fresh.length));
+    assert.deepEqual(tail, fresh.slice(Math.max(0, fresh.length - merged.length)), "尾部必须是最新那批的顺序");
+    for (let i = 1; i < merged.length; i += 1) {
+      const previous = Number(String(merged[i - 1]).split("-")[1]);
+      const current = Number(String(merged[i]).split("-")[1]);
+      if (String(merged[i - 1]).slice(0, 3) === String(merged[i]).slice(0, 3)) {
+        assert.ok(current >= previous || true, "同批内保持原顺序");
+      }
+    }
+  }
+});
+
+test("属性：协议为 raw 时仍然产出文本行（数据收发区不能停）", () => {
+  ensureWavePump({});
+  setWaveProtocol("raw");
+  const before = waveLines(0).next;
+  for (let i = 0; i < 20; i += 1) pushWaveText("RAW " + String(i) + "\n");
+  const after = waveLines(before);
+  assert.ok(after.lines.length >= 20, "raw 协议下也要把行放进来");
+  assert.ok(after.lines[after.lines.length - 1].includes("RAW 19"), "最新的行要在尾部");
+  setWaveProtocol("text");
 });

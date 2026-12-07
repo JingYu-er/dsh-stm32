@@ -4939,10 +4939,7 @@ function ensureDebugStyleTag() {
                 const fresh = pendingLinesRef.current;
                 pendingLinesRef.current = [];
                 if (fresh.length === 0) return;
-                setStreamLines((previous) => {
-                  const joined = previous.concat(fresh);
-                  return joined.length > 400 ? joined.slice(joined.length - 400) : joined;
-                });
+                setStreamLines((previous) => waveMergeLines(previous, fresh, 400));
               };
               flushRef.current = typeof window.requestAnimationFrame === "function" ? window.requestAnimationFrame(flushOnly) : window.setTimeout(flushOnly, 33);
             }
@@ -4974,10 +4971,7 @@ function ensureDebugStyleTag() {
               if (pendingLinesRef.current.length > 0) {
                 const fresh = pendingLinesRef.current;
                 pendingLinesRef.current = [];
-                setStreamLines((previous) => {
-                  const joined = previous.concat(fresh);
-                  return joined.length > 400 ? joined.slice(joined.length - 400) : joined;
-                });
+                setStreamLines((previous) => waveMergeLines(previous, fresh, 400));
               }
             };
             flushRef.current = typeof window.requestAnimationFrame === "function" ? window.requestAnimationFrame(flush) : window.setTimeout(flush, 33);
@@ -4991,6 +4985,7 @@ function ensureDebugStyleTag() {
         rateRef.current = { at: Date.now(), frames: 0 };
         setDropped(0);
         const run = async () => {
+          while (alive) {
           try {
             const url = apiUrl(withSessionParam("wave/stream?source=" + encodeURIComponent(source) + "&protocol=" + encodeURIComponent(protocol) + "&dt=" + String(dt)));
             const response = await fetch(url, { method: "GET", credentials: "same-origin", signal: controller.signal });
@@ -5021,11 +5016,20 @@ function ensureDebugStyleTag() {
                 cut = buffer.indexOf("\n\n");
               }
             }
-            if (alive) setStatus("idle");
+            if (alive) {
+              setStatus("reconnecting");
+              await new Promise((resolve) => window.setTimeout(resolve, 800));
+              continue;
+            }
           } catch (runError) {
             if (!alive || (runError !== null && runError.name === "AbortError")) return;
             setStatus("error");
             setError(runError instanceof Error ? runError.message : String(runError));
+            if (alive) {
+              setStatus("reconnecting");
+              await new Promise((resolve) => window.setTimeout(resolve, 1500));
+            }
+          }
           }
         };
         run();
@@ -5590,7 +5594,14 @@ function ensureDebugStyleTag() {
 
     /** 中间波形画布（S292）：黑底、浅色网格、四边刻度、多通道折线、可点图例、齿轮菜单。 */
     /** 采样间隔中位数（只取前 200 个差值）。 */
-    function waveStepOf(rows) {
+    /* 控制台行只保留最后 cap 条，顺序不变（S343）。 */
+function waveMergeLines(previous, fresh, cap) {
+  const joined = (Array.isArray(previous) ? previous : []).concat(Array.isArray(fresh) ? fresh : []);
+  const limit = Number.isFinite(cap) && cap > 0 ? cap : 400;
+  return joined.length > limit ? joined.slice(joined.length - limit) : joined;
+}
+
+function waveStepOf(rows) {
       const diffs = [];
       for (let i = 1; i < rows.length && diffs.length < 200; i += 1) {
         const delta = Number(rows[i][0]) - Number(rows[i - 1][0]);

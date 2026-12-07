@@ -1200,3 +1200,14 @@ test("窗口按压缩后的比例切，原始字节也要有行（S342）", () =
   const head = client.slice(compact, client.indexOf("plot.setData", compact));
   assert.ok(!head.includes("t >= win.t0"), "压缩后的这段不再用绝对时间切");
 });
+
+test("数据流断了要自己重连，行合并也只有一份实现（S343）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function waveMergeLines(previous, fresh, cap)"), "行合并抽成模块级");
+  assert.equal(client.split("setStreamLines((previous) => waveMergeLines(previous, fresh, 400))").length - 1, 2, "两处调用都用它");
+  assert.ok(!client.includes("joined.length > 400 ? joined.slice(joined.length - 400) : joined"), "旧的内联合并已删");
+  assert.ok(client.includes("setStatus(\"reconnecting\")"), "断流要有明确状态");
+  assert.ok(client.includes("while (alive) {"), "外层要有重连循环");
+  assert.ok(client.includes("window.setTimeout(resolve, 800)"), "正常结束 800ms 后重连");
+  assert.ok(client.includes("window.setTimeout(resolve, 1500)"), "异常 1.5s 后重连");
+});
