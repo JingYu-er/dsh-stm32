@@ -4775,6 +4775,7 @@ function ensureDebugStyleTag() {
     const WAVE_DEFAULTS = {
       /* 数据源：serial 走串口，rtt 走调试探针读内存（S311）。 */
       source: "serial",
+      bleAddress: "",
       rttAddress: "0x20000000",
       protocol: "text",
       port: "",
@@ -5140,6 +5141,7 @@ function ensureDebugStyleTag() {
       const serial = props.serial ?? null;
       const open = serial !== null && serial.open === true;
       const [ports, setPorts] = useState([]);
+      const [bleDevices, setBleDevices] = useState([]);
       const [note, setNote] = useState("");
       /* RTT（S311）：地址与开关状态都归这个面板；服务端每条回执带一份 rtt 对象。 */
       const [rtt, setRtt] = useState({ running: false, port: 0, note: "" });
@@ -5218,6 +5220,23 @@ function ensureDebugStyleTag() {
       useEffect(() => {
         refreshPorts();
       }, []);
+      /* BLE 模块没有虚拟串口：用 WinRT 扫广播，把「地址 · 名称 · RSSI」列出来（S361）。 */
+      const scanBle = async () => {
+        const result = await callApi("GET", "bluetooth/ble/scan?seconds=6");
+        if (!result.ok) {
+          setNote(result.error);
+          return;
+        }
+        const payload = result.value?.bluetoothBle;
+        const list = payload?.devices ?? [];
+        setBleDevices(list);
+        setNote(
+          list.length === 0
+            ? String(payload?.message ?? "没扫到 BLE 广播。")
+            : "BLE 设备 " + String(list.length) + " 个（按信号强度排序）",
+        );
+        if (bleAddress.trim() === "" && list.length > 0) patch({ bleAddress: String(list[0].address ?? "") });
+      };
       /* 选到 RTT 时对一次服务端状态：换窗口或别处开过，面板不该显示成没开。 */
       useEffect(() => {
         if (cfg.source !== "rtt") return;
@@ -5381,19 +5400,49 @@ function ensureDebugStyleTag() {
           e(
             "span",
             { className: "d32-wave-combo" },
+            btMode === "spp"
+              ? e(
+                  "select",
+                  {
+                    className: "d32-wave-select",
+                    value: cfg.port,
+                    onChange: (event) => patch({ port: event.target.value }),
+                    title: "已配对设备里的虚拟串口",
+                  },
+                  ports.length === 0
+                    ? e("option", { value: "" }, "还没扫描")
+                    : ports.map((item) =>
+                        e("option", { key: item.port, value: item.port, title: item.description }, String(item.name ?? item.port) + " · " + item.port),
+                      ),
+                )
+              : e(
+                  "select",
+                  {
+                    className: "d32-wave-select",
+                    value: cfg.bleAddress,
+                    onChange: (event) => patch({ bleAddress: event.target.value }),
+                    title: "扫到的 BLE 设备（按信号强度排序）",
+                  },
+                  bleDevices.length === 0
+                    ? e("option", { value: "" }, "还没扫描")
+                    : bleDevices.map((item) =>
+                        e(
+                          "option",
+                          { key: item.address, value: item.address, title: (item.serviceUuids ?? []).join(" ") },
+                          (item.name === "" ? "未命名" : item.name) + " · " + item.address + " · " + String(item.rssi) + " dBm",
+                        ),
+                      ),
+                ),
             e(
-              "select",
+              "button",
               {
-                className: "d32-wave-select",
-                value: cfg.port,
-                onChange: (event) => patch({ port: event.target.value }),
-                title: "已配对设备里的虚拟串口",
+                type: "button",
+                className: "d32-wave-mini",
+                onClick: btMode === "spp" ? scanBluetooth : scanBle,
+                title: btMode === "spp" ? "扫描已配对的经典蓝牙虚拟串口" : "扫 6 秒 BLE 广播",
               },
-              ports.length === 0
-                ? e("option", { value: "" }, "还没扫描")
-                : ports.map((item) => e("option", { key: item.port, value: item.port, title: item.description }, String(item.name ?? item.port) + " · " + item.port)),
+              "扫描",
             ),
-            e("button", { type: "button", className: "d32-wave-mini", onClick: btMode === "spp" ? scanBluetooth : null, disabled: btMode !== "spp", title: btMode === "spp" ? "扫描已配对的经典蓝牙虚拟串口" : "BLE 扫描在 S361 接入" }, btMode === "spp" ? "扫描" : "待接入"),
           ),
         ),
         e(
@@ -5401,7 +5450,7 @@ function ensureDebugStyleTag() {
           { className: "d32-wave-hint", key: "bt-hint" },
           btMode === "spp"
             ? "经典蓝牙：先在 Windows 设置里配对，配对后会多出一个虚拟串口；波特率对 SPP 不生效。"
-            : "低功耗蓝牙：需要 BLE 桥（S361），这里会列出设备、服务与通知特征。",
+            : "低功耗蓝牙：扫描已接通；连接与通知订阅需要选好设备后按 UUID 策略挑选（下一步在真机上验证）。",
         ),
       ];
       return e(

@@ -10904,3 +10904,43 @@ raw 下仍剩的 450 帧是「打开串口到建立 SSE 之间」那段文本字
 
 教训：把「来源」做成标签而不是下拉，是因为它决定整块表单的形状——下拉看不出「切换会换一整组控件」。
 
+---
+
+## 三百二十八、BLE 扫描：PowerShell 订阅不了 WinRT 事件，就让 C# 去订阅（S361）
+
+Windows 上没有命令行 BLE 扫描工具，正路是 WinRT 的 `BluetoothLEAdvertisementWatcher`。这一路踩了三个坑，每个都有明确的报错，记下来省得下次重走。
+
+**坑一：PowerShell 5.1 不能订阅 WinRT 事件**
+
+`Register-ObjectEvent -InputObject $watcher -EventName "Received" -Action $handler` 直接报：
+
+```
+Register-ObjectEvent : Windows PowerShell cannot subscribe to Windows RT events.
+```
+
+这是 PS 5.1 的硬限制，不是写法问题。PS 7.7 能解析部分 WinRT 类型，但 `[Type, ContentType = WindowsRuntime]` 在这个场景下仍然失败。
+
+**坑二：`Add-Type -TypeDefinition` 不认 winmd**
+
+`Add-Type -TypeDefinition $code -ReferencedAssemblies $winmd` 报 `HRESULT 0x80131047`——CodeDom 编译器不认识 Windows 元数据。
+
+**坑三：C# 直接编 winmd 时事件不能用 `+=`**
+
+改走 `csc.exe` 之后，先报 `CS0571`（该语言不支持直接访问 `Received`，请显式调 `add_Received`）；补上 WinRT interop facade 之后反过来，`add_Received` 又报 `CS0571`（不能显式调用访问器）。正确写法是**声明一个 `TypedEventHandler<…>` 变量再 `+=`**：
+
+```csharp
+TypedEventHandler<BluetoothLEAdvertisementWatcher, BluetoothLEAdvertisementReceivedEventArgs> handler = (s, e) => { … };
+watcher.Received += handler;
+```
+
+**最终形态**（`src/engine/bluetooth-ble.ts`）
+
+1. C# 源码（`DsBle.Scan(seconds)`，内部 `Thread.Sleep` 等扫描）；
+2. PowerShell 负责：找 `csc.exe` / `Windows Kits\10\UnionMetadata\10.*\Windows.winmd` / `.NETFramework\v4.7.2\Facades`，编出 `%LOCALAPPDATA%\dsh-stm32\ble\DsBle.dll`（缓存，不每次编），再 `Add-Type -Path` 调用；
+3. 还有一条必须记住：**PS 5.1 按 ANSI 读 `.ps1`**，脚本里有中文就必须带 UTF-8 BOM，否则引号会被吃掉、报 `Unexpected token 'C:\Program'`。第一版就是被这个卡住的。
+
+真机结果（5 秒，22 台）：`EDIFIER BLE -58`、`midea`、`MOMENTUM 4`、`DL01`，还有一批匿名广播（`name` 空、RSSI -60～-97）。地址是 12 位十六进制。
+
+客户端：蓝牙模式下 BLE 分支有「扫描」按钮与设备下拉（`名称 · 地址 · RSSI`），选中地址记在 `cfg.bleAddress`；连接与订阅还没接（需要 BT24 真机先验 UUID 策略）。
+
+测试：`test/bluetooth-units.test.mjs` 五条（解析器空名/无 UUID/排序、非法输入、脚本要 csc+winmd+facade+BOM、客户端契约、路由登记），全量 **1347 pass / 0 fail**。

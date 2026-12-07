@@ -124,6 +124,7 @@ const suites = [
   "wave-props-units.test.mjs",
   "wave-range-units.test.mjs",
   "wave-buckets-units.test.mjs",
+  "bluetooth-units.test.mjs",
   "download-units.test.mjs",
   "session-units.test.mjs",
   "text-encoding-units.test.mjs",

@@ -89,6 +89,7 @@ import { cacheBytes, datasheetCacheDir } from "./datasheet/store.js";
 import { findIocFile } from "./generate.js";
 import type { SubprocessService } from "../types.js";
 import { handleChatApi, type ChatDeps } from "./chat-api.js";
+import { scanBleDevices } from "./bluetooth-ble.js";
 
 /** 面板能看到的四类能力（与 stm32_doctor 同一口径）。 */
 export interface WebCapabilities {
@@ -584,6 +585,7 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/serial",
   WEB_API_PREFIX + "/serial/ports",
   WEB_API_PREFIX + "/bluetooth/devices",
+  WEB_API_PREFIX + "/bluetooth/ble/scan",
   WEB_API_PREFIX + "/serial/open",
   WEB_API_PREFIX + "/serial/close",
   WEB_API_PREFIX + "/serial/signals",
@@ -1588,6 +1590,11 @@ export async function handleWebApi(input: {
         notes: status.notes,
       },
     });
+  }
+  if (path === WEB_API_PREFIX + "/bluetooth/ble/scan") {
+    const seconds = Number(query["seconds"] ?? 6);
+    const scanned = await scanBleDevices({ seconds: Number.isFinite(seconds) ? seconds : 6, env });
+    return ok({ bluetoothBle: scanned });
   }
   if (path === WEB_API_PREFIX + "/bluetooth/devices") {
     const listed = await listPorts({ env });
