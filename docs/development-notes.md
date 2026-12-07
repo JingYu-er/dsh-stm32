@@ -10818,3 +10818,20 @@ raw 下仍剩的 450 帧是「打开串口到建立 SSE 之间」那段文本字
 验收：新增一条断言钉住两个键位与「缩哪个轴」的措辞；client 套件 75 pass，全量 1336 pass。
 
 顺手记一个工具坑：往测试文件追加断言时用 `node -e` 会吃掉字符串里的反斜杠，写出 `includes("{ keys: "Ctrl + 滚轮"")` 这种非法表达式，套件直接 `ERR_TEST_FAILURE`。追加多行断言一律写 `.cjs` 脚本文件，或者用 `edit` 直接改。
+
+### 三百二十二、图上框选：选区要留在图上，按钮就在选区上（S354）
+
+用户反馈两件事：一是没看到「框选引用图表数据到对话」的按钮；二是不希望这个动作顺手把窗口也改掉。
+
+原来的实现（S353）是「Shift + 拖拽 → 松手把这个区间设成当前窗口」，「发区间」再去取当前窗口。问题有三个：选区在松手后就没了（变成了窗口），用户不知道自己选了什么；`sendRangeToChat` 写在工具栏组件里却引用了只存在于另一个组件的会话 id，点「发区间」直接抛 `ReferenceError`；框选坐标漏了节点偏移，拖 30% 只画出 4 px。
+
+改法：
+
+- Shift + 拖拽只记录 `quoteFrac`，松手不改窗口：图上留一条半透明带（`.d32-wave-quote`），右上角一个「引用到对话」按钮。
+- 点按钮时按 `extent` 把 `quoteFrac` 换算成 `{from,to}` 交给 `Channels`，由它调 `wave/range?render=1&from=…&to=…`，把统计表与图路径发进主对话。
+- `sendRangeToChat` 搬到 `Channels` 里（会话 id 与取数都在这一层），工具栏的「发区间」通过 `onSendRange` 回调走同一条路，只是不带 from/to。
+- 坐标：`plotBox()` 的 `left/top` 是相对宿主节点的常量，不是 `clientX` 的原点；必须用 `box.left + left` 才是屏幕坐标。
+
+验收（对照装置派发真实 PointerEvent）：从 30% 拖到 60%，选区宽 333 px（宿主 1162 px，扣掉两侧留白约 0.3）；点按钮发出 `wave/range?render=1&maxPoints=2000&maxTotalPoints=6000&from=28742&to=69723`，随后选区消失；装置里没有该接口桩，按钮下方显示「取数中…」，真机由服务端返回。
+
+教训：`getBoundingClientRect().left` 是屏幕坐标，自己算出来的「左边距」是节点内坐标，两者不能相减。

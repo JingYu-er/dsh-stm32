@@ -1186,7 +1186,7 @@ test("通道隐藏、协议筛选与滑块选区都接到了画布上（S341）"
   assert.ok(client.includes("plot.setSeries(index + 1, { show: (view.hidden ?? {})[index] !== true })"), "隐藏通道要真的藏起来");
   assert.ok(client.includes("view.hidden, size.width, props.protocol"), "隐藏位与协议都要能触发重画");
   assert.ok(client.includes('"&from=" + String(Math.round(picked.from))'), "发区间要带滑块选区");
-  assert.ok(client.includes("滑块选区"), "消息里要写明这是选区而不是整窗");
+  assert.ok(client.includes("图上框选"), "消息里要写明这是选区而不是整窗");
 });
 
 test("窗口按压缩后的比例切，原始字节也要有行（S342）", () => {
@@ -1267,4 +1267,18 @@ test("波形页的滚轮手势也进快捷键表（S352）", () => {
   assert.ok(client.includes('{ keys: "Ctrl + 滚轮"'), "Ctrl+滚轮要有条目");
   assert.ok(client.includes('{ keys: "Shift + 滚轮"'), "Shift+滚轮要有条目");
   assert.ok(client.includes("缩放纵轴") && client.includes("缩放时间轴"), "说明要写清缩哪个轴");
+});
+
+test("图上框选后留下选区，点按钮带 from/to 发到对话（S354）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const [quoteFrac, setQuoteFrac] = React.useState(null);"), "要有框选状态");
+  assert.ok(client.includes('className: "d32-wave-quote"'), "选区要画在图上");
+  assert.ok(client.includes("引用到对话"), "选区上要有引用按钮");
+  assert.ok(client.includes("const from = extent.t0 + total * q.a;"), "按选区换算起点");
+  assert.ok(client.includes("const to = extent.t0 + total * q.b;"), "按选区换算终点");
+  assert.ok(client.includes("props.onQuoteRange({ from: from, to: to })"), "点按钮要把区间交出去");
+  assert.ok(client.includes("const sendRangeToChat = async (bounds) =>"), "发送函数要能接收指定区间");
+  assert.ok(client.includes("const picked = bounds === undefined || bounds === null ? null : bounds;"), "框选优先于整窗");
+  assert.ok(client.includes("图上框选"), "消息里要写明这是框选");
+  assert.ok(!client.includes("if (frac !== null && frac.b - frac.a >= 0.005) setWinFrac"), "框选不再顺手改窗口");
 });

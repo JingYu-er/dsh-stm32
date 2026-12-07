@@ -1089,6 +1089,9 @@ window.__ModuleLoader__.load({
   ".d32-wave-seg > button[data-on='1'] { color: var(--vscode-foreground); border-color: var(--d32-accent); background: var(--vscode-list-activeSelectionBackground, rgba(63,140,255,0.16)); }",
   ".d32-wave { background: #0b0f14; }",
   ".d32-wave-canvas { display: block; cursor: crosshair; }",
+  ".d32-wave-tb-note { font-size: 11px; color: var(--d32-text-3); margin-left: 8px; }",
+  ".d32-wave-quote { border-left: 2px solid var(--d32-accent, #4e94ff); border-right: 2px solid var(--d32-accent, #4e94ff); background: rgba(78,148,255,0.14); }",
+  ".d32-wave-quote-btn { position: absolute; right: 4px; top: 4px; height: 22px; padding: 0 8px; font-size: 11px; border-radius: 3px; border: 1px solid var(--d32-accent, #4e94ff); background: var(--d32-accent, #4e94ff); color: #fff; cursor: pointer; }",
   ".d32-wave-uplot { cursor: crosshair; }",
   ".d32-wave-uplot .u-over, .d32-wave-uplot .u-under { background: transparent; }",
   ".d32-wave-topright { position: absolute; top: 8px; right: 10px; display: flex; align-items: center; gap: 6px; z-index: 4; }",
@@ -5725,6 +5728,10 @@ function waveRobustRange(rows, channelCount) {
       const [menuTab, setMenuTab] = useState("kind");
       const [winFrac, setWinFrac] = useState(null);
       const [yWin, setYWin] = useState(null);
+      const [quoteFrac, setQuoteFrac] = React.useState(null);
+      const quoteFracRef = React.useRef(null);
+      const quoteRef = React.useRef(null);
+      const quoteStartRef = React.useRef(0);
       const [autoY, setAutoY] = useState(true);
       /* 滑块与 Y 窗也按工程记住（S331）：切页签是重新挂载，不存就一直回到默认。 */
       const viewStoreKey = String(props.viewKey ?? "");
@@ -5868,9 +5875,21 @@ function waveRobustRange(rows, channelCount) {
         host.addEventListener("wheel", onWheel, { passive: false });
         return () => host.removeEventListener("wheel", onWheel);
       });
+      quoteFracRef.current = quoteFrac;
       const onPanDown = (event) => {
         const win = aimWindow();
         if (win === null) return;
+        if (event.shiftKey === true && hostRef.current !== null) {
+          const rect = plotBox(hostRef.current);
+          quoteRef.current = { x0: event.clientX, rect: rect };
+          quoteStartRef.current = Math.max(0, Math.min(1, (event.clientX - (rect.box.left + rect.left)) / Math.max(1, rect.width)));
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch (error) {
+            /* 合成事件没有 pointerId */
+          }
+          return;
+        }
         panRef.current = {
           x: event.clientX,
           y: event.clientY,
@@ -5881,6 +5900,13 @@ function waveRobustRange(rows, channelCount) {
         event.currentTarget.setPointerCapture(event.pointerId);
       };
       const onPanMove = (event) => {
+        if (quoteRef.current !== null) {
+          const rect = quoteRef.current.rect;
+          const a = quoteStartRef.current;
+          const b = Math.max(0, Math.min(1, (event.clientX - (rect.box.left + rect.left)) / Math.max(1, rect.width)));
+          setQuoteFrac({ a: Math.min(a, b), b: Math.max(a, b) });
+          return;
+        }
         const start = panRef.current;
         if (start === null) return;
         const rect = plotBox(hostRef.current);
@@ -5896,7 +5922,14 @@ function waveRobustRange(rows, channelCount) {
           setYWin({ y0: base.y0 + dv, y1: base.y1 + dv });
         }
       };
-      const onPanUp = () => { panRef.current = null; };
+      const onPanUp = () => {
+        panRef.current = null;
+        if (quoteRef.current !== null) {
+          quoteRef.current = null;
+          const frac = quoteFracRef.current;
+          if (frac !== null && frac.b - frac.a < 0.005) setQuoteFrac(null);
+        }
+      };
       /* 时间轴双滑块：拖把手缩放、拖中间平移、双击复位。 */
       const startBrush = (event, fallbackMode) => {
         const win = aimWindow();
@@ -6647,7 +6680,47 @@ function waveRobustRange(rows, channelCount) {
               const g = yExtentRef.current;
               const yTopPct = g === null || yWin === null ? 0 : Math.max(0, Math.min(100, ((g.y1 - yWin.y1) / Math.max(1e-6, g.y1 - g.y0)) * 100));
               const yHeightPct = g === null || yWin === null ? 100 : Math.max(4, Math.min(100, ((yWin.y1 - yWin.y0) / Math.max(1e-6, g.y1 - g.y0)) * 100));
+              const q = quoteFrac;
+              const plotNode = uplotRef.current;
+              const box = plotNode !== null && plotNode.bbox !== undefined ? plotNode.bbox : { left: 46, top: 16, width: Math.max(1, size.width - 92), height: Math.max(1, size.height - 60) };
+              const qBand =
+                q === null || extent === null
+                  ? null
+                  : (() => {
+                      const total = Math.max(1e-6, extent.t1 - extent.t0);
+                      return e(
+                        "div",
+                        {
+                          className: "d32-wave-quote",
+                          style: {
+                            position: "absolute",
+                            left: (box.left + box.width * q.a).toFixed(1) + "px",
+                            top: box.top.toFixed(1) + "px",
+                            width: Math.max(3, box.width * (q.b - q.a)).toFixed(1) + "px",
+                            height: box.height.toFixed(1) + "px",
+                            pointerEvents: "none",
+                          },
+                          title: "框选区域：点右上角按钮把这一段（数据 + 图）引用到对话",
+                        },
+                        e(
+                          "button",
+                          {
+                            type: "button",
+                            className: "d32-wave-quote-btn",
+                            style: { pointerEvents: "auto" },
+                            onClick: () => {
+                              const from = extent.t0 + total * q.a;
+                              const to = extent.t0 + total * q.b;
+                              if (typeof props.onQuoteRange === "function") props.onQuoteRange({ from: from, to: to });
+                              setQuoteFrac(null);
+                            },
+                          },
+                          "引用到对话",
+                        ),
+                      );
+                    })();
               return [
+                qBand,
                 e(
                   "div",
                   {
@@ -6913,42 +6986,6 @@ function waveRobustRange(rows, channelCount) {
       const patchView = (next) => props.onView(next);
       const [draft, setDraft] = useState("");
       const [note, setNote] = useState("");
-      /* S340：把当前缓冲的区间（图 + 统计）直接发给主对话，agent 不用人复述。 */
-      const sendRangeToChat = async () => {
-        const sessionId = props.sessionId;
-        if (typeof sessionId !== "string" || sessionId === "") {
-          setNote("还没拿到会话 id：先把「对话」页签点一下");
-          return;
-        }
-        setNote("取数中…");
-        const picked = typeof props.range === "function" ? props.range() : null;
-        const query =
-          "wave/range?render=1&maxPoints=2000&maxTotalPoints=6000" +
-          (picked === null
-            ? ""
-            : "&from=" + String(Math.round(picked.from)) + "&to=" + String(Math.round(picked.to)));
-        const response = await callApi("GET", query);
-        if (response.ok !== true) {
-          setNote(String(response.error || "取数失败"));
-          return;
-        }
-        const range = response.value.range;
-        const image = response.value.image;
-        const lines = [
-          "**通道区间**  " + String(Math.round(range.to - range.from)) + " ms（" + String(range.points) + " 点 / 原始 " + String(range.rawPoints) + "）" + (picked === null ? " · 整窗" : " · 滑块选区"),
-          "",
-          "| 通道 | min | max | mean | rms |",
-          "| --- | --- | --- | --- | --- |",
-        ];
-        for (const channel of range.channels) {
-          lines.push(
-            "| " + channel.name + " | " + String(channel.stats.min) + " | " + String(channel.stats.max) + " | " + String(channel.stats.mean) + " | " + String(channel.stats.rms) + " |",
-          );
-        }
-        if (image !== undefined && image !== null) lines.push("", "图：" + String(image.path));
-        const sent = await callApi("POST", "chat/send", { sessionId: sessionId, text: lines.join("\n") });
-        setNote(sent.ok === true ? "已发到对话" : String(sent.error || "发送失败"));
-      };
       const send = async () => {
         const suffix = cfg.newline === "crlf" ? "\r\n" : cfg.newline === "lf" ? "\n" : "";
         setNote("发送中…");
@@ -6973,15 +7010,17 @@ function waveRobustRange(rows, channelCount) {
         e(
           "div",
           { className: "d32-wave-toolbar-row" },
-          e(
-            "span",
-            {
-              key: "diag",
-              className: "d32-wave-diag" + (mismatch === true ? " err" : stale === true ? " warn" : ""),
-              title: "数据流状态：是否在推、服务端按哪个协议解码、断开过几次、最后一条事件多久前",
-            },
-            diagText,
-          ),
+          mismatch === true || diag.down > 0 || (status === "live" && stale === true)
+            ? e(
+                "span",
+                {
+                  key: "diag",
+                  className: "d32-wave-diag" + (mismatch === true ? " err" : stale === true ? " warn" : ""),
+                  title: "数据流状态：是否在推、服务端按哪个协议解码、断开过几次、最后一条事件多久前",
+                },
+                diagText,
+              )
+            : null,
           e(
             "button",
             {
@@ -7031,7 +7070,8 @@ function waveRobustRange(rows, channelCount) {
             cfg.encoding === "utf8" ? "UTF-8" : "HEX",
           ),
           e("button", { type: "button", className: "d32-wave-tb-btn", title: "清空画布数据", onClick: () => props.onClear() }, "清空"),
-          e("button", { type: "button", className: "d32-wave-tb-btn", title: "把当前缓冲的区间（图 + 统计）发到主对话", onClick: () => void sendRangeToChat() }, "发区间"),
+          e("button", { type: "button", className: "d32-wave-tb-btn", title: "把当前缓冲的区间（图 + 统计）发到主对话", onClick: () => { if (typeof props.onSendRange === "function") props.onSendRange(); } }, "发区间"),
+          typeof props.rangeNote === "string" && props.rangeNote !== "" ? e("span", { className: "d32-wave-tb-note" }, props.rangeNote) : null,
           e(
             "button",
             {
@@ -7102,6 +7142,43 @@ function waveRobustRange(rows, channelCount) {
     }
 
     function Channels(props) {
+      /* S354：把某段时间（数据 + 统计 + 图）发到主对话。整窗由按钮触发，图上框选由画布回调触发。 */
+      const [rangeNote, setRangeNote] = React.useState("");
+      const sendRangeToChat = async (bounds) => {
+        const sessionId = chatSessionId;
+        if (typeof sessionId !== "string" || sessionId === "") {
+          setRangeNote("还没拿到会话 id：先把「对话」页签点一下");
+          return;
+        }
+        const picked = bounds === undefined || bounds === null ? null : bounds;
+        setRangeNote("取数中…");
+        const query =
+          "wave/range?render=1&maxPoints=2000&maxTotalPoints=6000" +
+          (picked === null
+            ? ""
+            : "&from=" + String(Math.round(picked.from)) + "&to=" + String(Math.round(picked.to)));
+        const response = await callApi("GET", query);
+        if (response.ok !== true) {
+          setRangeNote(String(response.error || "取数失败"));
+          return;
+        }
+        const range = response.value.range;
+        const image = response.value.image;
+        const lines = [
+          "**通道区间**  " + String(Math.round(range.to - range.from)) + " ms（" + String(range.points) + " 点 / 原始 " + String(range.rawPoints) + "）" + (picked === null ? " · 整窗" : " · 图上框选"),
+          "",
+          "| 通道 | min | max | mean | rms |",
+          "| --- | --- | --- | --- | --- |",
+        ];
+        for (const channel of range.channels) {
+          lines.push(
+            "| " + channel.name + " | " + String(channel.stats.min) + " | " + String(channel.stats.max) + " | " + String(channel.stats.mean) + " | " + String(channel.stats.rms) + " |",
+          );
+        }
+        if (image !== undefined && image !== null) lines.push("", "图：" + String(image.path));
+        const sent = await callApi("POST", "chat/send", { sessionId: sessionId, text: lines.join("\n") });
+        setRangeNote(sent.ok === true ? "已发到对话" : String(sent.error || "发送失败"));
+      };
       const [view, setView] = useState({});
       /* 内核（S251）：进这个视图就开始加载，失败自动重试一次；状态放到底部状态条，
          点一下可以手动再试。 */
@@ -7619,6 +7696,7 @@ function waveRobustRange(rows, channelCount) {
                   onView: updateWaveView,
                   onToggleChannel: toggleWaveChannel,
                   onClear: clearWave,
+                  onQuoteRange: (bounds) => void sendRangeToChat(bounds),
                 })
               : [
             e(EditorTabs, {
@@ -7805,6 +7883,8 @@ function waveRobustRange(rows, channelCount) {
                     onToggleConsole: () => setWaveConsoleOpen(waveConsoleOpen !== true),
                     onTogglePause: () => wave.setPaused(wave.paused !== true),
                     onClear: clearWave,
+                    onSendRange: () => void sendRangeToChat(null),
+                    rangeNote: rangeNote,
                     sessionId: props.sessionId,
                     range: () => {
                       const list = wave.getData().list;
