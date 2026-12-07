@@ -1211,3 +1211,10 @@ test("数据流断了要自己重连，行合并也只有一份实现（S343）"
   assert.ok(client.includes("window.setTimeout(resolve, 800)"), "正常结束 800ms 后重连");
   assert.ok(client.includes("window.setTimeout(resolve, 1500)"), "异常 1.5s 后重连");
 });
+
+test("原始字节也要连着流，控制台的行独立定时器刷新（S347）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(!client.includes('if (protocol === "raw") {'), "raw 不许把流关掉");
+  assert.ok(client.includes("window.setInterval(flushLines, 300)"), "行要有独立定时器");
+  assert.ok(client.includes("const flushLines = () => {"), "行刷新函数存在");
+});
