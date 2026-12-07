@@ -6854,10 +6854,12 @@ function waveRobustRange(rows, channelCount) {
       /* 行一条一条地落：收到的行进队列，rAF 里按「积压的 1/12」投放，
          一次最多改一个 <pre> 文本节点（S350）。 */
       const queueRef = React.useRef([]);
-      const shownRef = React.useRef([]);
-      const [shown, setShown] = React.useState([]);
+      /* 首次挂载就把环里已有的行一次铺满：切回页签时不该再从头滚一遍（S355）。 */
+      const initialLines = React.useRef(Array.isArray(props.lines) ? props.lines.slice(-400).map((line) => String(line)) : []);
+      const shownRef = React.useRef(initialLines.current);
+      const [shown, setShown] = React.useState(initialLines.current);
       const [visibleCount, setVisibleCount] = React.useState(0);
-      const prevLinesRef = React.useRef([]);
+      const prevLinesRef = React.useRef(initialLines.current);
 
       React.useEffect(() => {
         /* 父组件给的是一段被截断的环（最多 400 行），长度会饱和，

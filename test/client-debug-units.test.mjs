@@ -1307,3 +1307,9 @@ test("引用按钮在图上，选区与鼠标同源，引用后变成可删除�
   assert.ok(!client.includes('"发区间"'), "发区间按钮已移除");
   assert.ok(!client.includes('"data-on": props.paused === true ? "1" : "0"'), "暂停按钮已移除");
 });
+
+test("控制台首屏就把已有行铺满，切回页签不重播（S355）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const initialLines = React.useRef("), "首屏用已有行初始化");
+  assert.ok(client.includes("React.useRef(initialLines.current)"), "shown/prev 都从同一份初值起");
+});
