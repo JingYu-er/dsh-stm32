@@ -4821,7 +4821,10 @@ function ensureDebugStyleTag() {
         if (!Number.isFinite(t)) { bad += 1; continue; }
         let ok = true;
         for (let index = 1; index < row.length; index += 1) {
-          if (!Number.isFinite(Number(row[index]))) { ok = false; break; }
+          const value = Number(row[index]);
+          /* 量级闸门（S348）：协议对不上时，文本字节会被解成 1e-30 / 1e30 这种浮点。
+             这类行画出来没有意义，还会把每批的处理量撑大，直接按脏帧丢。 */
+          if (!Number.isFinite(value) || Math.abs(value) > 1e6) { ok = false; break; }
         }
         if (!ok) { bad += 1; continue; }
         if (previous !== null && t <= previous) { backwards += 1; continue; }
@@ -4942,7 +4945,8 @@ function ensureDebugStyleTag() {
             return row;
           });
           const checked = sanitizeWaveRows(tagged, channelsRef.current, lastTimeRef.current);
-          const incoming = checked.kept;
+          /* 单批上限（S348）：一批几千行会把控制台的行定时器一起拖慢，剩下的直接丢并计数。 */
+          const incoming = checked.kept.length > 4000 ? checked.kept.slice(checked.kept.length - 4000) : checked.kept;
           lastTimeRef.current = checked.lastT;
           if (checked.bad > 0 || checked.backwards > 0) {
             guardRef.current = {
