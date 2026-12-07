@@ -187,6 +187,20 @@ const answer = (url, requestBody) => {
       ],
     };
   }
+  if (path.indexOf("/bluetooth/ble/scan") === 0) {
+    return {
+      ok: true,
+      bluetoothBle: {
+          ok: true,
+          seconds: 6,
+          message: "",
+          devices: [
+            { address: "D1E2F3A4B5C6", name: "BT24", rssi: -46, serviceUuids: ["0000ffe0-0000-1000-8000-00805f9b34fb"] },
+            { address: "112233445566", name: "DL01", rssi: -71, serviceUuids: [] },
+          ],
+      },
+    };
+  }
   if (path === "/bluetooth/devices") {
     return {
       ok: true,

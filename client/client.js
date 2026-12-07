@@ -5510,7 +5510,7 @@ function ensureDebugStyleTag() {
             ),
           ),
         ),
-        e("div", { className: "d32-wave-params" + (source === "bt" ? " is-off" : "") }, block("serial", "串口参数", [
+        e("div", { className: "d32-wave-params" + (source === "bt" && btMode !== "spp" ? " is-off" : "") }, block("serial", "串口参数", [
           field(
             "baud",
             "波特率",
