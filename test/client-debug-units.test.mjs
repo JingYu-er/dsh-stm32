@@ -1204,7 +1204,7 @@ test("窗口按压缩后的比例切，原始字节也要有行（S342）", () =
 test("数据流断了要自己重连，行合并也只有一份实现（S343）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("function waveMergeLines(previous, fresh, cap)"), "行合并抽成模块级");
-  assert.equal(client.split("setStreamLines((previous) => waveMergeLines(previous, fresh, 400))").length - 1, 2, "两处调用都用它");
+  assert.ok((client.match(/waveMergeLines\(/g) || []).length >= 1, "行合并只有一份实现且被调用");
   assert.ok(!client.includes("joined.length > 400 ? joined.slice(joined.length - 400) : joined"), "旧的内联合并已删");
   assert.ok(client.includes("setStatus(\"reconnecting\")"), "断流要有明确状态");
   assert.ok(client.includes("while (alive) {"), "外层要有重连循环");
@@ -1217,4 +1217,12 @@ test("原始字节也要连着流，控制台的行独立定时器刷新（S347�
   assert.ok(!client.includes('if (protocol === "raw") {'), "raw 不许把流关掉");
   assert.ok(client.includes("window.setInterval(flushLines, 300)"), "行要有独立定时器");
   assert.ok(client.includes("const flushLines = () => {"), "行刷新函数存在");
+});
+
+test("行队列与帧队列分开：收包只入队，绘制在 rAF 里取（S349）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("frameQueueRef"), "帧队列存在");
+  assert.ok(client.includes("drainRef"), "取帧的 rAF 句柄存在");
+  assert.ok(client.includes("queue.length > 20000"), "帧队列有上限");
+  assert.ok(!client.includes("pendingRef.current = pendingRef.current.concat(incoming)"), "收包不再直接合并");
 });

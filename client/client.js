@@ -4856,6 +4856,10 @@ function ensureDebugStyleTag() {
       const [pumpError, setPumpError] = useState("");
       const [pumpState, setPumpState] = useState({ pumping: true, offset: 0 });
       const pendingLinesRef = React.useRef([]);
+      /* 帧队列（S349）：收包只入队，绘制在 rAF 里一次取走；行队列走独立定时器。
+         两条队列各自丢自己的样本，任何一侧超预算都不会阻塞另一侧。 */
+      const frameQueueRef = React.useRef([]);
+      const drainRef = React.useRef(0);
       /* 行单独走一个 300 ms 定时器（S347）：原始字节/暂停时没有帧，rAF 那条路不会跑，
          控制台就会停在上一屏——这正是「切到原始字节，下侧栏不刷新」的直接原因。 */
       useEffect(() => {
@@ -4964,29 +4968,25 @@ function ensureDebugStyleTag() {
             setRate(Math.round((rateRef.current.frames * 1000) / Math.max(1, elapsed) * 10) / 10);
             setDropped(guardRef.current.bad + guardRef.current.backwards);
             rateRef.current = { at: now, frames: 0 };
-            const snapshot = dataRef.current.list;
-            setCount(snapshot.length);
-            setLastRow(snapshot.length === 0 ? null : snapshot[snapshot.length - 1]);
           }
-          const limit = Math.max(100, Math.round(Number(capacityRef.current) || 50000));
-          pendingRef.current = pendingRef.current.concat(incoming);
-          if (flushRef.current === 0) {
-            const flush = () => {
-              flushRef.current = 0;
-              const batch = pendingRef.current;
-              pendingRef.current = [];
+          /* 入队，不在这里合并：收包路径只做「过滤 + 入队」，越重的事越往后放。 */
+          const queue = frameQueueRef.current.concat(incoming);
+          frameQueueRef.current = queue.length > 20000 ? queue.slice(queue.length - 20000) : queue;
+          if (drainRef.current === 0) {
+            const drain = () => {
+              drainRef.current = 0;
+              const batch = frameQueueRef.current;
+              frameQueueRef.current = [];
               if (batch.length === 0) return;
+              const limit = Math.max(100, Math.round(Number(capacityRef.current) || 50000));
               const previous = dataRef.current.list;
               const merged = previous.concat(batch);
               const kept = merged.length > limit ? merged.slice(merged.length - limit) : merged;
               dataRef.current = { list: kept, version: dataRef.current.version + 1 };
-              if (pendingLinesRef.current.length > 0) {
-                const fresh = pendingLinesRef.current;
-                pendingLinesRef.current = [];
-                setStreamLines((previous) => waveMergeLines(previous, fresh, 400));
-              }
+              setCount(kept.length);
+              setLastRow(kept.length === 0 ? null : kept[kept.length - 1]);
             };
-            flushRef.current = typeof window.requestAnimationFrame === "function" ? window.requestAnimationFrame(flush) : window.setTimeout(flush, 33);
+            drainRef.current = typeof window.requestAnimationFrame === "function" ? window.requestAnimationFrame(drain) : window.setTimeout(drain, 33);
           }
         };
         /* 换协议要清本地帧（S337），与服务端的清缓存对齐；行缓冲不动，控制台照常滚。 */
