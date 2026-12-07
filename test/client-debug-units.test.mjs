@@ -592,7 +592,7 @@ test("框选代码后浮出「引用到对话」，点一下变成对话里的�
   // 引用落成一个小块（S252.6）：输入框里只显示 `文件名 起-止`，发送时才展开成引用块。
   assert.match(CLIENT, /const \[chatQuotes, setChatQuotes\] = React\.useState\(\[\]\);/u);
   assert.match(CLIENT, /className: "d32-quote-chip",/u);
-  assert.match(CLIENT, /String\(item\.name \?\? item\.path\) \+ " " \+ String\(item\.from\) \+ "-" \+ String\(item\.to\)/u);
+  assert.match(CLIENT, /String\(item\.path\)\.startsWith\("wave:"\)/u);
   assert.match(CLIENT, /const quoted = quotes/u);
   assert.match(CLIENT, /wb\.update\(\{ rightOpen: true \}\);/u);
 });
@@ -1174,7 +1174,8 @@ test("采样三项的说明挪进 label 的 tooltip，不再各占一行（S338�
 test("波形页能把区间发给对话：取数 + 渲染 + 统计表（S340）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("wave/range?render=1"), "要真的走区间取数并出图");
-  assert.ok(client.includes('"发区间"'), "工具栏要有入口");
+  assert.ok(client.includes('aria-label": "引用到对话"'), "工具栏要有引用入口（S355）");
+  assert.ok(!client.includes('发区间'), "旧的发区间按钮已移除");
   assert.ok(client.includes('callApi("POST", "chat/send"'), "发到主对话");
   assert.ok(client.includes("| 通道 | min | max | mean | rms |"), "带统计表，agent 不用再问");
 });
@@ -1281,4 +1282,28 @@ test("图上框选后留下选区，点按钮带 from/to 发到对话（S354）"
   assert.ok(client.includes("const picked = bounds === undefined || bounds === null ? null : bounds;"), "框选优先于整窗");
   assert.ok(client.includes("图上框选"), "消息里要写明这是框选");
   assert.ok(!client.includes("if (frac !== null && frac.b - frac.a >= 0.005) setWinFrac"), "框选不再顺手改窗口");
+});
+
+test("引用按钮在图上，选区与鼠标同源，引用后变成可删除的芯片（S355）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const plotRect = () => {"), "绘图区矩形要有唯一来源");
+  assert.ok(client.includes("hostLeft: hostRef.current === null ? 0 : hostRef.current.getBoundingClientRect().left"), "换算要减宿主左边界");
+  assert.ok(client.includes('aria-label": "引用到对话"'), "齿轮左边要有引用按钮");
+  assert.ok(client.includes('window.dispatchEvent(new CustomEvent("dsh-wave-quote"'), "引用走事件");
+  assert.ok(client.includes('window.addEventListener("dsh-wave-quote"'), "对话侧要接引用");
+  assert.ok(client.includes('String(item.path).startsWith("wave:")'), "波形芯片不显示 0-0");
+  assert.ok(!client.includes('"发区间"'), "发区间按钮已移除");
+  assert.ok(!client.includes('"data-on": props.paused === true ? "1" : "0"'), "暂停按钮已移除");
+});
+
+test("引用按钮在图上，选区与鼠标同源，引用后变成可删除的芯片（S355）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const plotRect = () => {"), "绘图区矩形要有唯一来源");
+  assert.ok(client.includes("hostLeft: hostRef.current === null ? 0 : hostRef.current.getBoundingClientRect().left"), "换算要减宿主左边界");
+  assert.ok(client.includes('aria-label": "引用到对话"'), "齿轮左边要有引用按钮");
+  assert.ok(client.includes('window.dispatchEvent(new CustomEvent("dsh-wave-quote"'), "引用走事件");
+  assert.ok(client.includes('window.addEventListener("dsh-wave-quote"'), "对话侧要接引用");
+  assert.ok(client.includes('String(item.path).startsWith("wave:")'), "波形芯片不显示 0-0");
+  assert.ok(!client.includes('"发区间"'), "发区间按钮已移除");
+  assert.ok(!client.includes('"data-on": props.paused === true ? "1" : "0"'), "暂停按钮已移除");
 });

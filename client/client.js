@@ -5812,6 +5812,15 @@ function waveRobustRange(rows, channelCount) {
         return { t0: extent.t0 + f.a * span, t1: extent.t0 + f.b * span };
       };
       const aimWindow = () => winOfFrac(winFrac === null ? { a: 0, b: 1 } : winFrac);
+      /* S355：框选换算必须与 uPlot 绘图区同源，否则竖线会离鼠标很远。 */
+      const plotRect = () => {
+        const plot = uplotRef.current;
+        if (plot !== null && plot.bbox !== undefined && plot.bbox.width > 1) {
+          return { left: plot.bbox.left, top: plot.bbox.top, width: plot.bbox.width, height: plot.bbox.height };
+        }
+        const box = plotBox(hostRef.current);
+        return { left: box.left, top: box.top, width: box.width, height: box.height };
+      };
       const plotBox = (node) => {
         const box = node.getBoundingClientRect();
         const left = 46;
@@ -5880,9 +5889,9 @@ function waveRobustRange(rows, channelCount) {
         const win = aimWindow();
         if (win === null) return;
         if (event.shiftKey === true && hostRef.current !== null) {
-          const rect = plotBox(hostRef.current);
-          quoteRef.current = { x0: event.clientX, rect: rect };
-          quoteStartRef.current = Math.max(0, Math.min(1, (event.clientX - (rect.box.left + rect.left)) / Math.max(1, rect.width)));
+          const rect = plotRect();
+          quoteRef.current = { x0: event.clientX, rect: rect, hostLeft: hostRef.current === null ? 0 : hostRef.current.getBoundingClientRect().left };
+          quoteStartRef.current = Math.max(0, Math.min(1, (event.clientX - quoteRef.current.hostLeft - rect.left) / Math.max(1, rect.width)));
           try {
             event.currentTarget.setPointerCapture(event.pointerId);
           } catch (error) {
@@ -5903,7 +5912,7 @@ function waveRobustRange(rows, channelCount) {
         if (quoteRef.current !== null) {
           const rect = quoteRef.current.rect;
           const a = quoteStartRef.current;
-          const b = Math.max(0, Math.min(1, (event.clientX - (rect.box.left + rect.left)) / Math.max(1, rect.width)));
+          const b = Math.max(0, Math.min(1, (event.clientX - quoteRef.current.hostLeft - rect.left) / Math.max(1, rect.width)));
           setQuoteFrac({ a: Math.min(a, b), b: Math.max(a, b) });
           return;
         }
@@ -6682,7 +6691,7 @@ function waveRobustRange(rows, channelCount) {
               const yHeightPct = g === null || yWin === null ? 100 : Math.max(4, Math.min(100, ((yWin.y1 - yWin.y0) / Math.max(1e-6, g.y1 - g.y0)) * 100));
               const q = quoteFrac;
               const plotNode = uplotRef.current;
-              const box = plotNode !== null && plotNode.bbox !== undefined ? plotNode.bbox : { left: 46, top: 16, width: Math.max(1, size.width - 92), height: Math.max(1, size.height - 60) };
+              const box = plotRect();
               const qBand =
                 q === null || extent === null
                   ? null
@@ -6777,6 +6786,42 @@ function waveRobustRange(rows, channelCount) {
           "div",
           { className: "d32-wave-topright" },
           e("span", { className: "d32-wave-badge", "data-tone": statusTone }, statusText),
+          e(
+            "button",
+            {
+              type: "button",
+              className: "d32-wave-gear",
+              title: quoteFrac === null ? "先按住 Shift 在图上拖出一段，再点这里引用到对话" : "把框选的这段（数据 + 统计 + 图）引用到对话",
+              "aria-label": "引用到对话",
+              disabled: quoteFrac === null,
+              onClick: async () => {
+                const frac = quoteFrac;
+                if (frac === null || extent === null) return;
+                const total = Math.max(1e-6, extent.t1 - extent.t0);
+                const from = Math.round(extent.t0 + total * frac.a);
+                const to = Math.round(extent.t0 + total * frac.b);
+                let summary = "波形区间 " + String(from) + "–" + String(to) + " ms";
+                try {
+                  const response = await callApi("GET", "wave/range?render=1&from=" + String(from) + "&to=" + String(to));
+                  if (response.ok === true) {
+                    const range = response.value.range;
+                    const image = response.value.image;
+                    const rows = ["通道区间 " + String(Math.round(range.to - range.from)) + " ms（" + String(range.points) + " 点）", "", "| 通道 | min | max | mean | rms |", "| --- | --- | --- | --- | --- |"];
+                    for (const channel of range.channels) {
+                      rows.push("| " + channel.name + " | " + String(channel.stats.min) + " | " + String(channel.stats.max) + " | " + String(channel.stats.mean) + " | " + String(channel.stats.rms) + " |");
+                    }
+                    if (image !== undefined && image !== null) rows.push("", "图：" + String(image.path));
+                    summary = rows.join("\n");
+                  }
+                } catch (error) {
+                  summary = "取数失败：" + String(error && error.message ? error.message : error);
+                }
+                window.dispatchEvent(new CustomEvent("dsh-wave-quote", { detail: { from: from, to: to, summary: summary } }));
+                setQuoteFrac(null);
+              },
+            },
+            icon("link"),
+          ),
           e(
             "button",
             {
@@ -7070,19 +7115,7 @@ function waveRobustRange(rows, channelCount) {
             cfg.encoding === "utf8" ? "UTF-8" : "HEX",
           ),
           e("button", { type: "button", className: "d32-wave-tb-btn", title: "清空画布数据", onClick: () => props.onClear() }, "清空"),
-          e("button", { type: "button", className: "d32-wave-tb-btn", title: "把当前缓冲的区间（图 + 统计）发到主对话", onClick: () => { if (typeof props.onSendRange === "function") props.onSendRange(); } }, "发区间"),
           typeof props.rangeNote === "string" && props.rangeNote !== "" ? e("span", { className: "d32-wave-tb-note" }, props.rangeNote) : null,
-          e(
-            "button",
-            {
-              type: "button",
-              className: "d32-wave-tb-btn",
-              "data-on": props.paused === true ? "1" : "0",
-              title: props.paused === true ? "继续接收" : "暂停接收",
-              onClick: () => props.onTogglePause(),
-            },
-            props.paused === true ? "继续" : "暂停",
-          ),
           e("span", { className: "d32-wave-tb-sep" }),
           e(
             "button",
@@ -7407,6 +7440,30 @@ function waveRobustRange(rows, channelCount) {
       /* 草稿跟着会话走（S252）：换会话换草稿，切视图或刷新都不丢。 */
       const [chatDraft, setChatDraft] = useState("");
       const [chatQuotes, setChatQuotes] = React.useState([]);
+      /* S355：波形页的「引用到对话」走同一条引用通道，产出与代码引用一样的可删除芯片。 */
+      React.useEffect(() => {
+        const onWaveQuote = (event) => {
+          const detail = event !== null && event.detail !== undefined ? event.detail : {};
+          const from = Number(detail.from);
+          const to = Number(detail.to);
+          if (!Number.isFinite(from) || !Number.isFinite(to)) return;
+          setChatQuotes((previous) =>
+            previous.concat([
+              {
+                path: "wave:" + String(Math.round(from)) + "-" + String(Math.round(to)),
+                name: "波形 " + String(Math.round(from)) + "–" + String(Math.round(to)) + " ms",
+                from: 0,
+                to: 0,
+                text: String(detail.summary ?? ""),
+                context: String(detail.summary ?? ""),
+                sha: "",
+              },
+            ]),
+          );
+        };
+        window.addEventListener("dsh-wave-quote", onWaveQuote);
+        return () => window.removeEventListener("dsh-wave-quote", onWaveQuote);
+      }, []);
       /* 选区只读直答（S279 → S282）：一问一答存成一条会话，按工程留在本机，
          关掉面板再回来还能接着问；不进主对话历史，也不碰文件。 */
       const projectDirKey = typeof (files === null || files === undefined ? "" : files.projectDir) === "string" ? files.projectDir : "";
@@ -10052,7 +10109,7 @@ function waveRobustRange(rows, channelCount) {
                         fontSize: "11px",
                       },
                     },
-                    e("span", { style: { fontFamily: D32_FONT_CODE } }, String(item.name ?? item.path) + " " + String(item.from) + "-" + String(item.to)),
+                    e("span", { style: { fontFamily: D32_FONT_CODE } }, String(item.name ?? item.path) + (String(item.path).startsWith("wave:") ? "" : " " + String(item.from) + "-" + String(item.to))),
                     e(
                       "button",
                       {
