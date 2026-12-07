@@ -1226,3 +1226,38 @@ test("行队列与帧队列分开：收包只入队，绘制在 rAF 里取（S34
   assert.ok(client.includes("queue.length > 20000"), "帧队列有上限");
   assert.ok(!client.includes("pendingRef.current = pendingRef.current.concat(incoming)"), "收包不再直接合并");
 });
+
+test("自动 Y 用分位数，单点尖峰不该把整段压扁（S351）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = client.indexOf("function waveRobustRange(rows, channelCount) {");
+  assert.ok(start > 0, "要有稳健范围函数");
+  /* 从源码里抠出这个纯函数，直接跑行为（不是断言源码文本）。 */
+  let depth = 0;
+  let end = start;
+  for (let index = client.indexOf("{", start); index < client.length; index += 1) {
+    if (client[index] === "{") depth += 1;
+    else if (client[index] === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        end = index + 1;
+        break;
+      }
+    }
+  }
+  const body = client.slice(start, end);
+  const factory = new Function(body + "\nreturn waveRobustRange;");
+  const robust = factory();
+
+  const rows = [];
+  for (let index = 0; index < 600; index += 1) {
+    rows.push([index * 5, Math.sin(index / 10), Math.cos(index / 13)]);
+  }
+  const clean = robust(rows, 2);
+  const spiked = rows.map((row, index) => (index === 9 ? [row[0], 45, row[2]] : row));
+  const dirty = robust(spiked, 2);
+  assert.ok(clean !== null && dirty !== null, "正常数据要给出范围");
+  assert.ok(Math.abs(dirty.max - clean.max) < 0.05, "尖峰不该抬高上界");
+  assert.ok(Math.abs(dirty.min - clean.min) < 0.05, "尖峰不该压低上界");
+  assert.ok(dirty.max - dirty.min < 3, "范围仍在信号量级内");
+  assert.ok(dirty.clipped === true, "裁掉尖峰时要标记");
+});
