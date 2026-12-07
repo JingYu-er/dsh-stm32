@@ -1956,7 +1956,7 @@ export function openWaveStream(request: any, response: any, options: { dt?: numb
   {
     const backfill = waveSnapshotSince(0, waveStatus().capacity || 50000);
     if (backfill.series.length > 0) {
-      write({ type: "backfill", channels: backfill.channels, dt: backfill.dt, frames: backfill.series });
+      write({ type: "backfill", channels: backfill.channels, dt: backfill.dt, frames: backfill.series, protocol: waveStatus().protocol });
     }
   }
   let sentLineSeq = 0;
@@ -1977,6 +1977,7 @@ export function openWaveStream(request: any, response: any, options: { dt?: numb
     write({
       type: "batch",
       frames: frames.map((frame) => [Math.round(frame.t), ...frame.ch]),
+      protocols: frames.map((frame) => frame.protocol ?? "text"),
       lines: tail.lines.length > 0 ? tail.lines.slice(-120) : undefined,
     });
   }, dt);

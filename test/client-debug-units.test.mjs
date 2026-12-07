@@ -1178,3 +1178,13 @@ test("波形页能把区间发给对话：取数 + 渲染 + 统计表（S340）"
   assert.ok(client.includes('callApi("POST", "chat/send"'), "发到主对话");
   assert.ok(client.includes("| 通道 | min | max | mean | rms |"), "带统计表，agent 不用再问");
 });
+
+test("通道隐藏、协议筛选与滑块选区都接到了画布上（S341）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function waveCompact(rows, protocol, gapFactor)"), "客户端要有同一份压缩逻辑");
+  assert.ok(client.includes('waveCompact(list, String(props.protocol ?? ""))'), "绘制前按当前协议筛行");
+  assert.ok(client.includes("plot.setSeries(index + 1, { show: (view.hidden ?? {})[index] !== true })"), "隐藏通道要真的藏起来");
+  assert.ok(client.includes("view.hidden, size.width, props.protocol"), "隐藏位与协议都要能触发重画");
+  assert.ok(client.includes('"&from=" + String(Math.round(picked.from))'), "发区间要带滑块选区");
+  assert.ok(client.includes("滑块选区"), "消息里要写明这是选区而不是整窗");
+});
