@@ -1188,3 +1188,15 @@ test("通道隐藏、协议筛选与滑块选区都接到了画布上（S341）"
   assert.ok(client.includes('"&from=" + String(Math.round(picked.from))'), "发区间要带滑块选区");
   assert.ok(client.includes("滑块选区"), "消息里要写明这是选区而不是整窗");
 });
+
+test("窗口按压缩后的比例切，原始字节也要有行（S342）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const compact = client.indexOf("const compacted = waveCompact(");
+  const frac = client.indexOf("const frac = fracOfWin(win);", compact);
+  assert.ok(compact >= 0 && frac > compact, "先压缩、再按比例换算");
+  assert.ok(client.includes("viewFrom = c0 + (c1 - c0) * frac.a"), "左界按压缩后的轴换算");
+  assert.ok(client.includes("viewTo = c0 + (c1 - c0) * frac.b"), "右界按压缩后的轴换算");
+  assert.ok(client.includes('plot.setScale("x", { min: viewFrom, max: viewTo })'), "横轴用换算后的范围");
+  const head = client.slice(compact, client.indexOf("plot.setData", compact));
+  assert.ok(!head.includes("t >= win.t0"), "压缩后的这段不再用绝对时间切");
+});

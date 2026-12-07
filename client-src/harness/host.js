@@ -86,7 +86,7 @@ const waveStreamResponse = (url, init) => {
       timer = setInterval(() => {
         if (protocol === "raw") {
           tick += 1;
-          push({ type: "batch", frames: [] });
+          push({ type: "batch", frames: [], lines: ["RAW bytes " + String(tick)] });
           return;
         }
         const frames = [];
