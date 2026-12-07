@@ -10962,3 +10962,17 @@ watcher.Received += handler;
 测试：S360 那条从「三段标签」改成「下拉里有三个选项、标签已撤掉」；新增 S363 契约（`value: source` / `value: btMode` / BLE 选项 / 无 `d32-bt-mode` / 有 `.d32-wave-select` 样式）。全量 **1348 pass / 0 fail**。
 
 教训：改测试断言时用 `!CLIENT.includes("d32-wave-source-tab")` 会误伤 CSS 选择器（`.d32-wave-source-tabs` 里就含这段），要断言 JSX 侧的具体串（`className: "d32-wave-source-tab`）。
+
+## 三百三十、WiFi 也是一个数据源：与串口共用解码器，只换字节来源（S364）
+
+用户要「协议里再加一个 WiFi」，并且模块（ESP8266/ESP32）把单片机串口数据透传到 TCP/UDP。判断依据：既然数据格式仍是文本 / 二进制 / 自定义帧 / 原始字节，那就不该另起一套解码，只需把「字节从哪来」换掉。
+
+做法：`src/engine/wifi.ts` 维护一个 8 MB 的内存环（`readWifiRaw({fromOffset})` 按偏移增量取、落后就 `reset`、偏移跑到未来也 `reset`），`src/engine/wave-bridge.ts` 给 `buckets` 加 `wifi` 桶，和串口用同一套解码器与同一套 SSE；`web-api.ts` 只多三条路由（`/wifi/open|close|status`，路由表 68→71）。
+
+界面沿用「数据源」下拉：选 WiFi 时换成地址 / 端口 / TCP·UDP + 连接 / 断开，串口参数块灰显；状态行直接显示「WiFi 已连接 4 KB」。
+
+踩到两个坑：
+1. `WaveConfig` 里 `source` 归一化写成 `cfg.source === "rtt" ? "rtt" : cfg.source === "bt" ? "bt" : "serial"`，**wifi 被吞成 serial**，面板看起来切了实际还是串口。修法是补上 `cfg.source === "wifi" ? "wifi"`——任何「新的取值」都必须同时改归一化，否则 UI 与逻辑各说各话。
+2. `readWifiRaw` 只处理「偏移落后」，没处理「偏移跑到未来」：清空缓冲后旧偏移永远等不到数据。补 `if (fromOffset > state.total) return { reset: true }`。
+
+验收（对照装置，真实渲染）：数据源下拉四选一（串口/蓝牙/WiFi/RTT），选 WiFi 后显示 `192.168.4.1` / `8080` / TCP，点「连接」出现「WiFi 已连接 4 KB」与断开按钮；RTT 页显示地址、「打开/关闭」、「RTT 未打开」与「RTT 走调试探针读内存，不需要占用串口」。

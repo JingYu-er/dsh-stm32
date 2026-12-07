@@ -1334,3 +1334,22 @@ test("数据源与蓝牙模式都用下拉，省出空间（S363）", () => {
   assert.ok(!client.includes("d32-bt-mode"), "单选按钮已经撤掉");
   assert.ok(client.includes(".d32-wave-select {"), "下拉要有统一宽度样式");
 });
+
+test("WiFi 与 RTT 都能作为数据源：参数、连接动作与来源白名单（S364）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('callApi("POST", "wifi/open"'), "要有 WiFi 连接动作");
+  assert.ok(client.includes('callApi("GET", "wifi/status")'), "要有 WiFi 状态查询");
+  assert.ok(client.includes('e("option", { value: "wifi" }, "WiFi")'), "数据源下拉要有 WiFi");
+  assert.ok(
+    client.includes('cfg.source === "wifi" ? "wifi" : "serial"'),
+    "source 归一化必须认 wifi，否则 WiFi 面板永远回落到串口",
+  );
+  assert.ok(client.includes("wifiHost"), "要有 WiFi 地址字段");
+  assert.ok(client.includes("192.168.4.1"), "默认地址要给模块常见值");
+  assert.ok(client.includes('callApi("POST", "rtt/start"'), "RTT 打开走 rtt/start");
+  assert.ok(client.includes("RTT 走调试探针读内存"), "RTT 要说明它不占串口");
+  const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  assert.ok(api.includes('WEB_API_PREFIX + "/wifi/open"'), "路由要在白名单里");
+  assert.ok(api.includes("ensureWavePump"), "WiFi 连接后要把泵拉起来");
+});
+

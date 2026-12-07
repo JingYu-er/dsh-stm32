@@ -187,6 +187,34 @@ const answer = (url, requestBody) => {
       ],
     };
   }
+  /* WiFi 桩（S364）：状态放在闭包里，open/close 会改它，便于验证界面联动。 */
+  if (path.indexOf("/wifi/") === 0) {
+    const wifiState = ((window.__wifiStub = window.__wifiStub || { open: false, kind: "tcp", host: "", port: 0, bytes: 0 }));
+    if (path === "/wifi/open") {
+      const body = requestBody !== null && typeof requestBody === "object" ? requestBody : {};
+      wifiState.open = true;
+      wifiState.kind = String(body.kind || "tcp");
+      wifiState.host = String(body.host || "");
+      wifiState.port = Number(body.port) || 0;
+      wifiState.bytes = 4096;
+    }
+    if (path === "/wifi/close") {
+      wifiState.open = false;
+    }
+    return {
+      ok: true,
+      wifi: {
+        ok: true,
+        open: wifiState.open,
+        kind: wifiState.kind,
+        host: wifiState.host,
+        port: wifiState.port,
+        bytes: wifiState.bytes,
+        message: wifiState.open ? "" : "未连接",
+      },
+    };
+  }
+
   if (path.indexOf("/bluetooth/ble/scan") === 0) {
     return {
       ok: true,

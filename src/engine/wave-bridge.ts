@@ -5,12 +5,13 @@
  * 串口桥把每次读到的字节以 base64 追加到 rx.raw.ndjson；这里按偏移增量读。
  */
 import { readSerialRaw } from "./serial.js";
+import { readWifiRaw } from "./wifi.js";
 import { createWaveHub, type WaveFrame, type WaveProtocol, type WaveRingSnapshot } from "./wave/index.js";
 
 export type { WaveFrame, WaveProtocol, WaveRingSnapshot };
 
 /** 波形来源。 */
-export type WaveSource = "serial" | "rtt";
+export type WaveSource = "serial" | "rtt" | "wifi";
 
 /** 默认环形缓冲容量（帧）。 */
 const DEFAULT_CAPACITY = 50_000;
@@ -60,7 +61,7 @@ function makeBucket(): Bucket {
   };
 }
 
-const buckets: Record<WaveSource, Bucket> = { serial: makeBucket(), rtt: makeBucket() };
+const buckets: Record<WaveSource, Bucket> = { serial: makeBucket(), rtt: makeBucket(), wifi: makeBucket() };
 let activeSource: WaveSource = "serial";
 let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -69,7 +70,7 @@ function bucketOf(source: WaveSource = activeSource): Bucket {
 }
 
 export function setActiveSource(source: WaveSource): void {
-  activeSource = source === "rtt" ? "rtt" : "serial";
+  activeSource = source === "rtt" ? "rtt" : source === "wifi" ? "wifi" : "serial";
 }
 
 export function activeSourceOf(): WaveSource {
@@ -115,14 +116,7 @@ function emit(frames: WaveFrame[]): void {
   }
 }
 
-async function pump(env: Record<string, string | undefined>): Promise<void> {
-  const target = buckets.serial;
-  const read = await readSerialRaw({ fromOffset: target.offset, env });
-  if (read.ok !== true) {
-    target.error = read.error ?? "读取串口字节失败";
-    return;
-  }
-  target.error = "";
+function feedBucket(target: Bucket, read: { chunks: { offset: number; bytes: Uint8Array }[]; nextOffset: number; reset: boolean }): void {
   if (read.reset === true) target.offset = 0;
   target.offset = read.nextOffset;
   if (read.chunks.length === 0) return;
@@ -132,6 +126,24 @@ async function pump(env: Record<string, string | undefined>): Promise<void> {
   const frames = target.hub.take();
   if (frames.length > 0) target.pending.push(...frames);
   emit(frames);
+}
+
+async function pump(env: Record<string, string | undefined>): Promise<void> {
+  const serialTarget = buckets.serial;
+  const serialRead = await readSerialRaw({ fromOffset: serialTarget.offset, env });
+  if (serialRead.ok !== true) serialTarget.error = serialRead.error ?? "读取串口字节失败";
+  else {
+    serialTarget.error = "";
+    feedBucket(serialTarget, serialRead);
+  }
+  /* WiFi 是进程内 socket，读失败只影响 wifi 桶。 */
+  try {
+    const wifiRead = readWifiRaw({ fromOffset: buckets.wifi.offset });
+    buckets.wifi.error = "";
+    feedBucket(buckets.wifi, wifiRead);
+  } catch (error) {
+    buckets.wifi.error = error instanceof Error ? error.message : String(error);
+  }
 }
 
 /* 泵的生命周期跟「串口是否打开」，不跟「有没有人看」（S328）：
@@ -271,6 +283,6 @@ export function waveStatus(source: WaveSource = activeSource): WaveStatus {
     pumping: timer !== undefined,
     offset: target.offset,
     error: target.error,
-    buckets: { serial: summary(buckets.serial), rtt: summary(buckets.rtt) },
+    buckets: { serial: summary(buckets.serial), rtt: summary(buckets.rtt), wifi: summary(buckets.wifi) },
   };
 }

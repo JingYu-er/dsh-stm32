@@ -90,6 +90,7 @@ import { findIocFile } from "./generate.js";
 import type { SubprocessService } from "../types.js";
 import { handleChatApi, type ChatDeps } from "./chat-api.js";
 import { scanBleDevices } from "./bluetooth-ble.js";
+import { closeWifi, openWifi, wifiStatus } from "./wifi.js";
 
 /** 面板能看到的四类能力（与 stm32_doctor 同一口径）。 */
 export interface WebCapabilities {
@@ -586,6 +587,9 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/serial/ports",
   WEB_API_PREFIX + "/bluetooth/devices",
   WEB_API_PREFIX + "/bluetooth/ble/scan",
+  WEB_API_PREFIX + "/wifi/open",
+  WEB_API_PREFIX + "/wifi/close",
+  WEB_API_PREFIX + "/wifi/status",
   WEB_API_PREFIX + "/serial/open",
   WEB_API_PREFIX + "/serial/close",
   WEB_API_PREFIX + "/serial/signals",
@@ -1590,6 +1594,22 @@ export async function handleWebApi(input: {
         notes: status.notes,
       },
     });
+  }
+  if (path === WEB_API_PREFIX + "/wifi/status") {
+    return ok({ wifi: wifiStatus() });
+  }
+  if (path === WEB_API_PREFIX + "/wifi/open") {
+    const host = String(parsed.value["host"] ?? "").trim();
+    const port = Number(parsed.value["port"] ?? 0);
+    const kind = parsed.value["kind"] === "udp" ? "udp" : "tcp";
+    const opened = openWifi({ host: host, port: port, kind: kind });
+    if (opened.ok !== true) return fail(400, opened.error ?? "WiFi 连接失败");
+    ensureWavePump(env);
+    return ok({ wifi: wifiStatus() });
+  }
+  if (path === WEB_API_PREFIX + "/wifi/close") {
+    closeWifi();
+    return ok({ wifi: wifiStatus() });
   }
   if (path === WEB_API_PREFIX + "/bluetooth/ble/scan") {
     const seconds = Number(query["seconds"] ?? 6);
