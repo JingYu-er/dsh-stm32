@@ -1353,3 +1353,14 @@ test("WiFi 与 RTT 都能作为数据源：参数、连接动作与来源白名�
   assert.ok(api.includes("ensureWavePump"), "WiFi 连接后要把泵拉起来");
 });
 
+test("BLE 扫描能列设备，选一个就连接；扫描路由必须允许 GET（S365）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('callApi("POST", "bluetooth/ble/connect"'), "要有连接动作");
+  assert.ok(client.includes("void linkBle(address)"), "选中设备要自动连接");
+  assert.ok(client.includes("可订阅 "), "连接后要显示可订阅特征");
+  const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  const gate = api.slice(api.indexOf("const dualVerb ="), api.indexOf("if (!dualVerb && needsBody"));
+  assert.ok(gate.includes('"/bluetooth/ble/scan"'), "扫描要进 dualVerb，否则 GET 被挡成 405");
+  assert.ok(api.includes('WEB_API_PREFIX + "/bluetooth/ble/connect"'), "连接路由要登记");
+});
+

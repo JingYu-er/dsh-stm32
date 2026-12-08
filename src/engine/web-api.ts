@@ -89,7 +89,7 @@ import { cacheBytes, datasheetCacheDir } from "./datasheet/store.js";
 import { findIocFile } from "./generate.js";
 import type { SubprocessService } from "../types.js";
 import { handleChatApi, type ChatDeps } from "./chat-api.js";
-import { scanBleDevices } from "./bluetooth-ble.js";
+import { connectBleDevice, scanBleDevices } from "./bluetooth-ble.js";
 import { closeWifi, openWifi, wifiStatus } from "./wifi.js";
 
 /** 面板能看到的四类能力（与 stm32_doctor 同一口径）。 */
@@ -587,6 +587,7 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/serial/ports",
   WEB_API_PREFIX + "/bluetooth/devices",
   WEB_API_PREFIX + "/bluetooth/ble/scan",
+  WEB_API_PREFIX + "/bluetooth/ble/connect",
   WEB_API_PREFIX + "/wifi/open",
   WEB_API_PREFIX + "/wifi/close",
   WEB_API_PREFIX + "/wifi/status",
@@ -890,6 +891,7 @@ export async function handleWebApi(input: {
   const dualVerb =
     path === WEB_API_PREFIX + "/rtt/status" ||
     path === WEB_API_PREFIX + "/watch" ||
+    path === WEB_API_PREFIX + "/bluetooth/ble/scan" ||
     path === WEB_API_PREFIX + "/file" ||
     path === WEB_API_PREFIX + "/ecad/brief" ||
     path === WEB_API_PREFIX + "/ecad/mech" ||
@@ -1615,6 +1617,12 @@ export async function handleWebApi(input: {
     const seconds = Number(query["seconds"] ?? 6);
     const scanned = await scanBleDevices({ seconds: Number.isFinite(seconds) ? seconds : 6, env });
     return ok({ bluetoothBle: scanned });
+  }
+  if (path === WEB_API_PREFIX + "/bluetooth/ble/connect") {
+    if (method !== "POST") return fail(405, "bluetooth/ble/connect 只接受 POST");
+    const address = typeof parsed.value["address"] === "string" ? parsed.value["address"] : "";
+    const linked = await connectBleDevice({ address, env });
+    return ok({ bluetoothBle: linked });
   }
   if (path === WEB_API_PREFIX + "/bluetooth/devices") {
     const listed = await listPorts({ env });

@@ -10976,3 +10976,20 @@ watcher.Received += handler;
 2. `readWifiRaw` 只处理「偏移落后」，没处理「偏移跑到未来」：清空缓冲后旧偏移永远等不到数据。补 `if (fromOffset > state.total) return { reset: true }`。
 
 验收（对照装置，真实渲染）：数据源下拉四选一（串口/蓝牙/WiFi/RTT），选 WiFi 后显示 `192.168.4.1` / `8080` / TCP，点「连接」出现「WiFi 已连接 4 KB」与断开按钮；RTT 页显示地址、「打开/关闭」、「RTT 未打开」与「RTT 走调试探针读内存，不需要占用串口」。
+
+## 三百三十一、BLE 扫描一直报「这个接口只接受 POST」（S365）
+
+现象：左侧栏选「蓝牙 · 低功耗（BLE）」点扫描 → 设备下拉空白，提示「这个接口只接受 POST」。
+
+判断依据：`/bluetooth/ble/scan` 在 `WEB_API_PATHS` 里，但**没进 `dualVerb` 白名单**；`handleWebApi` 的规矩是「在表里、不在 dualVerb、`needsBody` 为真」→ 非 POST 一律 405。客户端用的是 GET，于是永远拿不到列表。
+
+修法：把 `/bluetooth/ble/scan` 加进 `dualVerb`（它是读操作，参数走 query 的 `seconds`）。用 `lib/` 的 `handleWebApi` 直接验证：GET 返回 **200**，真机 4 秒扫到 11 台（`263C180CF815 -58`、`DL01 -68` 等）。
+
+顺带把用户预期的交互补齐（S365）：
+- 扫描结果进 `bleDevices`，下拉按 RSSI 排序显示「名称 · 地址 · RSSI」。
+- **选中设备即连接**：`POST /bluetooth/ble/connect {address}` → C# 助手 `DsBle.Connect`（`BluetoothLEDevice.FromBluetoothAddressAsync` + `GetGattServicesAsync` + 逐服务 `GetCharacteristicsAsync`），回「服务 N 个，可订阅 M 个」与前三组「可订阅 服务 → 特征」。
+- 新增 `parseBleConnect()`（纯函数，便于测），地址必须是 12 位十六进制，否则直接回人话。
+
+验收（对照装置，真实渲染）：扫描后下拉出现 `BT24 · D1E2F3A4B5C6 · -46 dBm`、`DL01 · 112233445566 · -71 dBm`；选第一台后显示「已连接：服务 1 个，可订阅 1 个」与 `0000fff0… → 0000fff1…`。
+
+教训：**路由进了白名单不等于能被 GET 调**——`WEB_API_PATHS` 只管「有这个接口」，能不能读由 `dualVerb` 决定；给 read 型接口加路径时，两处都要动，否则客户端拿到的是 405 而不是数据。

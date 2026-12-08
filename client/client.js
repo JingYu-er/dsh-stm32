@@ -5146,6 +5146,7 @@ function ensureDebugStyleTag() {
       const open = serial !== null && serial.open === true;
       const [ports, setPorts] = useState([]);
       const [bleDevices, setBleDevices] = useState([]);
+      const [bleLink, setBleLink] = useState({ ok: false, services: [], note: "" });
       const [note, setNote] = useState("");
       /* RTT（S311）：地址与开关状态都归这个面板；服务端每条回执带一份 rtt 对象。 */
       const [rtt, setRtt] = useState({ running: false, port: 0, note: "" });
@@ -5288,6 +5289,23 @@ function ensureDebugStyleTag() {
             : "BLE 设备 " + String(list.length) + " 个（按信号强度排序）",
         );
         if (bleAddress.trim() === "" && list.length > 0) patch({ bleAddress: String(list[0].address ?? "") });
+      };
+      /* 选设备即连接（S365）：把服务与可订阅特征拿回来，订阅管道下一步接。 */
+      const linkBle = async (address) => {
+        setBleLink({ ok: false, services: [], note: "正在连接 " + address + " …" });
+        const result = await callApi("POST", "bluetooth/ble/connect", { address: address });
+        if (!result.ok) {
+          setBleLink({ ok: false, services: [], note: result.error });
+          return;
+        }
+        const payload = result.value?.bluetoothBle;
+        const services = payload?.services ?? [];
+        const notifyCount = services.filter((svc) => svc.notify !== "").length;
+        setBleLink({
+          ok: payload?.ok === true,
+          services: services,
+          note: payload?.ok === true ? "已连接：服务 " + String(services.length) + " 个，可订阅 " + String(notifyCount) + " 个" : String(payload?.message ?? "连接失败"),
+        });
       };
       /* 选到 RTT 时对一次服务端状态：换窗口或别处开过，面板不该显示成没开。 */
       useEffect(() => {
@@ -5521,7 +5539,11 @@ function ensureDebugStyleTag() {
                   {
                     className: "d32-wave-select",
                     value: cfg.bleAddress,
-                    onChange: (event) => patch({ bleAddress: event.target.value }),
+                    onChange: (event) => {
+                      const address = String(event.target.value);
+                      patch({ bleAddress: address });
+                      if (address !== "") void linkBle(address);
+                    },
                     title: "扫到的 BLE 设备（按信号强度排序）",
                   },
                   bleDevices.length === 0
@@ -5551,8 +5573,22 @@ function ensureDebugStyleTag() {
           { className: "d32-wave-hint", key: "bt-hint" },
           btMode === "spp"
             ? "经典蓝牙：先在 Windows 设置里配对，配对后会多出一个虚拟串口；波特率对 SPP 不生效。"
-            : "低功耗蓝牙：扫描已接通；连接与通知订阅需要选好设备后按 UUID 策略挑选（下一步在真机上验证）。",
+            : "低功耗蓝牙：点扫描列出附近广播，选一个设备即开始连接；连接后显示可订阅的特征。",
         ),
+        btMode === "ble" && bleLink.note !== ""
+          ? e("div", { className: "d32-wave-note", key: "bt-link" }, bleLink.note)
+          : null,
+        btMode === "ble" && bleLink.services.filter((svc) => svc.notify !== "").length > 0
+          ? e(
+              "div",
+              { className: "d32-wave-note", key: "bt-svc" },
+              bleLink.services
+                .filter((svc) => svc.notify !== "")
+                .slice(0, 3)
+                .map((svc) => "可订阅 " + svc.uuid + " → " + svc.notify)
+                .join("；"),
+            )
+          : null,
       ];
       return e(
         "div",
