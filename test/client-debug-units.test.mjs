@@ -991,7 +991,7 @@ test("来源支持串口 / 蓝牙 / RTT 三段标签，RTT 走 rtt/start|stop/st
   assert.ok(CLIENT.includes('callApi("POST", "rtt/stop", {})'), "关闭走 rtt/stop");
   assert.ok(CLIENT.includes('callApi("GET", "rtt/status")'), "选到 RTT 时对一次状态");
   assert.ok(CLIENT.includes('"RTT 已打开"') && CLIENT.includes('"RTT 未打开"'), "状态行两态都在");
-  assert.ok(CLIENT.includes("RTT 走调试探针读内存，不需要占用串口；需要先连上调试会话。"), "说明行");
+  assert.ok(CLIENT.includes("OpenOCD 走 Tcl 快路径") && CLIENT.includes("只做 RTT"), "说明行要讲清两种后端的分工");
   // 数据流：来源进查询参数，选 RTT 时拼成 wave/stream?source=rtt&protocol=…&dt=…。
   assert.ok(
     CLIENT.includes('"wave/stream?source=" + encodeURIComponent(source) + "&protocol="'),
@@ -1344,7 +1344,7 @@ test("WiFi 与 RTT 都能作为数据源：参数、连接动作与来源白名�
   assert.ok(client.includes("wifiHost"), "要有 WiFi 地址字段");
   assert.ok(client.includes("192.168.4.1"), "默认地址要给模块常见值");
   assert.ok(client.includes('callApi("POST", "rtt/start"'), "RTT 打开走 rtt/start");
-  assert.ok(client.includes("RTT 走调试探针读内存"), "RTT 要说明它不占串口");
+  assert.ok(client.includes("只做 RTT"), "RTT 要说明 probe-rs 只做 RTT");
   const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
   assert.ok(api.includes('WEB_API_PREFIX + "/wifi/open"'), "路由要在白名单里");
   assert.ok(api.includes("ensureWavePump"), "WiFi 连接后要把泵拉起来");
@@ -1395,5 +1395,18 @@ test("断点调试面板：工具条、断点、变量、堆栈、监视与实�
   assert.ok(client.includes("与 agent 共用"), "监视表要与 agent 共用");
   assert.ok(!client.includes('label: "监视", title: "变量监视：按表达式读内存里的值"'), "活动条的监视项已并入调试页");
   assert.ok(client.includes('.cm-gutterElement'), "点行号 gutter 能打断点");
+});
+
+test("主/副后端可选、clangd 缺失可一键安装（M2/M6）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('callApi("GET", "debug/backends")'), "调试页要拉后端列表");
+  assert.ok(client.includes('callApi("POST", "debug/backend"'), "选后端要能保存");
+  assert.ok(client.includes('callApi("POST", "lsp/install"'), "clangd 缺失要能一键安装");
+  assert.ok(client.includes('callApi("GET", "lsp/status?projectDir="'), "语言服务状态要带工程");
+  const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  assert.ok(api.includes('WEB_API_PREFIX + "/debug/backends"') && api.includes('WEB_API_PREFIX + "/lsp/install"'), "两条路由要在白名单里");
+  const prs = readFileSync(new URL("../src/engine/probe-rs.ts", import.meta.url), "utf8");
+  assert.ok(prs.includes('"attach", "--chip", chip, "--scan-region", "ram"'), "probe-rs 要显式 chip 与扫描区域");
+  assert.ok(prs.includes("probe-rs 需要显式芯片名"), "缺 chip 要给出明确原因");
 });
 

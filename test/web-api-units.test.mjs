@@ -228,8 +228,8 @@ test("handleWebApi：探测与安装计划的入参校验在动手之前", async
 });
 
 test("WEB_API_PATHS：七十六条路由都在前缀下，且没有重复", () => {
-  assert.equal(WEB_API_PATHS.length, 76);
-  assert.equal(new Set(WEB_API_PATHS).size, 76);
+  assert.equal(WEB_API_PATHS.length, 80);
+  assert.equal(new Set(WEB_API_PATHS).size, 80);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/schematic/review"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/debug/session"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/debug/eval"), true);

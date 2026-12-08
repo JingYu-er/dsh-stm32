@@ -142,15 +142,41 @@ const answer = (url, requestBody) => {
       evidence: { dir: "~/.dsh-stm32/evidence", sessions: 1, bytes: 156300 },
     };
   }
+  if (path === "/debug/backends") {
+    return {
+      ok: true,
+      backends: [
+        { id: "openocd", label: "OpenOCD", available: true, detail: "内置实现", capabilities: {} },
+        { id: "probe-rs", label: "probe-rs", available: true, detail: "probe-rs 0.32.0", capabilities: {} },
+        { id: "esp", label: "ESP (esptool)", available: false, detail: "未接入", capabilities: {} },
+      ],
+      preferred: "auto",
+    };
+  }
+  if (path === "/lsp/status") {
+    return {
+      ok: true,
+      lsp: {
+        clangd: { available: false, version: "", path: "" },
+        compileCommands: { found: true, path: "program/build/Debug/compile_commands.json" },
+        install: { command: "winget install --id LLVM.LLVM -e", hint: "未安装 clangd。" },
+        running: false,
+        logPath: "",
+        error: "",
+      },
+    };
+  }
   if (path === "/debug/eval") {
     const commands = Array.isArray(body?.commands) ? body.commands : [];
     const cmd = String(commands[0] ?? "");
     const reply = (output) => ({ ok: true, debugEval: { ok: true, output, message: "ok" } });
     if (cmd === "-break-list") {
-      return reply("Num     Type           Disp Enb Address    What\n1       breakpoint     keep y   0x08000218 in main at Core/Src/main.c:62\n2       breakpoint     keep y   0x08000244 in demo_uart_poll at Core/Src/main.c:120");
+      return reply("Num     Type           Disp Enb Address    What\n1       breakpoint     keep y   enabled=\"y\" 0x08000218 in main at Core/Src/main.c:62\n2       breakpoint     keep y   enabled=\"n\" 0x08000244 in demo_uart_poll at Core/Src/main.c:120");
     }
     if (cmd.startsWith("-stack-list-locals")) return reply("g_work_loops = 4096\nhuart1 = {Instance = 0x40013800}");
     if (cmd.startsWith("-stack-list-frames")) return reply("#0  main () at Core/Src/main.c:62\n#1  0x0800019e in Reset_Handler ()");
+    if (cmd.startsWith("-stack-list-arguments")) return reply("0x20005000 {huart1 = {Instance = 0x40013800}}");
+    if (cmd.startsWith("-break-enable") || cmd.startsWith("-break-disable")) return reply("OK");
     if (cmd.startsWith("-break-insert")) return reply("Breakpoint 3 at 0x08000260: file Core/Src/main.c, line 62.");
     if (cmd.startsWith("-break-delete")) return reply("Deleted breakpoint 1");
     return reply("Main program body at Core/Src/main.c:62");

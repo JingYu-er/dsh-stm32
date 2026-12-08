@@ -11112,3 +11112,21 @@ watcher.Received += handler;
 这一层**没有接任何现有调用**：会话、断点、RTT、烧录走的还是原来那条 openocd 路径。它的价值是把「谁能干什么」变成可测试的数据，而不是散在 18 处 `if` 里。
 
 验收：`npx tsc --noEmit` 通过；后端套件 3 pass；全量 **1362 pass / 0 fail**；包体护栏通过。
+
+## 三百三十六、主/副后端能选、工具条变图标、左栏变树（M1–M4、M6 第一步）
+
+这一批按 M1–M6 计划做了四件事，仍是「窄列 + 小步可验」的做法。
+
+**M3 工具条图标化**：`DebugToolbar` 从六个中文按钮换成 codicon（`debug-continue / pause / step-over / step-into / step-out / restart`），24×22、无边框、hover 才亮；`title` 里带快捷键。键盘 F5 / F6 / F10 / F11 / Shift+F11 / Ctrl+Shift+F5 走同一个 `d32-debug-event`，焦点在输入框或编辑器里时不抢键。
+
+**M4 左栏树**：新增 `TreeSection`（chevron + 标题 + 右侧动作），折叠状态按工程存 `localStorage["dsh-stm32:debug-tree:<工程>"]`。断点从一段文本拆成 `{num, file, line, enabled}`（正则吃 `-break-list` 的 `enabled="y|n"`），行首复选框调 `-break-disable/-break-enable`；`file:line` 是可点链接，点开发 `d32-open-location`，编辑器那侧监听后打开文件。变量拆成 **Arguments / Local** 两组（多取一次 `-stack-list-arguments`）；调用堆栈每行也是链接。
+
+**M1 probe-rs RTT（只做 RTT）**：`src/engine/probe-rs.ts` 起 `probe-rs attach --chip <chip> --scan-region ram <elf>`，stdout 按行喂 `pushWaveText(..., "rtt")`；elf 自动从 `build/*/` 找，chip 必须显式给（实测自动识别失败）。`/rtt/start` 加 `backend` 参数，`/rtt/status` 报 `backend` 与 `probeRs`。面板 RTT 组多了「后端」下拉与「芯片」输入。
+
+**M2 后端选择**：`GET /debug/backends` 用注册表 + `probe-rs --version` 报可用性，`POST /debug/backend` 存会话级偏好（`auto | openocd | probe-rs`），调试页顶部一行显示；说明写「下次开会话生效」——探针独占，不能热切。
+
+**M6 第一步（clangd 检测 + 安装引导）**：`src/engine/lsp.ts` 检测 `clangd --version`（再看 `Program Files\LLVM`），找 `compile_commands.json`；`POST /lsp/install` 用 `winget install --id LLVM.LLVM -e` 后台装并写日志。调试页「语言服务（clangd）」卡片显示状态、一键安装与「不装也不影响调试」的说明。**LSP 客户端（诊断/悬停/跳转/补全）尚未接入**，这是下一步。
+
+路由 76 → 80（`debug/backends`、`debug/backend`、`lsp/status`、`lsp/install`）。全量 **1363 pass / 0 fail**；包体护栏通过。
+
+教训：把 `export const WEB_API_PREFIX` 改成 `let preferredBackend` 时把 `export` 一起吃了，测试立刻报「does not provide an export named WEB_API_PREFIX」——改前面的行时别顺手覆盖后面同名的导出行。

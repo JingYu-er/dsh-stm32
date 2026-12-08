@@ -47,6 +47,9 @@ import { abortAll, abortCall, listRunning } from "./progress.js";
 import { channelTapStatus, setChannelTaps } from "./channel-tap.js";
 import { watchRecorder } from "./watch-record.js";
 import { dumpRtt, rttStatus, startRttRaw, stopRttRaw } from "./rtt.js";
+import { probeRsAvailability, probeRsStatus, startProbeRsRtt, stopProbeRsRtt } from "./probe-rs.js";
+import { BACKEND_DESCRIPTORS } from "./backends/registry.js";
+import { installClangd, lspStatus } from "./lsp.js";
 import { agentOfSession } from "./session-context.js";
 import {
   closeSerial,
@@ -451,6 +454,8 @@ export function installStart(payload: Record<string, unknown>, deps: WebApiDeps)
 
 /* ---------------------------- 分发 ---------------------------- */
 
+let preferredBackend: "auto" | "openocd" | "probe-rs" = "auto";
+
 export const WEB_API_PREFIX = "/dsh-stm32/api";
 /** 工程类接口缺 projectDir 时的统一提示：不再回落到进程工作目录（S84）。 */
 const PROJECT_DIR_REQUIRED = "projectDir 不能为空：从工具栏「工程」下拉里选一个，或先打开调试会话";
@@ -573,6 +578,10 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/rtt/start",
   WEB_API_PREFIX + "/rtt/stop",
   WEB_API_PREFIX + "/rtt/status",
+  WEB_API_PREFIX + "/debug/backends",
+  WEB_API_PREFIX + "/debug/backend",
+  WEB_API_PREFIX + "/lsp/status",
+  WEB_API_PREFIX + "/lsp/install",
   WEB_API_PREFIX + "/build",
   WEB_API_PREFIX + "/projects",
   WEB_API_PREFIX + "/flash",
@@ -1100,6 +1109,13 @@ export async function handleWebApi(input: {
   }
   if (path === WEB_API_PREFIX + "/rtt/start") {
     if (method !== "POST") return fail(405, "rtt/start 只接受 POST");
+    if (parsed.value.backend === "probe-rs") {
+      const started = await startProbeRsRtt({
+        chip: typeof parsed.value.chip === "string" ? parsed.value.chip : "",
+        ...(typeof parsed.value.projectDir === "string" ? { projectDir: parsed.value.projectDir } : {}),
+      });
+      return ok({ rtt: { ok: started.active, started: started.active, backend: "probe-rs", message: started.active ? "probe-rs RTT 已打开（" + started.chip + "）" : started.error } });
+    }
     const addr = typeof parsed.value.addr === "string" ? parsed.value.addr : "0x20000000";
     const size = typeof parsed.value.size === "number" ? parsed.value.size : undefined;
     const started = await startRttRaw({ addr, ...(size === undefined ? {} : { size }) });
@@ -1112,11 +1128,40 @@ export async function handleWebApi(input: {
   if (path === WEB_API_PREFIX + "/rtt/stop") {
     if (method !== "POST") return fail(405, "rtt/stop 只接受 POST");
     const stopped = await stopRttRaw();
+    stopProbeRsRtt();
     return ok({ rtt: { ok: stopped.ok, stopped: true, message: stopped.message } });
   }
   if (path === WEB_API_PREFIX + "/rtt/status") {
     const status = rttStatus();
-    return ok({ rtt: { ok: true, running: status.running, port: status.port, records: status.records } });
+    const prs = probeRsStatus();
+    return ok({ rtt: { ok: true, running: status.running || prs.active, port: status.port, records: status.records, backend: prs.active ? "probe-rs" : "openocd", probeRs: prs } });
+  }
+  if (path === WEB_API_PREFIX + "/debug/backends") {
+    const prs = await probeRsAvailability();
+    const items = BACKEND_DESCRIPTORS.map((item) => ({
+      id: item.id,
+      label: item.label,
+      capabilities: item.capabilities,
+      available: item.id === "openocd" ? true : item.id === "probe-rs" ? prs.available : false,
+      detail: item.id === "probe-rs" ? (prs.available ? "probe-rs " + prs.version : "未安装 probe-rs（cargo install probe-rs-tools）") : item.id === "openocd" ? "内置实现" : "未接入",
+    }));
+    return ok({ backends: items, preferred: preferredBackend });
+  }
+  if (path === WEB_API_PREFIX + "/lsp/status") {
+    const projectDir = typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : process.cwd();
+    return ok({ lsp: lspStatus(projectDir) });
+  }
+  if (path === WEB_API_PREFIX + "/lsp/install") {
+    if (method !== "POST") return fail(405, "lsp/install 只接受 POST");
+    const started = installClangd();
+    return ok({ lsp: { started: started.started, message: started.message, logPath: started.logPath } });
+  }
+  if (path === WEB_API_PREFIX + "/debug/backend") {
+    if (method !== "POST") return fail(405, "debug/backend 只接受 POST");
+    const id = String(parsed.value.id ?? "");
+    if (id !== "auto" && id !== "openocd" && id !== "probe-rs") return fail(400, "id 必须是 auto / openocd / probe-rs");
+    preferredBackend = id;
+    return ok({ backends: { preferred: preferredBackend, note: "后端在下次开会话时生效" } });
   }
   if (path === WEB_API_PREFIX + "/build") {
     // 人在面板上点构建：不经过模型，但结果按同一种事件写进时间线。
