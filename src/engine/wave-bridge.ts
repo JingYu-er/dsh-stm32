@@ -6,12 +6,13 @@
  */
 import { readSerialRaw } from "./serial.js";
 import { readWifiRaw } from "./wifi.js";
+import { readBtRaw } from "./bluetooth-ble-client.js";
 import { createWaveHub, type WaveFrame, type WaveProtocol, type WaveRingSnapshot } from "./wave/index.js";
 
 export type { WaveFrame, WaveProtocol, WaveRingSnapshot };
 
 /** 波形来源。 */
-export type WaveSource = "serial" | "rtt" | "wifi";
+export type WaveSource = "serial" | "rtt" | "wifi" | "bt";
 
 /** 默认环形缓冲容量（帧）。 */
 const DEFAULT_CAPACITY = 50_000;
@@ -61,7 +62,7 @@ function makeBucket(): Bucket {
   };
 }
 
-const buckets: Record<WaveSource, Bucket> = { serial: makeBucket(), rtt: makeBucket(), wifi: makeBucket() };
+const buckets: Record<WaveSource, Bucket> = { serial: makeBucket(), rtt: makeBucket(), wifi: makeBucket(), bt: makeBucket() };
 let activeSource: WaveSource = "serial";
 let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -70,7 +71,7 @@ function bucketOf(source: WaveSource = activeSource): Bucket {
 }
 
 export function setActiveSource(source: WaveSource): void {
-  activeSource = source === "rtt" ? "rtt" : source === "wifi" ? "wifi" : "serial";
+  activeSource = source === "rtt" ? "rtt" : source === "wifi" ? "wifi" : source === "bt" ? "bt" : "serial";
 }
 
 export function activeSourceOf(): WaveSource {
@@ -138,6 +139,9 @@ async function pump(env: Record<string, string | undefined>): Promise<void> {
   }
   /* WiFi 是进程内 socket，读失败只影响 wifi 桶。 */
   try {
+    const btRead = readBtRaw({ fromOffset: buckets.bt.offset });
+    buckets.bt.error = "";
+    feedBucket(buckets.bt, btRead);
     const wifiRead = readWifiRaw({ fromOffset: buckets.wifi.offset });
     buckets.wifi.error = "";
     feedBucket(buckets.wifi, wifiRead);
@@ -283,6 +287,6 @@ export function waveStatus(source: WaveSource = activeSource): WaveStatus {
     pumping: timer !== undefined,
     offset: target.offset,
     error: target.error,
-    buckets: { serial: summary(buckets.serial), rtt: summary(buckets.rtt), wifi: summary(buckets.wifi) },
+    buckets: { serial: summary(buckets.serial), rtt: summary(buckets.rtt), wifi: summary(buckets.wifi), bt: summary(buckets.bt) },
   };
 }

@@ -11009,3 +11009,19 @@ watcher.Received += handler;
 实测（真机，6 s 扫描）：`n=37，named=8`，`engine=bleak`，耗时约 12.5 s。能稳定看到 `EDIFIER BLE`、`DL01`、`Mac`、`midea`、`MOMENTUM 4` 这类**广告里不带名字**的设备被补出来。
 
 教训：缓存里的二进制产物会掩盖源码错误——「昨天还能跑」不等于「仓库是好的」；引入外部引擎时，先删一次缓存再验收。
+
+## 三百三十二、BLE 连接也搬到 bleak：连上即订阅，数据进总线（S372）
+
+上一轮只把**扫描**换成了 bleak，连接还留在 C# 助手里，而那份源码编译不过——于是「能扫、不能连」。这轮把连接、列服务、订阅一并搬到同一个 Python 侧车。
+
+做法：
+
+- 新增 `src/engine/ble_worker.py` 的逻辑内嵌到 `src/engine/bluetooth-ble-client.ts`（`WORKER_SCRIPT`，`python -u` 常驻进程，stdin 发命令、stdout 收 JSON 行）。
+- `connect`：`BleakClient` 连上后遍历 `client.services`，把 `notify/indicate` 的特征**全部订阅**，回调里把字节 base64 回传；同时回一份服务表（uuid + characteristics）。
+- 字节落到进程内 8 MB 环（`readBtRaw({fromOffset})`，落后/越界回 `reset`），`wave-bridge` 新增 `bt` 桶，pump 每 40 ms 拉一次——和串口/WiFi 共用解码器与 SSE。
+- 路由：`/bluetooth/ble/connect` 改走 `btConnect()`，另加 `/disconnect`、`/status`（74 条）。
+- 客户端连接回包多读 `subscribed`，提示从「可订阅 N 个」改成「**已订阅 N 个通知**」。
+
+顺带修：`openWaveStream` 的 `streamSource` 原来只认 `serial|rtt`，WiFi 与蓝牙都会被吞成串口；统一成 `asWaveSource()`。
+
+验收：`npx tsc --noEmit` 通过，全量 **1356 pass / 0 fail**，包体护栏通过；对照装置里连接提示显示「已订阅 1 个通知」。真机端到端要等 BT24 上电后才能验——扫描两次都没看到它广播。

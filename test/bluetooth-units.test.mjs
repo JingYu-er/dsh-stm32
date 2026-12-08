@@ -59,3 +59,14 @@ test('扫描优先走 bleak 侧车，并对无名设备读 GAP 名字（S368）'
   assert.ok(engine.includes('DSH_BLE_SKIP_BLEAK'), '留出强制走 winrt 的开关');
 });
 
+test('BLE 连接与订阅搬到 bleak worker（S372）', () => {
+  const worker = readFileSync(new URL('../src/engine/bluetooth-ble-client.ts', import.meta.url), 'utf8');
+  assert.ok(worker.includes('start_notify'), '要订阅通知');
+  assert.ok(worker.includes('base64.b64encode'), '数据要按 base64 回传');
+  assert.ok(worker.includes('export function readBtRaw'), '要能给总线按偏移取字节');
+  assert.ok(worker.includes('export async function btConnect'), '对外要有 btConnect');
+  const api = readFileSync(new URL('../src/engine/web-api.ts', import.meta.url), 'utf8');
+  assert.ok(api.includes('/bluetooth/ble/disconnect'), '要有断开路由');
+  assert.ok(api.includes('asWaveSource(options.source)'), '波形流要认 bt/wifi 来源');
+});
+

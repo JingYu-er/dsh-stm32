@@ -89,7 +89,8 @@ import { cacheBytes, datasheetCacheDir } from "./datasheet/store.js";
 import { findIocFile } from "./generate.js";
 import type { SubprocessService } from "../types.js";
 import { handleChatApi, type ChatDeps } from "./chat-api.js";
-import { connectBleDevice, scanBleDevices } from "./bluetooth-ble.js";
+import { scanBleDevices } from "./bluetooth-ble.js";
+import { btConnect, btDisconnect, btStatus } from "./bluetooth-ble-client.js";
 import { closeWifi, openWifi, wifiStatus } from "./wifi.js";
 
 /** 面板能看到的四类能力（与 stm32_doctor 同一口径）。 */
@@ -588,6 +589,8 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/bluetooth/devices",
   WEB_API_PREFIX + "/bluetooth/ble/scan",
   WEB_API_PREFIX + "/bluetooth/ble/connect",
+  WEB_API_PREFIX + "/bluetooth/ble/disconnect",
+  WEB_API_PREFIX + "/bluetooth/ble/status",
   WEB_API_PREFIX + "/wifi/open",
   WEB_API_PREFIX + "/wifi/close",
   WEB_API_PREFIX + "/wifi/status",
@@ -892,6 +895,8 @@ export async function handleWebApi(input: {
     path === WEB_API_PREFIX + "/rtt/status" ||
     path === WEB_API_PREFIX + "/watch" ||
     path === WEB_API_PREFIX + "/bluetooth/ble/scan" ||
+  path === WEB_API_PREFIX + "/bluetooth/ble/disconnect" ||
+  path === WEB_API_PREFIX + "/bluetooth/ble/status" ||
     path === WEB_API_PREFIX + "/bluetooth/devices" ||
     path === WEB_API_PREFIX + "/file" ||
     path === WEB_API_PREFIX + "/ecad/brief" ||
@@ -1622,8 +1627,16 @@ export async function handleWebApi(input: {
   if (path === WEB_API_PREFIX + "/bluetooth/ble/connect") {
     if (method !== "POST") return fail(405, "bluetooth/ble/connect 只接受 POST");
     const address = typeof parsed.value["address"] === "string" ? parsed.value["address"] : "";
-    const linked = await connectBleDevice({ address, env });
+    const linked = await btConnect(address);
     return ok({ bluetoothBle: linked });
+  }
+  if (path === WEB_API_PREFIX + "/bluetooth/ble/disconnect") {
+    if (method !== "POST") return fail(405, "bluetooth/ble/disconnect 只接受 POST");
+    btDisconnect();
+    return ok({ bluetoothBle: { ok: true, status: btStatus() } });
+  }
+  if (path === WEB_API_PREFIX + "/bluetooth/ble/status") {
+    return ok({ bluetoothBle: { ok: true, status: btStatus() } });
   }
   if (path === WEB_API_PREFIX + "/bluetooth/devices") {
     const listed = await listPorts({ env });
@@ -1959,6 +1972,11 @@ export const WAVE_STREAM_PATH = WEB_API_PREFIX + "/wave/stream";
 const WAVE_DT_MIN = 20;
 const WAVE_DT_MAX = 1000;
 
+/** 面板传来的来源名要收敛到 hub 认识的四个来源之一。 */
+function asWaveSource(value: unknown): "serial" | "rtt" | "wifi" | "bt" {
+  return value === "rtt" ? "rtt" : value === "wifi" ? "wifi" : value === "bt" ? "bt" : "serial";
+}
+
 /**
  * 打开一条波形流：按 dt 把新解出的帧推给前端。
  *
@@ -1976,13 +1994,13 @@ export function openWaveStream(request: any, response: any, options: { dt?: numb
   /* 协议由连接带上（S334）：此前查询串里的 protocol 被忽略，切协议后解码器没换，
      文本流仍按文本解，表现成「选了二进制还照常出图」。 */
   if (options.protocol === "text" || options.protocol === "binary" || options.protocol === "frame" || options.protocol === "raw") {
-    setWaveProtocol(options.protocol, options.source === "rtt" ? "rtt" : "serial");
+    setWaveProtocol(options.protocol, asWaveSource(options.source));
   }
   ensureWavePump();
   const stopPump = () => {};
   /* RTT 源：不经过串口字节流，直接按固定间隔取一次 RTT 记录喂进总线。 */
   const rttTimer =
-    options.source === "rtt"
+    asWaveSource(options.source) === "rtt"
       ? setInterval(() => {
           void dumpRtt({ seconds: 0.25, maxRecords: 200 })
             .then((dump) => {
@@ -2022,7 +2040,7 @@ export function openWaveStream(request: any, response: any, options: { dt?: numb
       "x-accel-buffering": "no",
     });
   }
-  const streamSource: "serial" | "rtt" = options.source === "rtt" ? "rtt" : "serial";
+  const streamSource = asWaveSource(options.source);
   if (typeof response.write === "function") response.write(": connected\n\n");
   /* 每个来源一份桶（S357）：打开的是哪个来源，就用哪个桶的元信息与历史。 */
   const streamStatus = waveStatus(streamSource);

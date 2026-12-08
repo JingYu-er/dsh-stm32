@@ -227,9 +227,9 @@ test("handleWebApi：探测与安装计划的入参校验在动手之前", async
   assert.match(String(badPkg.body.error), /不能以 - 开头/u);
 });
 
-test("WEB_API_PATHS：七十二条路由都在前缀下，且没有重复", () => {
-  assert.equal(WEB_API_PATHS.length, 72);
-  assert.equal(new Set(WEB_API_PATHS).size, 72);
+test("WEB_API_PATHS：七十四条路由都在前缀下，且没有重复", () => {
+  assert.equal(WEB_API_PATHS.length, 74);
+  assert.equal(new Set(WEB_API_PATHS).size, 74);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/schematic/review"), true);
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/bluetooth/devices"), true, "经典蓝牙虚拟串口扫描（S358）");
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/layout"), true);
@@ -1627,7 +1627,7 @@ test("协议要从连接上带到总线，否则切协议解码器不换（S334�
   const api = fs.readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
   assert.ok(api.includes('options: { dt?: number; source?: string; protocol?: string }'), "openWaveStream 收 protocol");
   assert.ok(api.includes('if (options.protocol === "text" || options.protocol === "binary"'), "只接受四种合法协议");
-  assert.ok(api.includes('setWaveProtocol(options.protocol, options.source === "rtt" ? "rtt" : "serial")'), "设到总线上");
+  assert.ok(api.includes('setWaveProtocol(options.protocol, asWaveSource(options.source))'), "设到总线上");
   const routes = fs.readFileSync(new URL("../src/engine/web-routes.ts", import.meta.url), "utf8");
   assert.ok(routes.includes('url.query.protocol'), "路由读查询串里的 protocol");
   assert.ok(routes.includes("{ dt: Number.isFinite(dt) ? dt : 50, source, protocol }"), "路由把 protocol 传下去");
