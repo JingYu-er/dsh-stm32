@@ -837,7 +837,7 @@ test("S290 状态页只报状态，串口配置挪到通道页", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(CLIENT.includes('e(ProjectStatusCard, { key: "project-card"'), "状态页要有工程只读卡");
   assert.ok(CLIENT.includes("ChannelStatusCard, {"), "状态页要有通道只读卡");
-  assert.ok(CLIENT.includes("去通道页"), "通道卡要能跳到通道页");
+  assert.ok(CLIENT.includes("ChannelStatusCard, {") && !CLIENT.includes("去通道页"), "通道卡只报状态，不再带跳转按钮（S374）");
   // S305：底部面板整块移除，串口配置只剩通道页左栏这一份。
   assert.equal(CLIENT.split("e(SerialCard, {").length - 1, 0, "串口配置卡不再单独渲染");
   assert.ok(CLIENT.includes('block("serial", "串口参数"'), "串口参数在通道页左栏");
@@ -1373,5 +1373,15 @@ test("BLE 没名字的设备要能认出来：按服务判断像不像串口透�
   const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
   const gate = api.slice(api.indexOf("const dualVerb ="), api.indexOf("if (!dualVerb && needsBody"));
   assert.ok(gate.includes('"/bluetooth/devices"'), "已配对蓝牙列表也要允许 GET，否则同样 405");
+});
+
+test("调试页三按钮，状态页不再兼职构建（S374）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('{ key: "debug", label: "调试", title: "构建、调试、烧录", icon: "debug" }'), "活动条要有调试项");
+  assert.ok(client.includes("function DebugPage(props)"), "要有独立调试页");
+  assert.ok(client.includes('activity === "debug"'), "侧栏要能切到调试页");
+  assert.ok(client.includes('button("debug", "调试", () => run("debug/session"'), "调试按钮打 debug/session");
+  assert.ok(!client.includes('e(BuildCard, { key: "build-card", projectDir: projectDir })'), "状态页不再挂构建卡");
+  assert.ok(!client.includes("去通道页"), "去通道页按钮已删");
 });
 

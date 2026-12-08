@@ -227,10 +227,11 @@ test("handleWebApi：探测与安装计划的入参校验在动手之前", async
   assert.match(String(badPkg.body.error), /不能以 - 开头/u);
 });
 
-test("WEB_API_PATHS：七十四条路由都在前缀下，且没有重复", () => {
-  assert.equal(WEB_API_PATHS.length, 74);
-  assert.equal(new Set(WEB_API_PATHS).size, 74);
+test("WEB_API_PATHS：七十五条路由都在前缀下，且没有重复", () => {
+  assert.equal(WEB_API_PATHS.length, 75);
+  assert.equal(new Set(WEB_API_PATHS).size, 75);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/schematic/review"), true);
+  assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/debug/session"), true);
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/bluetooth/devices"), true, "经典蓝牙虚拟串口扫描（S358）");
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/layout"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/static"), true, "编辑器内核从静态路由取（S249）");
