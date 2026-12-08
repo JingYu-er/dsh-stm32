@@ -39,6 +39,7 @@ import { fileURLToPath } from "node:url";
 
 const suites = [
   "build-units.test.mjs",
+  "backend-units.test.mjs",
   "cache-units.test.mjs",
   "event-bus-units.test.mjs",
   "progress-units.test.mjs",

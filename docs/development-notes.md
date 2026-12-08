@@ -11080,3 +11080,35 @@ watcher.Received += handler;
 2. 工具条 `top: 4px` 压在页签条上，把 `CMakeLists.txt` 的页签盖住了；挪到 `30px` 才落在编辑区上沿。
 
 验收：活动条四项（文件/状态/通道/调试）；工具条六个按钮 + 状态「步入 · 停住 Core/Src/main.c:62」；断点列出两条、变量 `g_work_loops = 4096`、栈帧 `#0 main ... :62`、监视表 `#1 g_led_blink_count`、实时监视可选 200–2000 ms。全量 **1359 pass / 0 fail**，包体护栏通过。
+
+## 三百三十七、先量后改：probe-rs 实测 + 后端抽象的第一层（P0，S376）
+
+用户要求「主 probe-rs、副 openocd，且以后兼容 ESP32/GD32」。这事不能凭感觉，先量。
+
+### probe-rs 实测（v0.32.0，官方预编译）
+
+| 项 | 结果 |
+| --- | --- |
+| 芯片表规模 | `probe-rs chip list` 共 **4912** 条 |
+| 目标芯片 | `chip info STM32F103C8` 正确给出 64 KiB flash / 20 KiB RAM |
+| 探针识别 | `probe-rs list` 认出 CMSIS-DAP `c251:f001`（与 openocd 同一块） |
+| 自动识别芯片 | **失败**（`info --chip` 被忽略、自动探测报「could not automatically be determined」）→ 必须显式给 `--chip` |
+| RTT | `attach --chip STM32F103C8 --scan-region ram <elf>` 能读到我们固件的文本行；首字节约 **2.5 s**（含 attach 与 RAM 扫描） |
+| 我们 RTT 控制块的兼容性 | 我们固件里的符号叫 `g_rtt`，probe-rs 只认标准 `_SEGGER_RTT` → 必须 `--scan-region ram`，否则「不扫描、不轮询」 |
+
+结论：**RTT 可用、芯片表够大，但自动探测与符号名两点必须写进 P1**（显式 chip + 扫描区域，或把固件符号改成标准名）。吞吐的精确对比这次没量准（文件重定向有缓冲），P1 里用进程内计数再测。
+
+### P0：先立边界，不动行为
+
+新增 `src/engine/backends/`：
+
+- `types.ts`：`ProbeBackendId`（`openocd | probe-rs | esp`）、`BackendCapabilities`（flash/rtt/trace/fastRegisters/monitor/gdbServer）、`ProbeSessionHandle`、`ProbeBackend`（`availability/start/stop` + 可选 `flash/rttStart/readRtt/stopRtt`）。
+- `registry.ts`：三份能力表 + `chooseBackend()`。关键取舍：
+  - `probe-rs` 的 `trace`、`fastRegisters`、`monitor` 全部写 **false**——没有 SWO 就是没有，gdb stub 的 monitor 语义不完整也不能按 openocd 承诺；
+  - `chooseBackend` 按「用户指定 → 能力命中 → openocd」选，选不到就回退并**在 reason 里写明「回退：指定的 X 不满足能力要求」**，绝不静默改选；
+  - openocd 视为内置实现（代码还在 `probe-session.ts`），其余后端必须 `registerBackend` 才算可启动。
+- 测试 `test/backend-units.test.mjs`（3 条）：能力表与事实一致、未注册不可启动、选择顺序与回退理由。
+
+这一层**没有接任何现有调用**：会话、断点、RTT、烧录走的还是原来那条 openocd 路径。它的价值是把「谁能干什么」变成可测试的数据，而不是散在 18 处 `if` 里。
+
+验收：`npx tsc --noEmit` 通过；后端套件 3 pass；全量 **1362 pass / 0 fail**；包体护栏通过。
