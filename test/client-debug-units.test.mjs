@@ -1364,3 +1364,14 @@ test("BLE 扫描能列设备，选一个就连接；扫描路由必须允许 GET
   assert.ok(api.includes('WEB_API_PREFIX + "/bluetooth/ble/connect"'), "连接路由要登记");
 });
 
+test("BLE 没名字的设备要能认出来：按服务判断像不像串口透传（S366）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function bleLooksSerial(uuids)"), "要有服务判定");
+  assert.ok(client.includes("0000ffe0"), "HM-10/HC-08 的 FFE0 要认");
+  assert.ok(client.includes("function bleDeviceLabel(item)"), "要有设备标签");
+  assert.ok(client.includes("· 像串口透传"), "认出来要标在名字后面");
+  const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  const gate = api.slice(api.indexOf("const dualVerb ="), api.indexOf("if (!dualVerb && needsBody"));
+  assert.ok(gate.includes('"/bluetooth/devices"'), "已配对蓝牙列表也要允许 GET，否则同样 405");
+});
+

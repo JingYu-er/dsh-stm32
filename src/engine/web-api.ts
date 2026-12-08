@@ -892,6 +892,7 @@ export async function handleWebApi(input: {
     path === WEB_API_PREFIX + "/rtt/status" ||
     path === WEB_API_PREFIX + "/watch" ||
     path === WEB_API_PREFIX + "/bluetooth/ble/scan" ||
+    path === WEB_API_PREFIX + "/bluetooth/devices" ||
     path === WEB_API_PREFIX + "/file" ||
     path === WEB_API_PREFIX + "/ecad/brief" ||
     path === WEB_API_PREFIX + "/ecad/mech" ||
