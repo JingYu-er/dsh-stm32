@@ -7,6 +7,7 @@
 import { readSerialRaw } from "./serial.js";
 import { readWifiRaw } from "./wifi.js";
 import { readBtRaw } from "./bluetooth-ble-client.js";
+import { readRttRaw } from "./rtt.js";
 import { createWaveHub, type WaveFrame, type WaveProtocol, type WaveRingSnapshot } from "./wave/index.js";
 
 export type { WaveFrame, WaveProtocol, WaveRingSnapshot };
@@ -139,6 +140,9 @@ async function pump(env: Record<string, string | undefined>): Promise<void> {
   }
   /* WiFi 是进程内 socket，读失败只影响 wifi 桶。 */
   try {
+    const rttRead = readRttRaw({ fromOffset: buckets.rtt.offset });
+    buckets.rtt.error = "";
+    feedBucket(buckets.rtt, rttRead);
     const btRead = readBtRaw({ fromOffset: buckets.bt.offset });
     buckets.bt.error = "";
     feedBucket(buckets.bt, btRead);

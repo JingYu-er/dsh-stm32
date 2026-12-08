@@ -897,3 +897,85 @@ export function rttStatus(): RttStatusSnapshot {
     lastError: state.lastError,
   };
 }
+
+/* ---------------- 原始字节模式（S373） ----------------
+ * 波形数据不需要 13 字节帧头：这里把 RTT 通道当字节流，直接进 ring 给波形总线用。
+ * 帧模式（dump）完全不受影响，两条通道各自连 openocd 的 rtt server。
+ */
+interface RttRawChunk { offset: number; bytes: Buffer }
+
+const RTT_RAW_LIMIT = 8 * 1024 * 1024;
+const rawState: { socket: Socket | null; chunks: RttRawChunk[]; total: number; port: number; error: string } = {
+  socket: null,
+  chunks: [],
+  total: 0,
+  port: 0,
+  error: "",
+};
+
+function pushRaw(chunk: Buffer): void {
+  if (chunk.length === 0) return;
+  rawState.chunks.push({ offset: rawState.total, bytes: chunk });
+  rawState.total += chunk.length;
+  let size = 0;
+  let index = rawState.chunks.length - 1;
+  while (index >= 0) {
+    size += rawState.chunks[index]?.bytes.length ?? 0;
+    if (size > RTT_RAW_LIMIT) break;
+    index -= 1;
+  }
+  rawState.chunks = rawState.chunks.slice(index + 1);
+}
+
+/** 按偏移增量取 RTT 原始字节；偏移越界说明缓冲被清过，回 reset。 */
+export function readRttRaw(options: { fromOffset: number }): { chunks: RttRawChunk[]; nextOffset: number; reset: boolean } {
+  const fromOffset = Math.max(0, Number(options.fromOffset) || 0);
+  if (fromOffset > rawState.total) {
+    rawState.chunks = [];
+    rawState.total = 0;
+    return { chunks: [], nextOffset: 0, reset: true };
+  }
+  const chunks = rawState.chunks
+    .filter((chunk) => chunk.offset + chunk.bytes.length > fromOffset)
+    .map((chunk) => ({ offset: chunk.offset, bytes: chunk.bytes.subarray(Math.max(0, fromOffset - chunk.offset)) }));
+  return { chunks, nextOffset: rawState.total, reset: false };
+}
+
+export function rttRawStatus(): { running: boolean; port: number; bytes: number; error: string } {
+  return { running: rawState.socket !== null, port: rawState.port, bytes: rawState.total, error: rawState.error };
+}
+
+/** 起 RTT 服务端并挂一条常驻 socket：字节原样进 ring，不做帧解析。 */
+export async function startRttRaw(request: RttStartRequest): Promise<RttStartResult> {
+  const started = await startRtt(request);
+  if (!started.ok || started.port === 0) return started;
+  rawState.socket?.destroy();
+  rawState.chunks = [];
+  rawState.total = 0;
+  rawState.error = "";
+  rawState.port = started.port;
+  await new Promise<void>((resolve) => {
+    const socket = createConnection({ host: "127.0.0.1", port: started.port });
+    rawState.socket = socket;
+    socket.setNoDelay(true);
+    socket.on("data", (chunk: Buffer) => pushRaw(chunk));
+    socket.on("error", (error) => {
+      rawState.error = error instanceof Error ? error.message : String(error);
+      resolve();
+    });
+    socket.on("close", () => {
+      if (rawState.socket === socket) rawState.socket = null;
+      resolve();
+    });
+    setTimeout(resolve, 1500);
+  });
+  return started;
+}
+
+export async function stopRttRaw(): Promise<{ ok: boolean; message: string }> {
+  rawState.socket?.destroy();
+  rawState.socket = null;
+  rawState.port = 0;
+  const stopped = await stopRtt();
+  return { ok: stopped.ok, message: stopped.message };
+}

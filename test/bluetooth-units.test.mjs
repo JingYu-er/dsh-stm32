@@ -70,3 +70,14 @@ test('BLE 连接与订阅搬到 bleak worker（S372）', () => {
   assert.ok(api.includes('asWaveSource(options.source)'), '波形流要认 bt/wifi 来源');
 });
 
+test('RTT 提供原始字节模式，供波形总线使用（S373）', () => {
+  const rtt = readFileSync(new URL('../src/engine/rtt.ts', import.meta.url), 'utf8');
+  assert.ok(rtt.includes('export function readRttRaw'), '要能按偏移取原始字节');
+  assert.ok(rtt.includes('export async function startRttRaw'), '要有原始模式启动');
+  assert.ok(rtt.includes('RTT_RAW_LIMIT'), '原始模式要有限流');
+  const bridge = readFileSync(new URL('../src/engine/wave-bridge.ts', import.meta.url), 'utf8');
+  assert.ok(bridge.includes('readRttRaw({ fromOffset: buckets.rtt.offset })'), 'rtt 桶要吃原始字节');
+  const api = readFileSync(new URL('../src/engine/web-api.ts', import.meta.url), 'utf8');
+  assert.ok(api.includes('startRttRaw('), 'rtt/start 走原始模式');
+});
+

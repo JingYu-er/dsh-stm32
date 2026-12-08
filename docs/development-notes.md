@@ -11025,3 +11025,23 @@ watcher.Received += handler;
 顺带修：`openWaveStream` 的 `streamSource` 原来只认 `serial|rtt`，WiFi 与蓝牙都会被吞成串口；统一成 `asWaveSource()`。
 
 验收：`npx tsc --noEmit` 通过，全量 **1356 pass / 0 fail**，包体护栏通过；对照装置里连接提示显示「已订阅 1 个通知」。真机端到端要等 BT24 上电后才能验——扫描两次都没看到它广播。
+
+## 三百三十四、RTT 的两种读法：帧模式给人看，原始模式给波形看（S373）
+
+给固件加了最小 SEGGER RTT（`g_rtt` 控制块 + 512 B 上行缓冲，主循环 3 块写 `T loops=…` 与 `x,0.500,-0.500`）之后，`stm32_rtt dump` 报 `帧长度 1869357140 超过上限 4096`。
+
+原因不在 RTT，在读法：引擎的 RTT 读取按**插件的帧格式**解析（`[4B 长度][1B 级别][8B 时间戳][UTF-8 正文]`），固件写的是**纯文本**。波形数据本来就不需要这层帧头——13 字节/行的开销在 200 Hz 下是纯损失。
+
+改法：`src/engine/rtt.ts` 增加原始字节模式。
+
+- `startRttRaw()`：先 `startRtt()` 起 openocd 的 rtt server，再挂一条常驻 socket，`pushRaw()` 把收到的字节原样进 8 MB 内存环（`RTT_RAW_LIMIT`），不解析、不加帧。
+- `readRttRaw({ fromOffset })`：按偏移增量取，落后就 trim，**偏移跑到未来返回 `reset`**（清缓冲的必踩坑）。
+- `stopRttRaw()`：先销毁 socket 再 `stopRtt()`，避免端口被占。
+- 波浪总线：`pump()` 里 `readRttRaw({ fromOffset: buckets.rtt.offset })` 喂 `rtt` 桶——与串口、蓝牙、WiFi 共用同一套解码器与 SSE。
+- 路由：`/rtt/start` 改走 `startRttRaw`、`/rtt/stop` 改走 `stopRttRaw`；帧模式（`dumpRtt`）原样保留给「监视」页。
+
+验证与边界：
+
+- `npx tsc --noEmit` 与 `npm run build` 通过；全量 **1357 pass / 0 fail**。
+- 端到端只在插件进程内成立：`startRtt` 检查的是本进程的调试会话状态，我在独立 node 进程里跑会报「没有活跃的调试会话」——这不是 bug，但意味着**必须重启 DSH、开调试会话、再从面板打开 RTT** 才能看到波形。
+- 固件仍是测试固件（用户同意随便改）；RTT 控制块地址 `0x20000064`，RAM 占用从 2656 B → 3240 B。

@@ -46,7 +46,7 @@ import { runCapture } from "./subprocess-runner.js";
 import { abortAll, abortCall, listRunning } from "./progress.js";
 import { channelTapStatus, setChannelTaps } from "./channel-tap.js";
 import { watchRecorder } from "./watch-record.js";
-import { dumpRtt, rttStatus, startRtt, stopRtt } from "./rtt.js";
+import { dumpRtt, rttStatus, startRttRaw, stopRttRaw } from "./rtt.js";
 import { agentOfSession } from "./session-context.js";
 import {
   closeSerial,
@@ -1100,7 +1100,7 @@ export async function handleWebApi(input: {
     if (method !== "POST") return fail(405, "rtt/start 只接受 POST");
     const addr = typeof parsed.value.addr === "string" ? parsed.value.addr : "0x20000000";
     const size = typeof parsed.value.size === "number" ? parsed.value.size : undefined;
-    const started = await startRtt({ addr, ...(size === undefined ? {} : { size }) });
+    const started = await startRttRaw({ addr, ...(size === undefined ? {} : { size }) });
     if (!started.ok) {
       const notes = Array.isArray(started.notes) ? started.notes : [];
       return ok({ rtt: { ok: false, started: false, message: started.message, notes } });
@@ -1109,8 +1109,8 @@ export async function handleWebApi(input: {
   }
   if (path === WEB_API_PREFIX + "/rtt/stop") {
     if (method !== "POST") return fail(405, "rtt/stop 只接受 POST");
-    const stopped = await stopRtt();
-    return ok({ rtt: { ok: stopped.ok, stopped: stopped.stopped, message: stopped.message } });
+    const stopped = await stopRttRaw();
+    return ok({ rtt: { ok: stopped.ok, stopped: true, message: stopped.message } });
   }
   if (path === WEB_API_PREFIX + "/rtt/status") {
     const status = rttStatus();
