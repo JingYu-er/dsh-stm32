@@ -142,6 +142,29 @@ const answer = (url, requestBody) => {
       evidence: { dir: "~/.dsh-stm32/evidence", sessions: 1, bytes: 156300 },
     };
   }
+  if (path === "/debug/eval") {
+    const commands = Array.isArray(body?.commands) ? body.commands : [];
+    const cmd = String(commands[0] ?? "");
+    const reply = (output) => ({ ok: true, debugEval: { ok: true, output, message: "ok" } });
+    if (cmd === "-break-list") {
+      return reply("Num     Type           Disp Enb Address    What\n1       breakpoint     keep y   0x08000218 in main at Core/Src/main.c:62\n2       breakpoint     keep y   0x08000244 in demo_uart_poll at Core/Src/main.c:120");
+    }
+    if (cmd.startsWith("-stack-list-locals")) return reply("g_work_loops = 4096\nhuart1 = {Instance = 0x40013800}");
+    if (cmd.startsWith("-stack-list-frames")) return reply("#0  main () at Core/Src/main.c:62\n#1  0x0800019e in Reset_Handler ()");
+    if (cmd.startsWith("-break-insert")) return reply("Breakpoint 3 at 0x08000260: file Core/Src/main.c, line 62.");
+    if (cmd.startsWith("-break-delete")) return reply("Deleted breakpoint 1");
+    return reply("Main program body at Core/Src/main.c:62");
+  }
+  if (path === "/debug") {
+    return { ok: true, debug: { active: true, sessionId: "dbg", port: 3333, probe: "DAPLink", stopped: false, breakpoints: [] } };
+  }
+  if (path === "/watch") {
+    const action = String(body?.action ?? "");
+    if (action === "sample") return { ok: true, watch: { ok: true, entries: [{ id: 1, expression: "g_work_loops", value: "4096" }] } };
+    if (action === "add") return { ok: true, watch: { ok: true, added: [{ id: 1, expression: "g_work_loops" }] } };
+    if (action === "clear") return { ok: true, watch: { ok: true, cleared: 1 } };
+    return { ok: true, watch: [{ id: 1, expression: "g_led_blink_count", kind: "value" }] };
+  }
   if (path === "/projects") {
     return { ok: true, root: "D:/work", entries: [{ name: "demo", dir: "D:/work/demo", ioc: "demo.ioc", kind: "firmware" }] };
   }

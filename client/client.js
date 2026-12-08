@@ -1004,6 +1004,8 @@ window.__ModuleLoader__.load({
   ".d32-titlebar [data-on=\"1\"] { color: var(--d32-text); background: var(--d32-bg); }",
   ".d32-page .d32-chat-toggle[data-on=\"1\"] { background: var(--d32-accent); border-color: var(--d32-accent); color: #ffffff; }",
   /* 活动条 */
+  ".d32-debug-toolbar { position: absolute; top: 30px; right: 12px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 4px; background: color-mix(in srgb, var(--d32-bg) 88%, transparent); border: 1px solid var(--d32-hair); }",
+  ".d32-debug-status { margin-left: 6px; font-family: var(--d32-ui-font); font-size: 11px; opacity: 0.75; }",
   ".d32-editor-tabs .d32-tab-close { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 2px; background: transparent; color: inherit; opacity: 0; }",
   ".d32-editor-tabs [data-on=\"1\"] .d32-tab-close { opacity: 0.78; }",
   ".d32-editor-tabs [data-tab=\"1\"]:hover .d32-tab-close { opacity: 0.78; }",
@@ -2229,11 +2231,261 @@ function ensureDebugStyleTag() {
     }
 
     /** 构建与烧录：人在面板上直接触发，结果按 stm32_build / stm32_flash 事件进时间线。 */
-    function DebugPage(props) {
+    function DebugToolbar(props) {
+      const [text, setText] = useState("未连接调试会话");
+      React.useEffect(() => {
+        if (typeof window === "undefined") return undefined;
+        const onStatus = (event) => setText(String(event.detail?.text ?? ""));
+        window.addEventListener("d32-debug-status", onStatus);
+        return () => window.removeEventListener("d32-debug-status", onStatus);
+      }, []);
+      if (props.visible !== true) return null;
+      const fire = (cmd, label) => {
+        if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("d32-debug-event", { detail: { cmd: cmd, label: label } }));
+      };
+      const btn = (label, cmd) => e("button", { key: label, type: "button", className: "d32-wave-btn", onClick: () => fire(cmd, label) }, label);
       return e(
         "div",
-        { className: "d32-side-scroll", style: { display: "flex", flexDirection: "column", gap: "10px" } },
-        e(BuildCard, { key: "debug-card", projectDir: props.projectDir }),
+        { className: "d32-debug-toolbar" },
+        btn("继续", "continue"),
+        btn("暂停", "pause"),
+        btn("步过", "stepOver"),
+        btn("步入", "stepIn"),
+        btn("步出", "stepOut"),
+        btn("复位", "reset"),
+        e("span", { key: "st", className: "d32-debug-status" }, text),
+      );
+    }
+
+    function DebugPage(props) {
+      const projectDir = typeof props.projectDir === "string" ? props.projectDir : "";
+      const [status, setStatus] = useState("未连接调试会话");
+      const [bpInput, setBpInput] = useState("");
+      const [bps, setBps] = useState([]);
+      const [locals, setLocals] = useState([]);
+      const [stackFrames, setStackFrames] = useState([]);
+      const [watch, setWatch] = useState({ entries: [] });
+      const [watchInput, setWatchInput] = useState("");
+      const [watchValues, setWatchValues] = useState("");
+      const [live, setLive] = useState(false);
+      const [liveMs, setLiveMs] = useState("500");
+      const [liveInfo, setLiveInfo] = useState("");
+      const pushed = React.useRef("");
+
+      const gdb = React.useCallback(async (commands, keepHalted) => {
+        const result = await callApi("POST", "debug/eval", { commands: commands, keepHalted: keepHalted !== false });
+        if (!result.ok) return { ok: false, text: result.error ?? "调用失败" };
+        const payload = result.value.debugEval ?? {};
+        return { ok: payload.ok === true, text: String(payload.output ?? payload.message ?? ""), message: payload.message ?? "" };
+      }, []);
+
+      const locOf = (text) => {
+        const matched = String(text).match(/([\w./\\-]+\.(?:c|h|s|S|cc|cpp|hpp)):(\d+)/gu);
+        return matched !== null && matched.length > 0 ? matched[matched.length - 1] : "";
+      };
+
+      const refreshBps = React.useCallback(async () => {
+        const result = await gdb(["-break-list"]);
+        const lines = result.text.split("\n").map((line) => line.trim()).filter((line) => /^\d+\s/u.test(line));
+        setBps(lines.slice(0, 24));
+      }, [gdb]);
+
+      const refreshFrames = React.useCallback(async () => {
+        const result = await gdb(["-stack-list-frames 0 12"]);
+        setStackFrames(result.ok ? result.text.split("\n").filter((line) => line.trim() !== "").slice(0, 14) : []);
+      }, [gdb]);
+
+      const refreshLocals = React.useCallback(async () => {
+        const result = await gdb(["-stack-list-locals 1"]);
+        setLocals(result.ok ? result.text.split("\n").filter((line) => line.trim() !== "").slice(0, 40) : []);
+      }, [gdb]);
+
+      const loadWatch = React.useCallback(async () => {
+        const result = await callApi("GET", "watch");
+        if (result.ok) setWatch({ entries: Array.isArray(result.value.watch) ? result.value.watch : [] });
+      }, []);
+
+      React.useEffect(() => {
+        loadWatch();
+      }, [loadWatch]);
+
+      React.useEffect(() => {
+        if (typeof window === "undefined") return undefined;
+        const onCmd = (event) => {
+          const detail = event.detail ?? {};
+          const cmd = detail.cmd;
+          if (cmd === "status") setStatus(String(detail.text ?? ""));
+          const control = {
+            continue: "-exec-continue",
+            pause: "-exec-interrupt",
+            stepOver: "-exec-next",
+            stepIn: "-exec-step",
+            stepOut: "-exec-finish",
+            reset: "monitor reset halt",
+          };
+          if (typeof control[cmd] === "string") {
+            const label = String(detail.label ?? cmd);
+            setStatus(label + "…");
+            gdb([control[cmd]], cmd !== "continue").then((result) => {
+              const loc = locOf(result.text);
+              const next = result.ok !== true
+                ? label + "失败：" + result.text.split("\n").slice(-1)[0]
+                : label + (loc === "" ? " 已执行" : " · 停住 " + loc);
+              setStatus(next);
+              if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("d32-debug-status", { detail: { text: next } }));
+              if (cmd !== "continue") {
+                refreshLocals();
+                refreshFrames();
+              }
+              refreshBps();
+            });
+            return;
+          }
+          if (cmd === "refresh") {
+            refreshBps();
+            if (/停住|stopped|Breakpoint/iu.test(String(detail.text ?? ""))) {
+              refreshLocals();
+              refreshFrames();
+            }
+          }
+          if (cmd === "break" && typeof detail.loc === "string") {
+            gdb(["-break-insert " + detail.loc]).then((result) => {
+              setBpInput("");
+              refreshBps();
+              if (result.ok !== true) setStatus("打断点失败：" + result.text.split("\n").slice(-1)[0]);
+            });
+          }
+        };
+        window.addEventListener("d32-debug-event", onCmd);
+        return () => window.removeEventListener("d32-debug-event", onCmd);
+      }, [gdb, refreshBps, refreshLocals, refreshFrames]);
+
+      // 实时监视：按间隔对监视表采样（每次采样都是一次 halt，标题里写明代价）。
+      React.useEffect(() => {
+        if (live !== true) return undefined;
+        let alive = true;
+        const run = async () => {
+          const started = Date.now();
+          const result = await callApi("POST", "watch", { action: "sample" });
+          if (!alive) return;
+          const cost = Date.now() - started;
+          if (result.ok) {
+            const report = result.value.watch ?? {};
+            const rows = Array.isArray(report.entries) ? report.entries : [];
+            setWatchValues(rows.map((row) => String(row.expression ?? "") + " = " + String(row.value ?? "?" )).join("\n"));
+            setLiveInfo("每 " + liveMs + " ms 采样一次（halt " + String(cost) + " ms）");
+          } else {
+            setLiveInfo("采样失败：" + String(result.error ?? "").slice(0, 60));
+          }
+        };
+        run();
+        const timer = setInterval(run, Math.max(200, Number(liveMs) || 500));
+        return () => {
+          alive = false;
+          clearInterval(timer);
+        };
+      }, [live, liveMs]);
+
+      const sendCmd = (cmd) => {
+        if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("d32-debug-cmd", { detail: { cmd: cmd } }));
+      };
+
+      const block = (title, extra, children) =>
+        e(
+          "div",
+          { key: title, style: { borderBottom: "1px solid color-mix(in srgb, currentColor 8%, transparent)", padding: "6px 10px" } },
+          e(
+            "div",
+            { style: { display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", marginBottom: "4px" } },
+            e("span", { style: { flex: "1 1 auto", opacity: 0.9 } }, title),
+            extra,
+          ),
+          children,
+        );
+      const mini = (label, onClick, disabled) =>
+        e(
+          "button",
+          { type: "button", disabled: disabled === true, onClick: onClick, style: Object.assign({}, debugStyles.button, { padding: "1px 6px", fontSize: "11px" }, disabled === true ? { opacity: 0.5 } : {}) },
+          label,
+        );
+      const mono = (text) =>
+        e("pre", { style: { margin: 0, fontFamily: "ui-monospace, monospace", fontSize: "11px", opacity: 0.85, whiteSpace: "pre-wrap", maxHeight: "120px", overflow: "auto" } }, text);
+
+      return e(
+        "div",
+        { className: "d32-side-scroll", style: { display: "flex", flexDirection: "column" } },
+        e(BuildCard, { key: "debug-card", projectDir: projectDir }),
+        block("断点", mini("刷新", refreshBps), [
+          e("div", { key: "bpl", style: { display: "flex", flexDirection: "column", gap: "2px" } }, bps.length === 0 ? mono("（还没有断点）") : bps.map((line, index) => mono(line))),
+          e(
+            "div",
+            { key: "bpa", style: { display: "flex", gap: "4px", marginTop: "4px" } },
+            e("input", {
+              className: "d32-wave-input",
+              value: bpInput,
+              placeholder: "main.c:62",
+              onChange: (event) => setBpInput(event.target.value),
+              style: { flex: "1 1 auto", minWidth: 0, height: "20px", fontSize: "11px" },
+            }),
+            mini("添加", () => {
+              const loc = bpInput.trim();
+              if (loc !== "") gdb(["-break-insert " + loc]).then((result) => {
+                setBpInput("");
+                refreshBps();
+                if (result.ok !== true) setStatus("打断点失败：" + result.text.split("\n").slice(-1)[0]);
+              });
+            }),
+            mini("全删", () => gdb(["-break-delete"]).then(refreshBps)),
+          ),
+        ]),
+        block("变量", mini("刷新", refreshLocals), locals.length === 0 ? mono("（目标停住后点刷新；运行中没有当前栈帧）") : mono(locals.join("\n"))),
+        block("调用堆栈", mini("刷新", refreshFrames), frames.length === 0 ? mono("（目标停住后点刷新）") : mono(frames.join("\n"))),
+        block(
+          "监视（与 agent 共用）",
+          [mini("采样", async () => {
+            const result = await callApi("POST", "watch", { action: "sample" });
+            if (result.ok) {
+              const rows = Array.isArray(result.value.watch?.entries) ? result.value.watch.entries : [];
+              setWatchValues(rows.map((row) => String(row.expression ?? "") + " = " + String(row.value ?? "?")).join("\n"));
+            } else setWatchValues(String(result.error ?? "采样失败"));
+          }, false),
+            mini("全删", async () => {
+              await callApi("POST", "watch", { action: "clear" });
+              setWatchValues("");
+              loadWatch();
+            })],
+          [
+            e("div", { key: "wl", style: { display: "flex", flexDirection: "column", gap: "1px" } },
+              (watch.entries ?? []).length === 0 ? mono("（空；加一条表达式，agent 也能读到）") : (watch.entries ?? []).map((row) => mono("#" + String(row.id ?? "?" ) + "  " + String(row.expression ?? "")))),
+            e("div", { key: "wa", style: { display: "flex", gap: "4px", marginTop: "4px" } },
+              e("input", {
+                className: "d32-wave-input",
+                value: watchInput,
+                placeholder: "g_work_loops",
+                onChange: (event) => setWatchInput(event.target.value),
+                style: { flex: "1 1 auto", minWidth: 0, height: "20px", fontSize: "11px" },
+              }),
+              mini("添加", async () => {
+                const expression = watchInput.trim();
+                if (expression === "") return;
+                const result = await callApi("POST", "watch", { action: "add", kind: "value", expressions: [expression] });
+                if (result.ok) { setWatchInput(""); loadWatch(); }
+                else setWatchValues(String(result.error ?? "添加失败"));
+              })),
+            watchValues === "" ? null : mono(watchValues),
+          ],
+        ),
+        block(
+          "实时监视（halt 采样）",
+          [e("select", {
+            key: "lv",
+            value: liveMs,
+            onChange: (event) => setLiveMs(event.target.value),
+            style: { height: "20px", fontSize: "11px", background: "var(--d32-bg)", color: "var(--d32-fg)", border: "1px solid var(--d32-hair)", borderRadius: "2px" },
+          }, ["200", "500", "1000", "2000"].map((ms) => e("option", { key: ms, value: ms }, ms + " ms"))),
+            mini(live ? "停止" : "开始", () => { setLive(!live); if (live) setLiveInfo(""); })],
+          [mono(liveInfo === "" ? "每次采样都会让目标停住几毫秒；要零干扰请用 RTT 推值。" : liveInfo)],
+        ),
       );
     }
 
@@ -7981,7 +8233,6 @@ function waveRobustRange(rows, channelCount) {
               { key: "status", label: "状态", title: "连接、会话、探针、构建", icon: "pulse" },
               { key: "channels", label: "通道", title: "串口波形工作台：配置、画布、发送", icon: "pulse" },
               { key: "debug", label: "调试", title: "构建、调试、烧录", icon: "debug" },
-              { key: "watch", label: "监视", title: "变量监视：按表达式读内存里的值", icon: "graph" },
             ],
           }),
           e(
@@ -8033,7 +8284,20 @@ function waveRobustRange(rows, channelCount) {
           }),
           e(
             "div",
-            { key: "editor", className: "d32-editor", style: { flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", minHeight: 0 } },
+            {
+              key: "editor",
+              className: "d32-editor",
+              style: { flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", minHeight: 0, position: "relative" },
+              onClick: (event) => {
+                if (activity !== "debug") return;
+                const gutter = event.target instanceof Element ? event.target.closest(".cm-gutterElement") : null;
+                if (gutter === null) return;
+                const line = Number(gutter.textContent);
+                const current = files.current;
+                if (!Number.isInteger(line) || line <= 0 || typeof current !== "string" || current === "") return;
+                window.dispatchEvent(new CustomEvent("d32-debug-event", { detail: { cmd: "break", loc: current + ":" + String(line) } }));
+              },
+            },
             [
             activity === "channels"
               ? e(WaveCanvas, { viewKey: waveViewKey,
@@ -8057,6 +8321,7 @@ function waveRobustRange(rows, channelCount) {
                   onQuoteRange: (bounds) => void sendRangeToChat(bounds),
                 })
               : [
+            e(DebugToolbar, { key: "debug-toolbar", visible: activity === "debug" }),
             e(EditorTabs, {
               key: "tabs",
               open: files.open,

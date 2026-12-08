@@ -564,6 +564,7 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/debug/touch",
   WEB_API_PREFIX + "/debug/stop",
   WEB_API_PREFIX + "/debug/session",
+  WEB_API_PREFIX + "/debug/eval",
   WEB_API_PREFIX + "/interrupts",
   WEB_API_PREFIX + "/interrupts/priority",
   WEB_API_PREFIX + "/interrupts/priorities",
@@ -1594,6 +1595,27 @@ export async function handleWebApi(input: {
     if (projectDir === "") return fail(400, "缺少 projectDir");
     const started = await debugSessions.start({ projectDir: projectDir, idleTtlMs: 120000 });
     return ok({ debug: { ...debugSessions.status(), message: started.message } });
+  }
+  if (path === WEB_API_PREFIX + "/debug/eval") {
+    // 面板上的断点调试：直接把 gdb 命令交给会话的常驻 MI 进程（与 stm32_debug_eval 同一条路径）。
+    if (method !== "POST") return fail(405, "debug/eval 只接受 POST");
+    const raw = Array.isArray(parsed.value.commands) ? parsed.value.commands : [];
+    const commands = raw.filter((item): item is string => typeof item === "string" && item.trim() !== "");
+    if (commands.length === 0) return fail(400, "缺少 commands");
+    const report = await debugSessions.eval({
+      commands,
+      keepHalted: parsed.value.keepHalted !== false,
+      timeoutMs: 20_000,
+    });
+    return ok({
+      debugEval: {
+        ok: report.ok,
+        output: report.output,
+        message: report.message,
+        errors: Array.isArray(report.errors) ? report.errors : [],
+        remainingMs: report.remainingMs,
+      },
+    });
   }
   if (path === WEB_API_PREFIX + "/serial") {
     // 面板上的串口卡片：人自己开会话，不必先让 AI 调 stm32_serial。

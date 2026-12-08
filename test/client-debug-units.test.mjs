@@ -946,13 +946,10 @@ test("窄窗口下工具栏换行而不是被裁掉（S310）", () => {
   assert.ok(CLIENT.includes("overflow: visible;"), "溢出可见，按钮不会被裁");
 });
 
-test("监视页：活动条第四项、WatchPanel、采样请求与空态文案（S311）", () => {
+test("监视页：WatchPanel、采样请求与空态文案（S311；活动条入口在 S375 并入调试页）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   // 入口：活动条第四项，图标沿用 codicon，点它只切左栏内容。
-  assert.ok(
-    CLIENT.includes('{ key: "watch", label: "监视", title: "变量监视：按表达式读内存里的值", icon: "graph" }'),
-    "活动条要有「监视」这一项，图标走 codicon",
-  );
+  assert.ok(!CLIENT.includes('label: "监视", title: "变量监视'), "活动条不再单列监视（S375 并入调试页）");
   assert.ok(CLIENT.includes("function WatchPanel(props)"), "监视栏要有独立组件");
   assert.ok(CLIENT.includes('e(WatchPanel, { key: "watch-panel" })'), "切到监视页时左栏渲染它");
   assert.ok(CLIENT.includes('activity === "watch"'), "左栏标题与内容都按 watch 分支");
@@ -1383,5 +1380,20 @@ test("调试页三按钮，状态页不再兼职构建（S374）", () => {
   assert.ok(client.includes('button("debug", "调试", () => run("debug/session"'), "调试按钮打 debug/session");
   assert.ok(!client.includes('e(BuildCard, { key: "build-card", projectDir: projectDir })'), "状态页不再挂构建卡");
   assert.ok(!client.includes("去通道页"), "去通道页按钮已删");
+});
+
+test("断点调试面板：工具条、断点、变量、堆栈、监视与实时监视（S375）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function DebugToolbar(props)"), "编辑器上沿要有调试工具条");
+  assert.ok(client.includes("function DebugPage(props)"), "调试页还在");
+  assert.ok(client.includes("d32-debug-event"), "工具条与调试页之间用事件通信");
+  assert.ok(client.includes('callApi("POST", "debug/eval"'), "面板走 debug/eval 路由");
+  assert.ok(client.includes("-break-insert"), "能下断点");
+  assert.ok(client.includes("-stack-list-frames"), "能取调用堆栈");
+  assert.ok(client.includes("-stack-list-locals"), "能取局部变量");
+  assert.ok(client.includes("实时监视（halt 采样）"), "实时监视要写明是 halt 采样");
+  assert.ok(client.includes("与 agent 共用"), "监视表要与 agent 共用");
+  assert.ok(!client.includes('label: "监视", title: "变量监视：按表达式读内存里的值"'), "活动条的监视项已并入调试页");
+  assert.ok(client.includes('.cm-gutterElement'), "点行号 gutter 能打断点");
 });
 
