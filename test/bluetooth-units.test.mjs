@@ -49,3 +49,13 @@ test("服务端：路由表里有 /bluetooth/ble/scan（S361）", () => {
   const api = read("src/engine/web-api.ts");
   assert.ok(api.includes('WEB_API_PREFIX + "/bluetooth/ble/scan"'), "BLE 扫描路由要登记");
 });
+
+test('扫描优先走 bleak 侧车，并对无名设备读 GAP 名字（S368）', () => {
+  const engine = readFileSync(new URL('../src/engine/bluetooth-ble.ts', import.meta.url), 'utf8');
+  assert.ok(engine.includes('BleakScanner.discover'), '要调用 bleak 扫描');
+  assert.ok(engine.includes('return_adv=True'), '要带扫描响应，否则名字缺失');
+  assert.ok(engine.includes('00002a00-0000-1000-8000-00805f9b34fb'), '要读 GAP 设备名');
+  assert.ok(engine.includes('asyncio.gather'), '补名要并发');
+  assert.ok(engine.includes('DSH_BLE_SKIP_BLEAK'), '留出强制走 winrt 的开关');
+});
+

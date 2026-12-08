@@ -10993,3 +10993,19 @@ watcher.Received += handler;
 验收（对照装置，真实渲染）：扫描后下拉出现 `BT24 · D1E2F3A4B5C6 · -46 dBm`、`DL01 · 112233445566 · -71 dBm`；选第一台后显示「已连接：服务 1 个，可订阅 1 个」与 `0000fff0… → 0000fff1…`。
 
 教训：**路由进了白名单不等于能被 GET 调**——`WEB_API_PATHS` 只管「有这个接口」，能不能读由 `dualVerb` 决定；给 read 型接口加路径时，两处都要动，否则客户端拿到的是 405 而不是数据。
+
+## 三百三十一、BLE 扫描改用 bleak 侧车：名字终于全了（S368）
+
+起因是我为了「合并扫描响应包」去改 C# 助手，发现仓库里的 C# 源码**从干净状态就编译不过**（`Connect` 里拼 JSON 的引号没转义），此前扫描成功全靠旧缓存 `%LOCALAPPDATA%\dsh-stm32\ble\DsBle.dll`。删掉缓存后整条链路就断了。
+
+判断依据：Windows 上拿 BLE 名字最稳的是 **bleak**（MIT、成熟，`discover(return_adv=True)` 会把广告包与扫描响应合并，`device.name` 直接给出结果）。用户也同意引库，于是把它做成**侧车**：插件不依赖 Python 包长期驻留，只在扫描时起一次进程。
+
+实现（`src/engine/bluetooth-ble.ts`）：
+
+- `PY_SCAN` 常量里放一段 Python：`BleakScanner.discover(timeout, return_adv=True)` → 每台设备输出 `{address, name, rssi, serviceUuids}`，按 RSSI 排序；
+- 对**没名字且 RSSI ≥ −70 的前 3 台**并发读 GAP `0x2A00`（`asyncio.gather`，每台 4 s 上限）补名；
+- `scanWithBleak()` 写临时 `.py`、`spawn("python", …)`、解析 JSON；`scanBleDevices()` **优先 bleak**，失败（或 `DSH_BLE_SKIP_BLEAK=1`）再退回 C# 助手，结果里带 `engine: "bleak" | "winrt"`。
+
+实测（真机，6 s 扫描）：`n=37，named=8`，`engine=bleak`，耗时约 12.5 s。能稳定看到 `EDIFIER BLE`、`DL01`、`Mac`、`midea`、`MOMENTUM 4` 这类**广告里不带名字**的设备被补出来。
+
+教训：缓存里的二进制产物会掩盖源码错误——「昨天还能跑」不等于「仓库是好的」；引入外部引擎时，先删一次缓存再验收。
