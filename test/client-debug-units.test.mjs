@@ -1417,3 +1417,14 @@ test("Ctrl+Shift+I 走 clangd 全文档格式化（S369）", () => {
   assert.ok(client.includes('key: "Mod-Shift-i"'), "快捷键要绑定");
   assert.ok(client.includes("right.from - left.from"), "编辑要倒序应用，否则偏移全错");
 });
+
+test("clangd 补全接进了编辑器（S376）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function completionTypeOf(kind)"), "要有 LSP kind → 图标类型的映射");
+  assert.ok(client.includes("function completionOptions(response)"), "要有 result 三种形态的解析");
+  assert.ok(client.includes("typeof api.autocompletion === \"function\""), "补全扩展要特性检测后再挂");
+  assert.ok(client.includes('key: "Ctrl-Space"'), "要能手动触发补全");
+  assert.ok(client.includes('method: "textDocument/completion"'), "走标准 LSP 补全方法");
+  assert.ok(client.includes("validFor: /^[A-Za-z0-9_]*$/u"), "补全要声明有效前缀，避免每键重算");
+});
+

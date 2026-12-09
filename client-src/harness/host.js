@@ -145,6 +145,20 @@ const answer = (url, requestBody) => {
         },
       };
     }
+    if (method === "textDocument/rename") {
+      return {
+        ok: true,
+        data: {
+          result: {
+            changes: {
+              "file:///D:/demo/Core/Src/main.c": [
+                { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 8 } }, newText: (body && body.params && body.params.newName) || "renamed" },
+              ],
+            },
+          },
+        },
+      };
+    }
     if (method === "textDocument/hover") {
       return { ok: true, data: { result: { contents: { kind: "markdown", value: "~~~c\nvoid demo_uart_poll(void)\n~~~\n\n轮询串口，把收到的字节拼成一行。" } } } };
     }

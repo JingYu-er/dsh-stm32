@@ -11184,3 +11184,18 @@ watcher.Received += handler;
 - 应用后调  让草稿变脏，保存仍走原路径。
 
 验收：真实 clangd 对一个故意写乱的文件返回 **11 条 edit**（服务端实测）；客户端快捷键与倒序排序由测试钉住。
+
+## 三百五十三、补全与重命名：把 LSP 的两个「写」能力接进编辑器（S376 / S377）
+
+**补全（S376）**：`client-src/cm6-entry.js` 增导出 `autocompletion` / `CompletionContext` / `startCompletion`（vendor 重打包 490.6 KB）；`Cm6Editor` 里挂 `api.autocompletion({ override: [source] })`，source 只在「有工程根 + 有文件路径 + 与 `[A-Za-z_][\w]*(\.[\w]*)?` 匹配」时向 `textDocument/completion` 发请求，`Ctrl-Space` 手动触发。`completionTypeOf` 把 LSP kind 映射成 CM6 图标类型，`completionOptions` 认三种回包外形（数组、`{items}`、`value.data.result.items`）。
+
+**重命名（S377）**：右键菜单加「重命名」（F2 也绑），弹一个输入框（Enter 提交、Esc 取消），向 `textDocument/rename` 发请求；回包的 `WorkspaceEdit` 里**只应用 URI 对应的当前文件**，其余文件只在提示里报个数——跨文件改写要先经过「保存」的确认流程，这一步留到以后。
+
+两个坑：
+
+1. `lspResultOf` 原本只认 `response.result` / `response.data.result` 两层，实际 `callApi` 的包装层数随调用点变化（`{ok, value}` / `{ok, data}` / `data.ok` 再包一层），拿不到 `result` 就静默「没有可应用的编辑」。改成逐层 BFS 找 `result`，同时把「本身就是 WorkspaceEdit（有 changes/documentChanges）」的对象也认下来。
+2. 应用编辑必须**倒序**（同一文件内先改后面的位置），否则前一次替换会让后一次的行列偏移。
+
+验收：对照装置里右键 → 重命名 → 输入 `renamed_symbol` → 回车，`main.c` 首行变成 `renamed_symbol "main.h"`；补全在 `de` 后按 `Ctrl-Space` 弹出 `demo_uart_poll` / `demo_uart_init`。
+
+全量 **1366 pass / 0 fail**，包体护栏通过。

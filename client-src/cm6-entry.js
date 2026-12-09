@@ -44,7 +44,14 @@ import {
   HighlightStyle,
   indentUnit,
 } from "@codemirror/language";
-import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import {
+  autocompletion,
+  CompletionContext,
+  startCompletion,
+  startCompletion,
+  closeBrackets,
+  closeBracketsKeymap,
+} from "@codemirror/autocomplete";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { setDiagnostics, lintGutter } from "@codemirror/lint";
 import { cpp } from "@codemirror/lang-cpp";
@@ -56,6 +63,8 @@ import { tags } from "@lezer/highlight";
  */
 export const cm6 = {
   setDiagnostics,
+  autocompletion,
+  CompletionContext,
   lintGutter,
   EditorView,
   EditorState,
