@@ -46,6 +46,7 @@ import {
 } from "@codemirror/language";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
+import { setDiagnostics, lintGutter } from "@codemirror/lint";
 import { cpp } from "@codemirror/lang-cpp";
 import { tags } from "@lezer/highlight";
 
@@ -54,6 +55,8 @@ import { tags } from "@lezer/highlight";
  * feature-detects the bundle by these names.
  */
 export const cm6 = {
+  setDiagnostics,
+  lintGutter,
   EditorView,
   EditorState,
   keymap,

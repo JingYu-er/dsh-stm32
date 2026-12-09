@@ -11162,3 +11162,18 @@ watcher.Received += handler;
 验收：`npx tsc --noEmit` 干净；全量 **1363 pass / 0 fail**，包体护栏通过。
 
 下一步（下半）：编辑器侧接 `hover` 做 Ctrl+悬停卡片、右键菜单的七项导航、F12 系快捷键、引用结果列表与诊断计数；完成后才是补全/重命名/格式化这些编辑类能力。
+## 三百七十二、clangd 诊断接进编辑器：装 lint 包、补 projectDir、验证到波浪线（S369）
+
+服务端早就有 `publishDiagnostics` 缓存，缺的是「送进 CodeMirror」这一段。做法：
+
+- `client-src/cm6-entry.js` 引入 `@codemirror/lint` 的 `setDiagnostics` 与 `lintGutter` 并导出，`scripts/build-vendor.mjs` 重新打包（bundle 472 KB）。
+- 客户端 `installLspDiagnostics(view, api, context)`：按 `/lsp/diagnostics` 取当前工程的诊断表，按 URI 后缀匹配当前文件（编辑器只拿得到 `Core/Src/main.c` 这种相对路径），把 LSP 的 0 基行列换算成 CM6 偏移，再 `setDiagnostics`；打字后 900 ms 重取，失败静默。
+- 编辑器创建时把 `lintGutter()` 放进扩展列表——没有它，`setDiagnostics` 只改状态、屏幕上什么都不出现（第一次验证就是 squiggle 0）。
+
+两个坑：
+1. **projectDir 拿不到**：`Cm6Editor` 只收 `current/text`，没有工程根，诊断请求的 `projectDir` 是空串直接返回。修法是在 `useFiles(projectDir)` 里留一份 `window.__d32ProjectDir`，但**空串不能覆盖**——第一版写反了，页面先写 ""，后面判空就永远拿不到。
+2. **URI 与相对路径**：服务端给绝对 `file:///`，客户端只有相对路径；必须后缀匹配，否则一条诊断都对不上。
+
+验收（对照装置真实渲染）：打开 `Core/Src/main.c`，第 3 行出现黄色波浪线（`.cm-lintRange-warning` 计数 1）；真 clangd 已实测 hover 返回 markdown、definition 返回 439 行、诊断缓存 2 个文件。
+
+顺带：`stm32_doctor` 输出 schema 补了 `capabilities.lsp`（`additionalProperties:false` 会拒收未声明字段），能力矩阵测试同步。

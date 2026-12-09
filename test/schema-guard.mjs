@@ -472,7 +472,7 @@ test("stm32_doctor 的能力矩阵与安装建议（原 stm32_env_probe 的纯�
   const caps = capabilitiesOf(full);
   assert.deepEqual(caps, {
     build: true, flash: true, debug: true, generate: false,
-    flashOpenocd: true, flashCubeProgrammer: false, debugOpenocd: true,
+    flashOpenocd: true, flashCubeProgrammer: false, debugOpenocd: true, lsp: false,
   }, "CubeMX 不在就没法建工程");
   const ready = recommendationsOf(full, [], caps);
   assert.ok(ready.length > 0, "要给出下一步建议");
@@ -485,7 +485,7 @@ test("stm32_doctor 的能力矩阵与安装建议（原 stm32_env_probe 的纯�
   const missingCaps = capabilitiesOf(missing);
   assert.deepEqual(missingCaps, {
     build: false, flash: false, debug: false, generate: false,
-    flashOpenocd: false, flashCubeProgrammer: false, debugOpenocd: false,
+    flashOpenocd: false, flashCubeProgrammer: false, debugOpenocd: false, lsp: false,
   });
   const advice = recommendationsOf(missing, missing.map((item) => item.label), missingCaps);
   assert.ok(advice.some((line) => line.includes("pacman.exe -S")), "建议里要带可粘贴的安装命令：" + JSON.stringify(advice));

@@ -132,7 +132,19 @@ const answer = (url, requestBody) => {
   const path = url.pathname.replace(/^.*\/dsh-stm32\/api/gu, "");
   if (path.indexOf("/lsp/") === 0) {
     const method = body && typeof body.method === "string" ? body.method : "";
-    if (path === "/lsp/diagnostics") return { ok: true, data: { diagnostics: [] } };
+    if (path === "/lsp/diagnostics") {
+      return {
+        ok: true,
+        data: {
+          diagnostics: [
+            {
+              uri: "file:///D:/demo/Core/Src/main.c",
+              items: [{ range: { start: { line: 2, character: 0 }, end: { line: 2, character: 8 } }, severity: 2, message: "演示：这里少一个分号" }],
+            },
+          ],
+        },
+      };
+    }
     if (method === "textDocument/hover") {
       return { ok: true, data: { result: { contents: { kind: "markdown", value: "~~~c\nvoid demo_uart_poll(void)\n~~~\n\n轮询串口，把收到的字节拼成一行。" } } } };
     }
@@ -447,6 +459,9 @@ script.onload = () => {
   const view = viewRegistry.find((item) => item.definition.name === "conversation.view");
   if (view === undefined) throw new Error("没有注册 conversation.view");
   const props = view.definition.inject === undefined ? {} : view.definition.inject("session-harness");
+  /* 真宿主由会话注入 cwd/projectDir；装置里补一份，才能验到诊断这类依赖工程根的功能。 */
+  if (props !== null && typeof props === "object" && typeof props.projectDir !== "string") props.projectDir = "D:/work/demo";
+  window.__d32ProjectDir = "D:/work/demo";
   window.__HARNESS_ROOT__(mount).render(window.__HARNESS_REACT__.createElement(view.Component, props));
 
   /*
