@@ -11146,3 +11146,19 @@ watcher.Received += handler;
 验收：`npx tsc --noEmit` 干净；全量 **1363 pass / 0 fail**，包体护栏通过。
 
 下一步（下半）：编辑器侧接 `hover` 做 Ctrl+悬停卡片、右键菜单的七项导航、F12 系快捷键、引用结果列表与诊断计数；完成后才是补全/重命名/格式化这些编辑类能力。
+
+## 三百三十六、clangd 先做成常驻服务：悬停与跳转的地基（S369 上半）
+
+用户要求语言服务按 VS Code 的方式长在编辑器上（Ctrl+悬停、右键跳转），clangd 在工程打开期间常驻。这一轮先把服务端地基落地。
+
+- 新增 `src/engine/lsp-client.ts`：按 `projectDir` 常驻一个 clangd 进程，`Content-Length` 帧收发、请求/响应配对、8 秒超时；`initialize` + `initialized` 后置 `ready`；退出时把所有挂起请求拒掉。
+- 文档同步：每次请求可带最新全文，按 uri 记版本，首次 `didOpen`、之后 `didChange`；语言按扩展名判 `c`/`cpp`。
+- 方法白名单：只放行 `textDocument/{hover,definition,declaration,typeDefinition,implementation,references,documentSymbol,formatting,rangeFormatting,documentHighlight}` 与 `workspace/symbol`，不做任意 RPC 通道。
+- 诊断：缓存 `textDocument/publishDiagnostics` 的最新结果，供面板轮询；clangd 反向请求一律回 `null`，避免卡住。
+- 路由：`POST /lsp/request`（projectDir、method、params、text）、`GET /lsp/diagnostics?projectDir=`、`POST /lsp/stop`，路由表 80 → 83。
+
+踩坑：① 先按「同步等待」写，用主线程自旋等 LSP 回包——主线程被占住，回包永远进不来；改成 `async` + `await` 后正常。② handler 里想当然用了 `parsePayload(body)`、`url.searchParams`，实际这个文件里是 `parsed.value` 与 `query[...]`，tsc 直接报 undefined。
+
+验收：`npx tsc --noEmit` 干净；全量 **1363 pass / 0 fail**，包体护栏通过。
+
+下一步（下半）：编辑器侧接 `hover` 做 Ctrl+悬停卡片、右键菜单的七项导航、F12 系快捷键、引用结果列表与诊断计数；完成后才是补全/重命名/格式化这些编辑类能力。

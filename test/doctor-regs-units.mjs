@@ -1,5 +1,6 @@
 // L1 纯逻辑单测：doctor 的进程表解析、regs 的地址归一化 / tcl 脚本 / 日志解析。
 // 运行：node test\doctor-regs-units.mjs（需先 npm run build）
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -141,3 +142,14 @@ test("parseTasklistCsv 只留下关心的进程，容忍本地化表头与空行
     { name: "gdb-multiarch.exe", pid: 888 },
   ]);
 });
+
+test("clangd 进体检但不阻断编译烧录，能力表单独报 lsp（S369）", () => {
+  const probe = readFileSync(new URL("../src/engine/probe.ts", import.meta.url), "utf8");
+  assert.ok(probe.includes('id: "clangd"'), "体检要探 clangd");
+  assert.ok(!/id: "clangd"[\s\S]{0,400}?required: true/u.test(probe), "clangd 不该是必需项");
+  assert.ok(probe.includes("winget install --id LLVM.LLVM"), "缺了要给安装引导");
+  const doctor = readFileSync(new URL("../src/engine/doctor.ts", import.meta.url), "utf8");
+  assert.ok(doctor.includes("lsp: has(\"clangd\")") || doctor.includes('lsp: has("clangd")'), "能力表加 lsp");
+  assert.ok(doctor.includes("语言服务缺 clangd"), "缺 clangd 时要说清后果");
+});
+

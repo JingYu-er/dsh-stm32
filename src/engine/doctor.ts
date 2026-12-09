@@ -242,6 +242,8 @@ export interface Capabilities {
   flashCubeProgrammer: boolean;
   /** 调试服务端只有 openocd 这一条腿。 */
   debugOpenocd: boolean;
+  /** 语言服务：悬停/跳转/诊断/补全，依赖 clangd。 */
+  lsp: boolean;
 }
 
 export interface DoctorReport {
@@ -284,6 +286,7 @@ export function capabilitiesOf(tools: ProbeResult[]): Capabilities {
     flashOpenocd,
     flashCubeProgrammer,
     debugOpenocd: flashOpenocd,
+    lsp: has("clangd"),
   };
 }
 
@@ -324,7 +327,9 @@ export function recommendationsOf(tools: ProbeResult[], missingRequired: string[
           : capabilities.flashCubeProgrammer
             ? "只有 CubeProgrammer 可烧录（仅 ST-LINK，不能调试）"
             : "烧录还缺后端（openocd 或 STM32CubeProgrammer）") + "；" +
-        (capabilities.debug ? "可以烧录并调试" : "调试还缺 openocd+gdb") + "。",
+        (capabilities.debug ? "可以烧录并调试" : "调试还缺 openocd+gdb") +
+        (capabilities.lsp ? "；语言服务可用" : "；语言服务缺 clangd（不影响编译与烧录）") +
+        "。",
     );
   } else {
     lines.push("缺 " + missingRequired.join("、") + "。按下面的顺序装，装一项就少一项：");

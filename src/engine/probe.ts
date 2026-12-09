@@ -284,6 +284,21 @@ export function buildTargets(config: SearchConfig): ProbeTarget[] {
       verify: "gdb-multiarch --version",
     },
     {
+      id: "clangd",
+      label: "clangd（C/C++ 语言服务）",
+      candidates: ["clangd", "C:/Program Files/LLVM/bin/clangd.exe"],
+      versionArgs: ["--version"],
+      required: false,
+      hint: "悬停、跳转、诊断、补全要用它；没有也不影响编译、烧录与调试",
+      impact: "编辑器只能做词法高亮：没有跳转定义、没有诊断、没有补全、没有补全签名。",
+      install: [
+        "推荐：winget install --id LLVM.LLVM -e",
+        "或 MSYS2：pacman -S mingw-w64-ucrt-x86_64-clang",
+        "安装自检命令：clangd --version",
+      ],
+      verify: "clangd --version",
+    },
+    {
       id: "openocd",
       label: "OpenOCD",
       candidates: ["openocd"],

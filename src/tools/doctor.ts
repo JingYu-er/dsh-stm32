@@ -222,6 +222,7 @@ export function registerDoctor(ctx: DshContext): void {
             capabilities: {
               build: false, flash: false, debug: false, generate: false,
               flashOpenocd: false, flashCubeProgrammer: false, debugOpenocd: false,
+      lsp: false,
             },
             recommendations: ["宿主缺少 subprocess 服务：插件没法跑任何外部程序，先确认 DSH 宿主正常启动。"],
             searched: [],
