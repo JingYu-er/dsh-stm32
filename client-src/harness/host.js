@@ -132,11 +132,11 @@ const answer = (url, requestBody) => {
   const path = url.pathname.replace(/^.*\/dsh-stm32\/api/gu, "");
   if (path.indexOf("/lsp/") === 0) {
     const method = body && typeof body.method === "string" ? body.method : "";
-    if (path === "/lsp/diagnostics") return { diagnostics: [] };
+    if (path === "/lsp/diagnostics") return { ok: true, data: { diagnostics: [] } };
     if (method === "textDocument/hover") {
-      return { result: { contents: { kind: "markdown", value: "~~~c\nvoid demo_uart_poll(void)\n~~~\n\n轮询串口，把收到的字节拼成一行。" } } };
+      return { ok: true, data: { result: { contents: { kind: "markdown", value: "~~~c\nvoid demo_uart_poll(void)\n~~~\n\n轮询串口，把收到的字节拼成一行。" } } } };
     }
-    return { result: [{ uri: "file:///D:/proj/Core/Src/main.c", range: { start: { line: 60, character: 2 }, end: { line: 60, character: 8 } } }] };
+    return { ok: true, data: { result: [{ uri: "file:///D:/proj/Core/Src/main.c", range: { start: { line: 60, character: 2 }, end: { line: 60, character: 8 } } }] } };
   }
   if (path === "/status") {
     return {
