@@ -11408,7 +11408,7 @@ function lspHoverAt(props, x, y) {
         });
         var hint = document.createElement("div");
         hint.className = "d32-lsp-pop-hint";
-        hint.textContent = "悬停 0.5 秒 · 右键可跳转";
+        hint.textContent = "悬停 0.5 秒 / Ctrl+悬停 0.1 秒 · 右键可跳转";
         node.appendChild(hint);
       });
     };
@@ -11659,8 +11659,9 @@ function installLspUi(view, api, propsRef, note) {
     hoverAnchor = { x: cx, y: cy };
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(function () {
+      /* 按住 Ctrl 时只等 100ms：快速瞥一眼就走，不用停住。 */
       showHover(cx, cy);
-    }, 500);
+    }, event.ctrlKey === true ? 100 : 500);
   };
   var onLeave = function () {
     clearTimeout(hoverTimer);
@@ -11674,7 +11675,7 @@ function installLspUi(view, api, propsRef, note) {
       box.textContent = String(text).slice(0, 4000);
       var line = document.createElement("div");
       line.className = "d32-lsp-pop-hint";
-      line.textContent = "悬停 0.5 秒 · 右键可跳转";
+      line.textContent = "悬停 0.5 秒 / Ctrl+悬停 0.1 秒 · 右键可跳转";
       box.appendChild(line);
     });
     void p;

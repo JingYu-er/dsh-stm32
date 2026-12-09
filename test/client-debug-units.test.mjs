@@ -1472,8 +1472,8 @@ test("悬停框要不透明并按代码块排版（S381）", () => {
 test("悬停不按 Ctrl，停住 0.5 秒才出框（S382/S383）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(!client.includes("if (event.ctrlKey !== true) return;"), "悬停不再要求 Ctrl");
-  assert.ok(client.includes('hint.textContent = "悬停 0.5 秒 · 右键可跳转"'), "提示词要改成停住 1 秒");
-  assert.ok(client.includes("showHover(cx, cy);") && client.includes("}, 500);"), "停住 1 秒才触发");
+  assert.ok(client.includes('hint.textContent = "悬停 0.5 秒 / Ctrl+悬停 0.1 秒 · 右键可跳转"'), "提示词要改成停住 1 秒");
+  assert.ok(client.includes("showHover(cx, cy);") && client.includes("}, event.ctrlKey === true ? 100 : 500);"), "停住 1 秒才触发");
   assert.ok(client.includes("Math.abs(cx - hoverAnchor.x) <= 6"), "挪动超过 6px 要重新计时");
 });
 
