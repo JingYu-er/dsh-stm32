@@ -11179,7 +11179,7 @@ watcher.Received += handler;
 顺带：`stm32_doctor` 输出 schema 补了 `capabilities.lsp`（`additionalProperties:false` 会拒收未声明字段），能力矩阵测试同步。
 ## 三百七十三、Ctrl+Shift+I：clangd 全文档格式化（S369）
 
-- 绑定  → ：把当前相对路径拼成绝对 URI，调 （tabSize 4、空格缩进）。
+- 绑定 `Mod-Shift-i` → `formatDocument()`：把当前相对路径拼成绝对 URI，调 `textDocument/formatting`（tabSize 4、空格缩进）。
 - **编辑必须倒序应用**：LSP 给的 range 是格式化前的坐标，正序应用会让后面的偏移全部错位。
 - 应用后调  让草稿变脏，保存仍走原路径。
 
