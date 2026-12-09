@@ -11236,3 +11236,22 @@ clangd 的 `textDocument/rename` 返回的是 `WorkspaceEdit.changes`，往往�
 
 教训：调试「没反应」的功能，先把「函数到底拿没拿到」打出来（hasAsk/hasShowRefs），比读十遍调用链快；包装层数这类事，一律写成「逐层找」而不是猜固定层数。
 
+## 三百八十、把「没验证过的」补齐：探针互斥、probe-rs RTT、SVD、条件断点、格式化与跨文件重命名（S380）
+
+用户把上一版盘点里没做完的六项点成一单（m50447）。逐条取证如下。
+
+**1. 探针互斥**：`/rtt/start` 在调试会话活着时回 409 并给一句「先到调试页点退出调试」；`/debug/session` 反过来检查 RTT / probe-rs 是否占用。两条都写成可读的中文提示，不做静默失败。
+
+**2. probe-rs RTT 真数据**：从 GitHub release 取 `probe-rs-tools` 的 zip，解出 `probe-rs.exe` 放进 `%LOCALAPPDATA%\dsh-stm32\bin`（不随插件打包）。`src/engine/probe-rs.ts` 加 `resolveProbeRsBinary()`（环境变量 → 插件 bin → Programs → cargo）与 `probeRsAvailability()`；attach 时把 `HH:MM:SS.mmm: ` 时间戳剥掉再进桶。真机：`probe-rs list` 见 CMSIS-DAP，attach STM32F103C8 + demo.elf 后模块端到端 6 秒读到 **48 行 / 1855 字节 / 3 个通道**，值与固件 0.70–0.90 一致。
+
+**3. SVD 外设树**：新增 `src/engine/svd-tree.ts`，从 `.ioc` 的 `Mcu.CPN` 取型号 → 资源包 `assets/device/<family>/svd/<line>.json`，裁出「外设 → 寄存器 → 位域」；`GET /svd/tree`。实测 F103C8T6 有 **53 个外设**，GPIOA.ODR 地址 `0x4001080c`，位域 ODR0..15；调试页「外设寄存器（SVD）」展开即可读值（停住目标后 `x/1xw`）。
+
+**4. 条件断点 / 命中次数 / 观察点**：`/debug/breakpoints` 扩成 `add / remove / list / condition / hitcount / enable / watch`，位置与条件都走白名单正则（≤160 字符），add 先 `break` 再按返回号补 `condition` / `ignore`；观察点用 `watch|rwatch|awatch`。面板上三个输入框 + 「加观察点」。
+
+**5. 格式化真验证**：`lsp-client.ts` 的 `METHOD_ALLOW` 补 `completion / signatureHelp / rename / prepareRename / codeAction`，新增 `openLspDocument()`；真 clangd 探针 `textDocument/formatting` 返回 **237 条编辑**。
+
+**6. 跨文件重命名真验证**：从 `Core/Inc/main.h` 对 `Error_Handler` 重命名，clangd 返回 **2 个文件（main.h、main.c）/ 5 条编辑**，与单文件路径同一套 `applyWorkspaceEdit`。
+
+教训（又一次）：`409 vs 400` 的先后顺序是契约——参数错误必须先于「没有会话」判，否则测试与用户都分不清「你写错了」还是「你还没开会话」。这次先插了 409 检查，导致两个用例红，最后把会话检查挪到各分支参数校验之后。
+
+验收：全量 1369 pass / 0 fail；SVD 截图 `s380-svd.png`；条件/观察点输入框的二次目视因浏览器 CDP 超时没做成（构建与契约测试通过），已在回复里如实说明。

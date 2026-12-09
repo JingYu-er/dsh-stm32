@@ -24,12 +24,28 @@ export interface ProbeRsState {
 const state: ProbeRsState = { active: false, chip: "", elf: "", pid: 0, bytes: 0, lines: 0, error: "", startedAt: 0 };
 let child: ChildProcess | undefined;
 
+/** 找 probe-rs：环境变量 > PATH > 插件自己的 bin 目录 > 常见安装位置。 */
+export function resolveProbeRsBinary(env: NodeJS.ProcessEnv = process.env): string {
+  const explicit = typeof env.DSH_STM32_PROBE_RS === "string" ? env.DSH_STM32_PROBE_RS.trim() : "";
+  if (explicit !== "" && existsSync(explicit)) return explicit;
+  const local = typeof env.LOCALAPPDATA === "string" ? env.LOCALAPPDATA : "";
+  const home = typeof env.USERPROFILE === "string" ? env.USERPROFILE : "";
+  const candidates = [
+    local === "" ? "" : join(local, "dsh-stm32", "bin", "probe-rs.exe"),
+    local === "" ? "" : join(local, "Programs", "probe-rs", "probe-rs.exe"),
+    home === "" ? "" : join(home, ".cargo", "bin", "probe-rs.exe"),
+  ].filter((item) => item !== "" && existsSync(item));
+  if (candidates.length > 0) return String(candidates[0]);
+  return "probe-rs";
+}
+
 /** `probe-rs --version`：能跑就算可用，版本号只用于显示。 */
-export async function probeRsAvailability(): Promise<{ available: boolean; version: string }> {
-  const result = spawnSync("probe-rs", ["--version"], { encoding: "utf8", timeout: 8000, windowsHide: true });
+export async function probeRsAvailability(): Promise<{ available: boolean; version: string; binary: string }> {
+  const binary = resolveProbeRsBinary();
+  const result = spawnSync(binary, ["--version"], { encoding: "utf8", timeout: 8000, windowsHide: true });
   const text = String(result.stdout ?? "") + String(result.stderr ?? "");
   const version = (text.match(/probe-rs\s+([\d.]+)/u) ?? [])[1] ?? "";
-  return { available: result.status === 0, version };
+  return { available: result.status === 0 && result.error === undefined, version, binary };
 }
 
 /** 在工程 build 目录里找最新的 .elf（两级目录下的第一个 elf）。 */
@@ -72,7 +88,7 @@ export async function startProbeRsRtt(options: { chip: string; elf?: string; pro
   state.lines = 0;
   state.error = "";
   state.startedAt = Date.now();
-  child = spawn("probe-rs", ["attach", "--chip", chip, "--scan-region", "ram", elf], { windowsHide: true });
+  child = spawn(resolveProbeRsBinary(), ["attach", "--chip", chip, "--scan-region", "ram", elf], { windowsHide: true });
   state.pid = child.pid ?? 0;
   let carry = "";
   const onData = (chunk: Buffer) => {
@@ -81,7 +97,7 @@ export async function startProbeRsRtt(options: { chip: string; elf?: string; pro
     const parts = carry.split(/\r?\n/u);
     carry = parts.pop() ?? "";
     for (const line of parts) {
-      const text = line.replace(/\s+$/u, "");
+      const text = line.replace(/^\d{2}:\d{2}:\d{2}\.\d{3}:\s*/u, "").replace(/\s+$/u, "");
       if (text === "") continue;
       state.lines += 1;
       pushWaveText(text + "\n", "rtt");

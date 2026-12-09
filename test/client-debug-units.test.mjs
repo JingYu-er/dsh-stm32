@@ -1448,3 +1448,17 @@ test("查引用面板要真的弹出来：props 摊平 + 逐层取 result（S379
   assert.ok(client.includes('"查找所有引用", "Shift+Alt+F12", "references-all"'), "菜单项要指向 references-all");
 });
 
+test("SVD 外设树、条件断点与观察点都接进了调试页（S380）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('"svd/tree?projectDir="'), "要请求 SVD 树");
+  assert.ok(client.includes("外设寄存器（SVD）"), "调试页要有 SVD 分区");
+  assert.ok(client.includes("读取（先停住目标）"), "寄存器要能读取");
+  assert.ok(client.includes("d32-bp-cond"), "条件断点输入框");
+  assert.ok(client.includes("d32-bp-hit"), "命中次数输入框");
+  assert.ok(client.includes('action: "watch"'), "观察点按钮");
+  const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  assert.ok(api.includes('"condition", "hitcount", "enable", "watch"'), "服务端要认这些动作");
+  assert.ok(api.includes("调试会话正在进行：RTT"), "RTT 与调试要互斥提示");
+  assert.ok(api.includes("RTT 正在占用探针"), "反过来也要提示");
+});
+

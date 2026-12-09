@@ -130,6 +130,17 @@ const answer = (url, requestBody) => {
     body = null;
   }
   const path = url.pathname.replace(/^.*\/dsh-stm32\/api/gu, "");
+  if (path.indexOf("/svd/tree") === 0) {
+    return {
+      ok: true,
+      svd: {
+        ok: true, chip: "STM32F103C8T6", line: "103", family: "f1", message: "",
+        peripherals: [
+          { name: "GPIOA", baseAddress: 1073819648, registers: [{ name: "ODR", address: 1073819660, size: 32, access: "read-write", fields: [{ name: "ODR0", bitOffset: 0, bitWidth: 1 }, { name: "ODR1", bitOffset: 1, bitWidth: 1 }] }] },
+        ],
+      },
+    };
+  }
   if (path.indexOf("/lsp/") === 0) {
     const method = body && typeof body.method === "string" ? body.method : "";
     if (path === "/lsp/diagnostics") {

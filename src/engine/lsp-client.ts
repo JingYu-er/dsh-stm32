@@ -18,7 +18,7 @@ type Pending = {
 
 /** 只放行面板会用到的导航/文档类方法，避免变成任意 RPC 通道。 */
 const METHOD_ALLOW =
-  /^(textDocument\/(hover|definition|declaration|typeDefinition|implementation|references|documentSymbol|formatting|rangeFormatting|documentHighlight)|workspace\/symbol)$/u;
+  /^(textDocument\/(hover|definition|declaration|typeDefinition|implementation|references|documentSymbol|formatting|rangeFormatting|documentHighlight|completion|signatureHelp|rename|prepareRename|codeAction)|workspace\/symbol)$/u;
 
 class Session {
   readonly root: string;
@@ -191,6 +191,14 @@ function syncDocument(session: Session, uri: string, filePath: string, text: str
     session.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{ text }] });
   }
   docs.set(uri, version);
+}
+
+/** 打开（或同步）一个文档，供 hover/definition 之外的「整文档」能力（格式化、重命名）使用。 */
+export function openLspDocument(projectDir: string, filePath: string, text: string): { ok: boolean; error?: string } {
+  const ensured = ensureSession(projectDir);
+  if (ensured.session === undefined) return { ok: false, error: ensured.error ?? "clangd 未就绪" };
+  syncDocument(ensured.session, pathToUri(filePath), filePath, text);
+  return { ok: true };
 }
 
 export async function lspRequest(
