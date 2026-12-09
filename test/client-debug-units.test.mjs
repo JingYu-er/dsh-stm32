@@ -1439,3 +1439,12 @@ test("跨文件重命名：先改当前文件，其余文件弹确认再保存�
   assert.ok(api.includes('"/lsp/apply-workspace-edit"'), "路由要在白名单里");
 });
 
+test("查引用面板要真的弹出来：props 摊平 + 逐层取 result（S379）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('if (typeof base.ask !== "function" && base.current !== null && typeof base.current === "object") base = base.current;'), "安装方两种包装都要认");
+  assert.ok(client.includes("return { ok: true, result: lspResultOf(body)"), "lspAsk 复用逐层取 result");
+  assert.ok(client.includes('showRefs: (list) => setLspRefs(list)'), "面板状态要接到编辑器");
+  assert.ok(client.includes(".d32-lsp-refs"), "面板要有自己的样式钩子");
+  assert.ok(client.includes('"查找所有引用", "Shift+Alt+F12", "references-all"'), "菜单项要指向 references-all");
+});
+

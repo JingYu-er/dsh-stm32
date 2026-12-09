@@ -11219,3 +11219,20 @@ clangd 的 `textDocument/rename` 返回的是 `WorkspaceEdit.changes`，往往�
 - 全量 **1367 pass / 0 fail**，包体护栏通过。
 
 未验：真 clangd 的双文件工程实际改名（只有单测 + 桩）。这台机器的 `demo` 工程里跨文件符号少，需要再造一个「声明在 .h、定义/调用在 .c」的样例才能端到端跑。
+
+## 三百五十五、查引用不弹面板：props 套了两层，ask 根本没传进去（S379）
+
+现象：右键「查找所有引用」没反应，也没有报错。
+
+顺序排查（每步都看实际值，不猜）：
+1. 菜单项在，点击也执行了。
+2. 加的临时探针显示 `hasAsk:false`、`hasShowRefs:false` —— 说明 `withView()` 拼出来的对象里根本没有这些字段。
+3. 读 `installLspUi` 的调用点：安装方传的是 `{ current: lspProps }`，而 `withView` 写的是 `props().current || {}`，摊平的层次错了：要么把 `lspProps` 当成了 `current` 的字符串路径，要么把包装对象当成了配置本身。
+4. 修法：两种包装都认——`raw.ask` 是函数就直接用 raw，否则用 `raw.current`（对象时）。
+5. 修完 `hasAsk` 变 true，但报 `url.indexOf is not a function`：对照装置的桩里 `lsp/apply-workspace-edit` 分支误用了 `url`（URL 对象），改成 `path`。
+6. 再修：`lspAsk` 里取 `result` 用的是三条固定路径，而 callApi 的包装层数随调用点变化，改成复用 `lspResultOf` 的逐层查找；并给 lspProps 补 `note`，失败时能看见原因而不是静默。
+
+验收：对照装置右键「查找所有引用」→ 面板「引用 3 处」，三条（main.c:7、main.c:22、demo_uart.c:4）；真 clangd 在 `program/Core/Src/main.c` 对 `g_work_loops` 返回 **11 处引用**（同一文件）。
+
+教训：调试「没反应」的功能，先把「函数到底拿没拿到」打出来（hasAsk/hasShowRefs），比读十遍调用链快；包装层数这类事，一律写成「逐层找」而不是猜固定层数。
+

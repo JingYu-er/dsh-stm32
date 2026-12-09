@@ -145,8 +145,16 @@ const answer = (url, requestBody) => {
         },
       };
     }
-    if (url.indexOf("lsp/apply-workspace-edit") >= 0) {
+    if (path.indexOf("lsp/apply-workspace-edit") >= 0) {
       return { ok: true, files: ["Core/Src/demo_uart.c"], skipped: [] };
+    }
+
+    if (method === "textDocument/references") {
+      return { ok: true, data: { result: [
+        { uri: "file:///D:/demo/Core/Src/main.c", range: { start: { line: 6, character: 15 }, end: { line: 6, character: 27 } } },
+        { uri: "file:///D:/demo/Core/Src/main.c", range: { start: { line: 21, character: 4 }, end: { line: 21, character: 16 } } },
+        { uri: "file:///D:/demo/Core/Src/demo_uart.c", range: { start: { line: 3, character: 8 }, end: { line: 3, character: 20 } } },
+      ] } };
     }
 
     if (method === "textDocument/rename") {
