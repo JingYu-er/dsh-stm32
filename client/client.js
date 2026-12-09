@@ -11185,8 +11185,15 @@ function lspAsk(props, method, params) {
   return props.ask(method, params).then(function (result) {
     var body = result && result.data !== undefined ? result.data : result;
     if (!body || body.ok !== true) return { ok: false, error: (body && body.error) || "LSP 调用失败" };
-    var value = body.result !== undefined ? body.result : (body.data && body.data.result !== undefined ? body.data.result : null);
-    return { ok: true, result: value };
+    var value =
+      body.value && body.value.data && body.value.data.result !== undefined
+        ? body.value.data.result
+        : body.result !== undefined
+          ? body.result
+          : body.data && body.data.result !== undefined
+            ? body.data.result
+            : null;
+    return { ok: true, result: value, raw: JSON.stringify(body === undefined ? null : body).slice(0, 300) };
   });
 }
 
@@ -11262,7 +11269,7 @@ function lspHoverAt(props, x, y) {
     if (!out.ok) return box("语言服务返回错误：" + String(out.error || "未知"));
     var contents = out.result && out.result.contents !== undefined ? out.result.contents : null;
     var text = lspStripMarkup(lspPlain(contents));
-    if (text === "") text = "（回包里没有可显示的文本）" + JSON.stringify(out.result === null ? null : out.result).slice(0, 400);
+    if (text === "") text = "（解包失败）原文：" + String(out.raw || JSON.stringify(out.result));
     box(text);
   });
 }
