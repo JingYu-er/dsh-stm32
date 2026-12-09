@@ -11264,3 +11264,17 @@ clangd 的 `textDocument/rename` 返回的是 `WorkspaceEdit.changes`，往往�
 2. 内容整段 `textContent` 塞进去，Markdown 语法原样显示。改成逐行渲染：围栏（三个反引号或三个波浪号）→ `<pre class="d32-lsp-code">`，`#` 标题 → `.d32-lsp-head` 加粗，空行留 6px 间距。
 
 验收（对照装置）：`getComputedStyle(.d32-lsp-pop).backgroundColor === "rgb(37, 37, 38)"`（alpha=1），框内 `<pre>` 1 个、围栏与 `###` 不再出现；截图 `s381-hover.png`。
+## 三百八十二、悬停改成「停住 1 秒」，不再要 Ctrl（S382）
+
+用户要求：不要 Ctrl，鼠标停 1 秒就出悬停。
+
+改法（`installLspUi` 的 `onMove`）：
+- 去掉 `if (event.ctrlKey !== true) return;`；
+- 记 `hoverAnchor`，鼠标移动 ≤6px 视作没动、不重计时；超过 6px 记新锚点并重启 1000ms 计时；
+- `mouseleave` 清计时；
+- 提示文案改成「悬停 1 秒 · 右键可跳转」（两处：主悬停框与 `popup()`）。
+
+验收（对照装置）：
+- 快速划过（停 300ms）→ 无框；
+- 同一位置停 1.4s → 出框，内容 `void demo_uart_poll(void)`；
+- 全量测试含新用例（不要求 Ctrl、`}, 1000)`、6px 重计时、提示词）。
