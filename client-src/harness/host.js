@@ -145,6 +145,10 @@ const answer = (url, requestBody) => {
         },
       };
     }
+    if (url.indexOf("lsp/apply-workspace-edit") >= 0) {
+      return { ok: true, files: ["Core/Src/demo_uart.c"], skipped: [] };
+    }
+
     if (method === "textDocument/rename") {
       return {
         ok: true,
@@ -153,6 +157,9 @@ const answer = (url, requestBody) => {
             changes: {
               "file:///D:/demo/Core/Src/main.c": [
                 { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 8 } }, newText: (body && body.params && body.params.newName) || "renamed" },
+              ],
+              "file:///D:/demo/Core/Src/demo_uart.c": [
+                { range: { start: { line: 1, character: 4 }, end: { line: 1, character: 12 } }, newText: (body && body.params && body.params.newName) || "renamed" },
               ],
             },
           },

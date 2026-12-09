@@ -11334,6 +11334,77 @@ function lspResultOf(response) {
  * 重命名：把 WorkspaceEdit 折算成本文件的 from/to 编辑。
  * 只应用当前文件；其它文件的数量单独报出来，避免"以为全改了"。
  */
+function lspRelativePath(projectDir, uri) {
+  var text = String(uri || "");
+  try { text = decodeURIComponent(text); } catch (error) { void error; }
+  text = text.replace(/^file:\/\/\/?/u, "").replace(/\\/gu, "/");
+  var root = String(projectDir || "").replace(/\\/gu, "/").replace(/\/+$/u, "");
+  if (root !== "" && text.indexOf(root) === 0) return text.slice(root.length).replace(/^\/+/u, "");
+  return text;
+}
+
+function lspWorkspaceFiles(result) {
+  var changes = result && result.changes ? result.changes : null;
+  var out = [];
+  if (changes && typeof changes === "object") {
+    Object.keys(changes).forEach(function (uri) {
+      if (Array.isArray(changes[uri]) && changes[uri].length > 0) out.push({ uri: uri, edits: changes[uri] });
+    });
+  }
+  var documents = result && Array.isArray(result.documentChanges) ? result.documentChanges : null;
+  if (documents !== null) {
+    documents.forEach(function (item) {
+      var uri = item && item.textDocument ? item.textDocument.uri : null;
+      if (typeof uri === "string" && Array.isArray(item.edits) && item.edits.length > 0) out.push({ uri: uri, edits: item.edits });
+    });
+  }
+  return out;
+}
+
+function lspApplyOtherFiles(ctx) {
+  var files = ctx.files;
+  if (!Array.isArray(files) || files.length === 0) return;
+  var box = document.createElement("div");
+  box.className = "d32-lsp-confirm";
+  box.style.cssText = "position:fixed;left:50%;top:30%;transform:translateX(-50%);z-index:60;width:420px;padding:12px 14px;border-radius:4px;border:1px solid var(--d32-hair);background:var(--vscode-editorWidget-background,#252526);box-shadow:0 6px 24px rgba(0,0,0,.4);font-size:12px;display:flex;flex-direction:column;gap:8px;";
+  var text = document.createElement("div");
+  text.className = "d32-lsp-confirm-text";
+  text.style.cssText = "color:var(--vscode-foreground);line-height:1.5;word-break:break-all;";
+  text.textContent = "重命名会同时修改 " + files.length + " 个文件：" + files.map(function (item) { return item.path; }).join("、");
+  var buttonStyle = "align-self:flex-end;min-width:84px;height:24px;border-radius:3px;border:1px solid var(--d32-hair);font-size:12px;cursor:pointer;";
+  var yes = document.createElement("button");
+  yes.type = "button";
+  yes.className = "d32-lsp-confirm-yes";
+  yes.style.cssText = buttonStyle + "background:var(--vscode-button-background);color:var(--vscode-button-foreground);";
+  yes.textContent = "应用并保存";
+  var no = document.createElement("button");
+  no.type = "button";
+  no.className = "d32-lsp-confirm-no";
+  no.style.cssText = buttonStyle + "background:transparent;color:var(--vscode-foreground);align-self:flex-start;";
+  no.textContent = "取消";
+  box.appendChild(text);
+  box.appendChild(yes);
+  box.appendChild(no);
+  document.body.appendChild(box);
+  var close = function () { if (box.parentNode) box.parentNode.removeChild(box); };
+  no.addEventListener("click", close);
+  yes.addEventListener("click", function () {
+    close();
+    var edit = { changes: {} };
+    files.forEach(function (item) { edit.changes[item.uri] = item.edits; });
+    callApi("POST", "lsp/apply-workspace-edit", { projectDir: ctx.projectDir, edit: edit })
+      .then(function (response) {
+        var payload = response && response.data ? response.data : response;
+        var written = payload && payload.files ? payload.files : [];
+        var skipped = payload && payload.skipped ? payload.skipped : [];
+        ctx.note(skipped.length === 0
+          ? "已保存 " + written.length + " 个文件（共 " + files.reduce(function (sum, item) { return sum + item.edits.length; }, 0) + " 处）"
+          : "保存了 " + written.length + " 个文件，" + skipped.length + " 个被跳过：" + skipped.map(function (item) { return item.path + "（" + item.reason + "）"; }).join("；"));
+      })
+      .catch(function (error) { ctx.note("保存失败：" + String(error && error.message ? error.message : error)); });
+  });
+}
+
 function lspRenameEdits(result, view, current) {
   var changes = result && result.changes;
   if (Array.isArray(result && result.documentChanges)) {
@@ -11403,8 +11474,12 @@ function lspRenameAt(ctx) {
         return;
       }
       var changes = applied.edits.slice().sort(function (a, b) { return b.from - a.from; });
-      view.dispatch({ changes: changes });
-      ctx.note("已重命名 " + changes.length + " 处" + (applied.others > 0 ? "，另有 " + applied.others + " 个文件未改" : ""));
+      if (changes.length > 0) view.dispatch({ changes: changes });
+      var others = lspWorkspaceFiles(result).filter(function (item) { return item.uri !== uri; }).map(function (item) {
+        return { uri: item.uri, edits: item.edits, path: lspRelativePath(ctx.projectDir, item.uri) };
+      });
+      ctx.note("已重命名 " + changes.length + " 处" + (others.length > 0 ? "，另有 " + others.length + " 个文件待保存" : ""));
+      lspApplyOtherFiles({ projectDir: ctx.projectDir, files: others, note: ctx.note });
     }).catch(function (error) {
       ctx.note("重命名失败：" + String(error && error.message ? error.message : error));
     });

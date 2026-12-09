@@ -1428,3 +1428,14 @@ test("clangd 补全接进了编辑器（S376）", () => {
   assert.ok(client.includes("validFor: /^[A-Za-z0-9_]*$/u"), "补全要声明有效前缀，避免每键重算");
 });
 
+test("跨文件重命名：先改当前文件，其余文件弹确认再保存（S378）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function lspWorkspaceFiles(result)"), "要能按文件分组 WorkspaceEdit");
+  assert.ok(client.includes("function lspApplyOtherFiles(ctx)"), "其它文件要弹确认");
+  assert.ok(client.includes('callApi("POST", "lsp/apply-workspace-edit"'), "确认后要请求保存接口");
+  assert.ok(client.includes("重命名会同时修改 "), "确认框要说清会改几个文件");
+  assert.ok(client.includes('"已保存 " + written.length + " 个文件'), "保存后要回显文件数");
+  const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  assert.ok(api.includes('"/lsp/apply-workspace-edit"'), "路由要在白名单里");
+});
+

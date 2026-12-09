@@ -51,6 +51,7 @@ import { probeRsAvailability, probeRsStatus, startProbeRsRtt, stopProbeRsRtt } f
 import { BACKEND_DESCRIPTORS } from "./backends/registry.js";
 import { installClangd, lspStatus } from "./lsp.js";
 import { lspDiagnostics, lspRequest, stopLsp } from "./lsp-client.js";
+import { applyWorkspaceEdit } from "./lsp/apply.js";
 import { agentOfSession } from "./session-context.js";
 import {
   closeSerial,
@@ -584,6 +585,7 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/lsp/status",
   WEB_API_PREFIX + "/lsp/install",
   WEB_API_PREFIX + "/lsp/request",
+  WEB_API_PREFIX + "/lsp/apply-workspace-edit",
   WEB_API_PREFIX + "/lsp/diagnostics",
   WEB_API_PREFIX + "/lsp/stop",
   WEB_API_PREFIX + "/build",
@@ -920,6 +922,7 @@ export async function handleWebApi(input: {
     path === WEB_API_PREFIX + "/schematic/edit" ||
     path === WEB_API_PREFIX + "/schematic/sync" ||
   path === WEB_API_PREFIX + "/lsp/request" ||
+  path === WEB_API_PREFIX + "/lsp/apply-workspace-edit" ||
   path === WEB_API_PREFIX + "/lsp/stop" ||
     path === WEB_API_PREFIX + "/ecad/swap";
   if (!dualVerb && needsBody && method !== "POST") {
@@ -1168,6 +1171,16 @@ export async function handleWebApi(input: {
     const out = await lspRequest(projectDir, lspMethod, params as Record<string, unknown>, text);
     if (out.ok !== true) return fail(500, out.error);
     return ok({ result: out.result });
+  }
+  if (path === WEB_API_PREFIX + "/lsp/apply-workspace-edit") {
+    if (method !== "POST") return fail(405, "lsp/apply-workspace-edit 只接受 POST");
+    const payload = parsed.value;
+    const projectDir = String(payload?.projectDir ?? "").trim();
+    const edit = payload?.edit;
+    if (projectDir === "" || typeof edit !== "object" || edit === null) return fail(400, "需要 projectDir 与 edit");
+    const out = applyWorkspaceEdit(projectDir, edit);
+    if (out.ok !== true) return fail(409, out.error ?? "部分文件写入失败");
+    return ok({ files: out.files, skipped: out.skipped });
   }
   if (path === WEB_API_PREFIX + "/lsp/diagnostics") {
     if (method !== "GET") return fail(405, "lsp/diagnostics 只接受 GET");

@@ -11199,3 +11199,23 @@ watcher.Received += handler;
 验收：对照装置里右键 → 重命名 → 输入 `renamed_symbol` → 回车，`main.c` 首行变成 `renamed_symbol "main.h"`；补全在 `de` 后按 `Ctrl-Space` 弹出 `demo_uart_poll` / `demo_uart_init`。
 
 全量 **1366 pass / 0 fail**，包体护栏通过。
+
+## 三百五十四、跨文件重命名：当前文件先改，其它文件先问（S378）
+
+clangd 的 `textDocument/rename` 返回的是 `WorkspaceEdit.changes`，往往跨好几个文件（头文件里的声明、别的 `.c` 里的调用）。编辑器里只能就地改当前文档，所以分两步：
+
+1. **当前文件**：`lspRenameEdits` 只取路径匹配当前文件的那一组，倒序应用到 CM6 文档。
+2. **其它文件**：`lspApplyOtherFiles` 弹确认框「重命名会同时修改 N 个文件：…」，点「应用并保存」才 `POST lsp/apply-workspace-edit`，服务端 `applyWorkspaceEdit` 逐文件写盘并回 `{files, skipped}`，回执显示「已保存 N 个文件（共 M 处）」或跳过原因。
+
+服务端拆成两个可测的模块：
+
+- `src/engine/lsp/edits.ts`：`offsetAt(text, position)`（LF/CRLF 都按 `split(/\r?\n/)` 累加，行越界 -1、列超行尾夹到行尾）、`applyTextEdits(text, edits)`（倒序应用；范围非法或互相重叠整组抛错，不写半截）。
+- `src/engine/lsp/apply.ts`：`uriToProjectPath`（`file://` 解码、反斜杠归一、拒绝工程外的 `../` 与盘符）、`workspaceChanges`（合并 `changes` 与 `documentChanges`）、`applyWorkspaceEdit`（走既有 `writeProjectFile`，冲突/工程外跳过并报原因）。
+
+验收：
+
+- 单测 5 条：`offsetAt` 的 LF/CRLF/越界/超列、`applyTextEdits` 倒序与重叠拒绝、`applyWorkspaceEdit` 两文件落地 + 工程外跳过、`workspaceChanges` 合并、`uriToProjectPath` 拒绝越界。
+- 对照装置：右键「重命名」→ 输入 → Enter，当前文件首行立即变成新名字；同时弹出确认框，正文列出 2 个文件（`Core/Src/main.c`、`Core/Src/demo_uart.c`）。
+- 全量 **1367 pass / 0 fail**，包体护栏通过。
+
+未验：真 clangd 的双文件工程实际改名（只有单测 + 桩）。这台机器的 `demo` 工程里跨文件符号少，需要再造一个「声明在 .h、定义/调用在 .c」的样例才能端到端跑。
