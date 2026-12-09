@@ -11255,3 +11255,12 @@ clangd 的 `textDocument/rename` 返回的是 `WorkspaceEdit.changes`，往往�
 教训（又一次）：`409 vs 400` 的先后顺序是契约——参数错误必须先于「没有会话」判，否则测试与用户都分不清「你写错了」还是「你还没开会话」。这次先插了 409 检查，导致两个用例红，最后把会话检查挪到各分支参数校验之后。
 
 验收：全量 1369 pass / 0 fail；SVD 截图 `s380-svd.png`；条件/观察点输入框的二次目视因浏览器 CDP 超时没做成（构建与契约测试通过），已在回复里如实说明。
+## 三百八十一、悬停框透明、内容还是裸 Markdown（S381）
+
+用户截图：Ctrl+悬停的框是半透明的，底下的代码透上来；框里还写着 `### variable`、`~~~c`。
+
+两个原因：
+1. 底色写成 `background: var(--vscode-editorHoverWidget-background, var(--d32-panel))`——宿主为这个变量给的是带 alpha 的颜色，一有 alpha 就透。修法：先按宿主变量给背景，再补一层不透明的 `background-color: var(--d32-raise, #252526)` 兜底；`background-color` 画在 `background` 的 color 之上，alpha 被压住。
+2. 内容整段 `textContent` 塞进去，Markdown 语法原样显示。改成逐行渲染：围栏（三个反引号或三个波浪号）→ `<pre class="d32-lsp-code">`，`#` 标题 → `.d32-lsp-head` 加粗，空行留 6px 间距。
+
+验收（对照装置）：`getComputedStyle(.d32-lsp-pop).backgroundColor === "rgb(37, 37, 38)"`（alpha=1），框内 `<pre>` 1 个、围栏与 `###` 不再出现；截图 `s381-hover.png`。

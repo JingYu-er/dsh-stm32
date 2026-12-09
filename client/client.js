@@ -1060,8 +1060,10 @@ window.__ModuleLoader__.load({
   ".d32-editor-tabs .codicon { font-size: 13px; }",
   /* 编辑内核 */
   ".d32-cm6 { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; }",
-  ".d32-lsp-pop { position: fixed; z-index: 60; max-width: 520px; padding: 6px 8px; background: var(--vscode-editorHoverWidget-background, var(--d32-panel)); color: var(--vscode-editorHoverWidget-foreground, var(--d32-text)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--d32-line)); border-radius: 3px; box-shadow: 0 4px 16px rgba(0,0,0,.45); font-family: var(--d32-mono); font-size: 12px; white-space: pre-wrap; }",
+  ".d32-lsp-pop { position: fixed; z-index: 60; max-width: 520px; padding: 6px 8px; background: var(--vscode-editorHoverWidget-background, #252526); background-color: var(--d32-raise, #252526); color: var(--vscode-editorHoverWidget-foreground, var(--d32-text)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--d32-line)); border-radius: 3px; box-shadow: 0 4px 16px rgba(0,0,0,.45); font-family: var(--d32-mono); font-size: 12px; white-space: pre-wrap; }",
   ".d32-lsp-pop-hint { margin-top: 4px; opacity: .55; font-size: 11px; }",
+  ".d32-lsp-code { margin: 4px 0; padding: 6px 8px; background: rgba(255,255,255,.06); border-radius: 2px; overflow-x: auto; }",
+  ".d32-lsp-head { margin-top: 6px; font-weight: 600; color: var(--d32-text); }",
   ".d32-lsp-menu { padding: 4px; min-width: 220px; font-family: var(--d32-ui-font); }",
   ".d32-lsp-menu-item { display: flex; align-items: center; gap: 12px; width: 100%; padding: 4px 8px; background: transparent; border: 0; color: var(--d32-text); font-family: var(--d32-ui-font); font-size: 12px; text-align: left; border-radius: 2px; cursor: pointer; }",
   ".d32-lsp-menu-item:hover { background: var(--vscode-menu-selectionBackground, var(--d32-hover)); }",
@@ -11378,7 +11380,32 @@ function lspHoverAt(props, x, y) {
   }).then(function (out) {
     var box = function (text) {
       lspShowBox(document.body, x + 12, y + 14, function (node) {
-        node.textContent = String(text).slice(0, 4000);
+        node.textContent = "";
+        var raw = String(text).slice(0, 4000);
+        var inCode = false;
+        var pre = null;
+        raw.split(/\r?\n/u).forEach(function (line) {
+          if (/^\s*(\x60\x60\x60|~~~)/u.test(line)) {
+            if (inCode) { pre = null; } else { pre = document.createElement("pre"); pre.className = "d32-lsp-code"; node.appendChild(pre); }
+            inCode = !inCode;
+            return;
+          }
+          if (inCode && pre !== null) {
+            pre.textContent += (pre.textContent === "" ? "" : "\n") + line;
+            return;
+          }
+          var head = /^(#{1,6})\s+(.*)$/u.exec(line);
+          var div = document.createElement("div");
+          if (head !== null) {
+            div.className = "d32-lsp-head";
+            div.textContent = head[2];
+          } else if (line.trim() === "") {
+            div.style.height = "6px";
+          } else {
+            div.textContent = line;
+          }
+          node.appendChild(div);
+        });
         var hint = document.createElement("div");
         hint.className = "d32-lsp-pop-hint";
         hint.textContent = "Ctrl+悬停 · 右键可跳转";

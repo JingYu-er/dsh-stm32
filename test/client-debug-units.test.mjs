@@ -1462,3 +1462,10 @@ test("SVD 外设树、条件断点与观察点都接进了调试页（S380）", 
   assert.ok(api.includes("RTT 正在占用探针"), "反过来也要提示");
 });
 
+test("悬停框要不透明并按代码块排版（S381）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("background-color: var(--d32-raise"), "悬停框要有不透明底色");
+  assert.ok(client.includes("d32-lsp-code"), "代码块要单独排版");
+  assert.ok(!client.includes('node.textContent = String(text).slice(0, 4000)'), "不再整段当纯文本塞");
+});
+
