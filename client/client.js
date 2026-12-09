@@ -11466,6 +11466,7 @@ function installLspUi(view, api, propsRef, note) {
       const tabSize = props.tabSize === 4 ? 4 : 2;
       const hostRef = React.useRef(null);
       const viewRef = React.useRef(null);
+      const formatRef = React.useRef(null);
       const apiRef = React.useRef(null);
       const lastSentRef = React.useRef(props.text === undefined ? "" : props.text);
       /* 这份文档属于哪个文件（S279）：切页签后正文还没换过来的那一小段，改动不能算到新文件头上。 */
@@ -11531,6 +11532,7 @@ function installLspUi(view, api, propsRef, note) {
                   { key: "Mod-Tab", preventDefault: true, run: () => { runProps("onNextTab"); return true; } },
                   { key: "Ctrl-PageDown", preventDefault: true, run: () => { runProps("onNextTab"); return true; } },
                   { key: "Ctrl-PageUp", preventDefault: true, run: () => { runProps("onPrevTab"); return true; } },
+                  { key: "Mod-Shift-i", preventDefault: true, run: () => { if (typeof formatRef.current === "function") formatRef.current(); return true; } },
                   api.indentWithTab,
                   ...api.closeBracketsKeymap,
                   ...api.defaultKeymap,
@@ -11590,6 +11592,37 @@ function installLspUi(view, api, propsRef, note) {
                   }).then((response) => (response && response.ok === true && response.data && response.data.ok === true ? response.data : response)),
               };
               installLspUi(view, api, { current: lspProps }, (message) => setFailure(String(message)));
+              /* Ctrl+Shift+I：clangd 全文档格式化（S369 补全之后的第二项）。 */
+              const formatDocument = () => {
+                const projectDir = propsRef.current.projectDir || window.__d32ProjectDir || "";
+                const current = typeof propsRef.current.current === "string" ? propsRef.current.current : "";
+                if (projectDir === "" || current === "" || view.destroyed === true) return;
+                const documentUri = lspUriOf(projectDir.replace(/[\\/]+$/u, "") + "/" + current.replace(/^[.][\\/]+/u, ""));
+                lspProps
+                  .ask("textDocument/formatting", {
+                    textDocument: { uri: documentUri },
+                    options: { tabSize: 4, insertSpaces: true },
+                  })
+                  .then((out) => {
+                    if (!out || out.ok !== true || !Array.isArray(out.result) || out.result.length === 0) return;
+                    const doc = view.state.doc;
+                    const offsetOf = (position) => {
+                      const lineNumber = Math.min(doc.lines, Math.max(1, ((position && position.line) || 0) + 1));
+                      const line = doc.line(lineNumber);
+                      return line.from + Math.min(line.length, Math.max(0, (position && position.character) || 0));
+                    };
+                    const changes = out.result
+                      .map((edit) => ({
+                        from: offsetOf(edit.range && edit.range.start),
+                        to: offsetOf(edit.range && edit.range.end),
+                        insert: String(edit.newText === undefined ? "" : edit.newText),
+                      }))
+                      .sort((left, right) => right.from - left.from);
+                    view.dispatch({ changes: changes });
+                    runProps("onChange", view.state.doc.toString(), current);
+                  });
+              };
+              formatRef.current = formatDocument;
               installLspDiagnostics(view, api, {
                 projectDir: () => (typeof propsRef.current.projectDir === "string" ? propsRef.current.projectDir : ""),
                 path: () => (typeof propsRef.current.current === "string" ? propsRef.current.current : ""),
