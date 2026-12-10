@@ -11377,15 +11377,37 @@ function lspGoto(props, method, atPos) {
   /* Ctrl+左键时鼠标位置才是「要跳的符号」：按下鼠标时选区还没移到这里，用选区头会问错位置（S387）。 */
   var pos = typeof atPos === "number" ? Math.max(0, Math.min(atPos, view.state.doc.length)) : view.state.selection.main.head;
   var line = view.state.doc.lineAt(pos);
+  var text = line.text;
   var character = pos - line.from;
-  return lspAsk(props, method, {
-    textDocument: { uri: lspUriOf(props.current) },
-    position: { line: line.number - 1, character: character },
-  }).then(function (out) {
-    if (!out.ok) return props.note && props.note(out.error);
+  /* 点到的可能正好是符号边界：先在原位问，空就退到单词起点再问一次（S388）。 */
+  var wordStart = character;
+  while (wordStart > 0 && /[A-Za-z0-9_]/u.test(text.charAt(wordStart - 1))) wordStart -= 1;
+  var askAt = function (column) {
+    return lspAsk(props, method, {
+      textDocument: { uri: lspUriOf(props.current) },
+      position: { line: line.number - 1, character: column },
+    });
+  };
+  return askAt(character).then(function (out) {
+    if (!out.ok) {
+      if (props.note) props.note("LSP " + method + " 失败：" + String(out.error || "未知") + "（" + line.number + ":" + (character + 1) + "）");
+      return;
+    }
     var list = lspLocations(out.result);
-    if (list.length === 0) return props.note && props.note("没找到" + props.labelOf(method));
-    lspOpen(list[0]);
+    if (list.length > 0) return lspOpen(list[0]);
+    if (wordStart === character) {
+      if (props.note) props.note("未找到" + props.labelOf(method) + "（" + line.number + ":" + (character + 1) + "，结果为空）");
+      return;
+    }
+    return askAt(wordStart).then(function (again) {
+      if (!again.ok) {
+        if (props.note) props.note("LSP " + method + " 失败：" + String(again.error || "未知"));
+        return;
+      }
+      var found = lspLocations(again.result);
+      if (found.length > 0) return lspOpen(found[0]);
+      if (props.note) props.note("未找到" + props.labelOf(method) + "（" + line.number + ":" + (wordStart + 1) + "，结果为空）");
+    });
   });
 }
 
