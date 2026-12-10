@@ -162,7 +162,7 @@ const answer = (url, requestBody) => {
     }
 
     if (method === "textDocument/definition") {
-      const other = projectDir + "/Core/Src/demo_uart.c";
+      const other = projectDir + "\\Core\\Src\\demo_uart.c";
       return { ok: true, result: { uri: "file:///" + other.replace(/\\/g, "/"), range: { start: { line: 18, character: 0 }, end: { line: 18, character: 14 } } } };
     }
     if (method === "textDocument/references") {
@@ -191,6 +191,8 @@ const answer = (url, requestBody) => {
       };
     }
     if (method === "textDocument/hover") {
+      const pos = body && body.params && body.params.position ? body.params.position : {};
+      if (Number(pos.line) === 1) return { ok: true, result: null };
       return { ok: true, data: { result: { contents: { kind: "markdown", value: "~~~c\nvoid demo_uart_poll(void)\n~~~\n\n轮询串口，把收到的字节拼成一行。" } } } };
     }
     return { ok: true, data: { result: [{ uri: "file:///D:/proj/Core/Src/main.c", range: { start: { line: 60, character: 2 }, end: { line: 60, character: 8 } } }] } };

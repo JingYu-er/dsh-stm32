@@ -1484,3 +1484,13 @@ test("LSP 跳转与提示分家（S385）", () => {
   assert.ok(client.includes("note: notify"), "「没找到」走轻提示，不能盖掉编辑器");
   assert.ok(/note:s*(message) => setFailure/u.test(client) === false, "禁止再把提示写成内核故障");
 });
+
+test("悬停/右键/跳转的三处互斥与路径归一（S386）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('document.addEventListener("contextmenu", cancelHover, true)'), "右键用文档捕获收悬停");
+  assert.ok(client.includes('if (document.querySelector(".d32-lsp-menu") !== null) return;'), "悬停定时器里二次确认菜单没开");
+  assert.ok(client.includes("if (hoverResult === null ||"), "空白处悬停不渲染");
+  assert.ok(client.includes('const root = String(projectDir).replace(/\\\\/gu, "/").replace(/\\/+$/u, "");'), "openFile 内部按工程根归一");
+  assert.ok(client.includes("setOpen((prev) => (prev.indexOf(rel) >= 0 ? prev : prev.concat([rel])));"), "归一后的相对路径查页签");
+});
+

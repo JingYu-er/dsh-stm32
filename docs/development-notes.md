@@ -11309,3 +11309,23 @@ clangd 的 `textDocument/rename` 返回的是 `WorkspaceEdit.changes`，往往�
 验收（对照装置，真实渲染）：右键 `demo_uart_poll` → 「转到定义」后页签新增 `Core\Src\demo_uart.c`，`__d32Reveals` 记录 `{ path: "Core\\Src\\demo_uart.c", line: 19 }`；悬停框只显示签名与说明，无提示行；调试图不再白屏，条件断点输入框可用。
 
 教训：**「提示」与「故障」必须是两条渲染路径**——把前者塞进后者的状态里，用户看到的就是「内核崩了」；跨组件通信要按同一个 detail 形状收发，事件名对上了、字段对不上，同样等于没接。
+
+## 三百六十、悬停/右键/跳转互斥与同文件页签归一（S386）
+
+用户实测报了四条：空白处悬停弹「解包失败」；0.5 s 内右键，0.5 s 后悬停框仍出现并把菜单顶掉；Ctrl+左键不跳转；同文件跳转会再开一个页签（路径变成 `D:\Core\Src\main.c`）。
+
+逐条定位：
+
+1. **空白处**：`hoverResult` 为 `null` 时仍走了渲染，把 `{ok:true,result:null}` 当内容。改为 `hoverResult === null || contents 为空` 直接返回。
+2. **右键顶掉菜单**：`cancelHover` 只清了定时器，没关已开的框；且监听挂在 `view.dom`，实测事件顺序不可靠。改成 <code>document</code> 捕获层监听 `contextmenu / mousedown / scroll` + `window blur`，`cancelHover` 内先 `hideBox()`；并在 500 ms 定时器回调里**再判一次**「菜单是否开着」，作为合成事件下的兜底。
+3. **Ctrl+左键**：`onCtrlClick`（`ctrlKey||metaKey` 且左键）→ `lspGoto(withView(), "textDocument/definition")`，与 F12 同一条路径。
+4. **同文件新开页签**：`openFile` 在存页签前没归一，clangd 回的是 `D:\...\Core\Src\main.c`，与已有的 `Core/Src/main.c` 不同键。改为在 `openFile` 入口统一「反斜杠转正斜杠 + 去掉工程根」得到 `rel`，再用 `rel` 查页签/设当前/加载；`useCallback` 依赖补 `projectDir`。Workbench 的 `d32-open-location` 监听也走 `relPathOf`。
+
+验证（对照装置，真实渲染，清除 localStorage 后从零跑）：
+
+- 空白行悬停 0.7 s：`.d32-lsp-pop` 数量 0。
+- 先悬停、100 ms 内右键：菜单为 1 个，非菜单的悬停框 0 个（注意：菜单元素本身也带 `d32-lsp-pop`，统计时要排除 `.d32-lsp-menu`——上一轮误判就出在这里）。
+- Ctrl+左键：记录 `{path:"Core/Src/main.c", line:19}`，页签数量不变。
+- 转到定义（桩返回带反斜杠的跨文件路径）：页签变成 `main.c | demo_uart.c`，没有重复、没有 `D:\` 前缀。
+
+教训：同一个 DOM 类名同时表示「悬停框」和「菜单」时，任何「框还开着吗」的判断都会误报；以及**页签键必须在入口归一**，调用方各自归一一定会漏。
