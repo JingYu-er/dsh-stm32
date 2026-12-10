@@ -517,7 +517,9 @@ script.onload = () => {
   apply({ ...ctx, inject });
   const view = viewRegistry.find((item) => item.definition.name === "conversation.view");
   if (view === undefined) throw new Error("没有注册 conversation.view");
-  const props = view.definition.inject === undefined ? {} : view.definition.inject("session-harness");
+  /* real=1 时可从 ?session= 传真实会话 id，服务端据此解析工作目录（S390）。 */
+  const sessionId = new URLSearchParams(window.location.search).get("session") || "session-harness";
+  const props = view.definition.inject === undefined ? {} : view.definition.inject(sessionId);
   /* 真宿主由会话注入 cwd/projectDir；装置里补一份，才能验到诊断这类依赖工程根的功能。 */
   if (props !== null && typeof props === "object" && typeof props.projectDir !== "string") props.projectDir = "D:/work/demo";
   window.__d32ProjectDir = "D:/work/demo";

@@ -11380,3 +11380,8 @@ clangd 的 `textDocument/rename` 返回的是 `WorkspaceEdit.changes`，往往�
 实测：桥页返回 200，`/dsh-stm32/api/status` 经代理拿到真实响应（`routeCount:85`、`evidenceRoot`）。但 `/projects` 返回「没有可用的会话工作目录」，因为假 host 传的 `sessionId` 是 `session-harness`，服务端解析不到工作目录。
 
 下一步：把真会话 id（当前 `DSH_SESSION_ID=session-6c6c19e8-…`）或 `projectDir` 传给桥页（query `session=`），就能在真 API 上跑文件树 / clangd / Ctrl+左键的完整矩阵。原 API 不鉴权，这条路不需要令牌。
+
+### 三百六十三（补）：桥页支持真会话
+
+：host.js 把  透传给 ，服务端据此解析工作目录。实测桥页的文件树已返回真实工程条目（、），说明「真 client.js + 真 web-api」同源链路成立。下一步在该页里打开真实  文件跑 LSP 矩阵（打开路径受工程根限制，需要先把工程根切到 ）。
+
