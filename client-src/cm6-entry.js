@@ -48,7 +48,6 @@ import {
   autocompletion,
   CompletionContext,
   startCompletion,
-  startCompletion,
   closeBrackets,
   closeBracketsKeymap,
 } from "@codemirror/autocomplete";
@@ -64,6 +63,7 @@ import { tags } from "@lezer/highlight";
 export const cm6 = {
   setDiagnostics,
   autocompletion,
+  startCompletion,
   CompletionContext,
   lintGutter,
   EditorView,

@@ -11329,3 +11329,26 @@ clangd 的 `textDocument/rename` 返回的是 `WorkspaceEdit.changes`，往往�
 - 转到定义（桩返回带反斜杠的跨文件路径）：页签变成 `main.c | demo_uart.c`，没有重复、没有 `D:\` 前缀。
 
 教训：同一个 DOM 类名同时表示「悬停框」和「菜单」时，任何「框还开着吗」的判断都会误报；以及**页签键必须在入口归一**，调用方各自归一一定会漏。
+
+## 三百六十一、Ctrl+左键跳错位置：用选区头而不是鼠标位置（S387）
+
+用户实测：Ctrl+左键点 `demo_say(...)` 不跳。上一轮我「验证过」它，但验证是**假通过**——桩对任何位置都返回同一个定义，所以「用错位置」也能通过。
+
+根因：`onCtrlClick` 调 `lspGoto(withView(), ...)`，而 `lspGoto` 用的是 `view.state.selection.main.head`。鼠标按下时 CodeMirror 还没把光标移到点击处，于是问的是「上一次的光标位置」，clangd 找不到符号就返回空。
+
+修法：`onCtrlClick` 先用 `view.posAtCoords({x: event.clientX, y: event.clientY})` 取点击位置，`lspGoto(props, method, atPos)` 用该位置发请求（越界钳到文档内），F12 等键盘路径保持用光标。
+
+同时补了两处**测试基础设施**（这次误判的直接原因）：
+
+1. 对照装置的 `textDocument/definition` 桩改成**位置敏感**：`position.character < 4` 一律返回 `null`。这样「用错位置」会失败、「用鼠标位置」才通过。
+2. 新增 `window.__selfcheck()` 功能矩阵（`client-src/harness/host.js`），一键跑：悬停符号出内容 / 悬停空白不出框 / 右键菜单 9 项 / Ctrl+左键跨文件。跑法：清空 localStorage 后 `await window.__selfcheck()`。
+
+顺带查实一个隐性缺陷：`client/vendor/cm6/cm6.min.js` 里**没有** `startCompletion`（`cm6-entry.js` 导入了但没放进导出对象，且列表里重复了一次导致打包直接报错）。已去重并加入导出，bundle 重新生成后 `startCompletion` 才真正可用——这解释了为什么 Ctrl+Space 一直没反应。
+
+验收（真实渲染，清空 localStorage）：
+- 悬停符号：出 `void demo_uart_poll(void)`；悬停空白：0 个框。
+- 右键菜单：9 项。
+- Ctrl+左键：`main.c → main.c|demo_uart.c`（位置敏感桩下通过）。
+- F12（光标在符号上）：切到 `demo_uart.c`。
+
+未完成：补全弹层在对照装置里仍未出现（bundle 导出已修，下一步查 `callApi` 的返回包装与 `completionOptions` 的取值层级），已记入待办。

@@ -161,7 +161,16 @@ const answer = (url, requestBody) => {
       return { ok: true, files: ["Core/Src/demo_uart.c"], skipped: [] };
     }
 
+    if (method === "textDocument/completion") {
+      return { ok: true, data: { result: [
+        { label: "demo_uart_init", detail: "void demo_uart_init(UART_HandleTypeDef *)", kind: 3 },
+        { label: "demo_uart_poll", detail: "void demo_uart_poll(void)", kind: 3 },
+      ] } };
+    }
     if (method === "textDocument/definition") {
+      /* 位置敏感桩：列 0 一律找不到，模拟「用了选区头而不是鼠标位置」时失败（S387）。 */
+      const at = body && body.params && body.params.position ? body.params.position : {};
+      if (Number(at.character) < 4) return { ok: true, result: null };
       const other = projectDir + "\\Core\\Src\\demo_uart.c";
       return { ok: true, result: { uri: "file:///" + other.replace(/\\/g, "/"), range: { start: { line: 18, character: 0 }, end: { line: 18, character: 14 } } } };
     }
@@ -555,3 +564,65 @@ if (true) {
     }
   };
 }
+
+/* LSP 功能矩阵自检（S387）：在真实渲染里逐项跑，避免「桩太友好 → 假通过」。
+   用法：页面就绪后 `await window.__selfcheck()`，返回 [{name, pass, detail}]。 */
+window.__selfcheck = async function () {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const results = [];
+  const add = (name, pass, detail) => results.push({ name, pass: pass === true, detail: String(detail === undefined ? "" : detail) });
+  const tabs = () => document.querySelector(".d32-activity button[data-k='file'], .d32-activity button");
+  const activity = Array.from(document.querySelectorAll(".d32-activity button"));
+  const fileTab = activity.find((b) => b.innerText.indexOf("文件") >= 0);
+  if (fileTab) fileTab.click();
+  await sleep(900);
+  let file = null;
+  for (let i = 0; i < 20 && file === null; i += 1) {
+    file = document.querySelector('.d32-file[title="Core/Src/main.c"]');
+    if (file === null) await sleep(150);
+  }
+  if (file === null) {
+    add("打开文件", false, "找不到 Core/Src/main.c");
+    return results;
+  }
+  file.click();
+  await sleep(1500);
+  const lines = () => Array.from(document.querySelectorAll(".cm-line"));
+  const box = (el) => el.getBoundingClientRect();
+  const symLine = lines().find((el) => el.textContent.indexOf("demo_uart_poll") >= 0);
+  const blank = lines()[1];
+  const popBoxes = () => Array.from(document.querySelectorAll(".d32-lsp-pop")).filter((el) => !el.classList.contains("d32-lsp-menu"));
+
+  /* 1 悬停符号 */
+  symLine.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: box(symLine).left + 60, clientY: box(symLine).top + 6 }));
+  await sleep(750);
+  const hoverText = popBoxes()[0] ? popBoxes()[0].innerText : "";
+  add("悬停符号出内容", hoverText.indexOf("demo_uart_poll") >= 0, hoverText.slice(0, 40));
+  document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  await sleep(120);
+
+  /* 2 悬停空白不出框 */
+  blank.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: box(blank).left + 300, clientY: box(blank).top + 6 }));
+  await sleep(750);
+  add("悬停空白不出框", popBoxes().length === 0, "count=" + String(popBoxes().length));
+  document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+
+  /* 3 右键菜单项数 */
+  symLine.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: box(symLine).left + 40, clientY: box(symLine).top + 6, button: 2 }));
+  await sleep(250);
+  const menu = document.querySelector(".d32-lsp-menu");
+  add("右键菜单 9 项", menu !== null && menu.querySelectorAll(".d32-lsp-menu-item").length === 9, menu ? String(menu.querySelectorAll(".d32-lsp-menu-item").length) : "无菜单");
+  document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+
+  /* 4 Ctrl+左键跨文件跳转（桩对列 0 返回 null，只有用鼠标位置才算对） */
+  const before = document.querySelector(".d32-editor-tabs").innerText.replace(/\s+/gu, "|");
+  symLine.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: box(symLine).left + 2, clientY: box(symLine).top + 6, button: 0 }));
+  symLine.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: box(symLine).left + 2, clientY: box(symLine).top + 6, button: 0 }));
+  await sleep(200);
+  symLine.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: box(symLine).left + 40, clientY: box(symLine).top + 6, button: 0, ctrlKey: true }));
+  await sleep(1500);
+  const afterCtrl = document.querySelector(".d32-editor-tabs").innerText.replace(/\s+/gu, "|");
+  add("Ctrl+左键跨文件", afterCtrl.indexOf("demo_uart.c") >= 0 && afterCtrl !== before, before + " → " + afterCtrl);
+
+  return results;
+};

@@ -11372,9 +11372,10 @@ function lspOpen(at) {
   window.dispatchEvent(new CustomEvent("d32-open-location", { detail: { path: at.path, line: at.line } }));
 }
 
-function lspGoto(props, method) {
+function lspGoto(props, method, atPos) {
   var view = props.view;
-  var pos = view.state.selection.main.head;
+  /* Ctrl+左键时鼠标位置才是「要跳的符号」：按下鼠标时选区还没移到这里，用选区头会问错位置（S387）。 */
+  var pos = typeof atPos === "number" ? Math.max(0, Math.min(atPos, view.state.doc.length)) : view.state.selection.main.head;
   var line = view.state.doc.lineAt(pos);
   var character = pos - line.from;
   return lspAsk(props, method, {
@@ -11738,7 +11739,9 @@ function installLspUi(view, api, propsRef, note) {
     if (event.button !== 0 || (event.ctrlKey !== true && event.metaKey !== true)) return;
     event.preventDefault();
     event.stopPropagation();
-    lspGoto(withView(), "textDocument/definition");
+    var view = withView();
+    var at = view.view.posAtCoords({ x: event.clientX, y: event.clientY });
+    lspGoto(view, "textDocument/definition", at === null || at === undefined ? undefined : at);
   };
   view.dom.addEventListener("mousedown", onCtrlClick, true);
 
