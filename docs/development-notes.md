@@ -11366,3 +11366,17 @@ clangd 的 `textDocument/rename` 返回的是 `WorkspaceEdit.changes`，往往�
 对照装置验证：桩对 `character<4` 返回 null，点击符号左边界得到 `未找到definition（23:1，结果为空）`；点符号中部仍跨文件打开。
 
 下一步（依赖真机一条浮条的信息）：若显示「结果为空」→ 查 clangd 的 compile_commands 与 uri；若显示「失败」→ 查宿主路由；若两者都没有 → 事件链断了。
+
+## 三百六十三、真后端桥：不用登录态也能在浏览器里跑真插件（S389）
+
+问题：桌面版 DSH 的页面要令牌（`GET /` → 401），但**插件 API 不鉴权**（`GET /dsh-stm32/api/status` → 200）。之前用静态对照装置（stub 全替身）验证，前端事件与真实 API 不一致，导致「装置绿、真机红」。
+
+做法：同源桥。
+
+- `scripts/dev-bridge.cjs`：本地 HTTP 服务（默认 8801），静态发 `.dsh-stm32/harness/`，并把 `/dsh-stm32/*` 反代到真实 DSH（默认 `http://127.0.0.1:8940`）。
+- `client-src/harness/host.js`：开头保存浏览器原生 `fetch` / `EventSource`；当 URL 带 `?real=1` 时恢复它们，于是页面里的 `client.js` 调的是**真 web-api / 真 clangd / 真串口**，只有 DSH 外壳（会话、槽位、聊天）是假 host。
+- 启动：`node scripts/dev-bridge.cjs`，打开 `http://127.0.0.1:8801/index.html?real=1`。
+
+实测：桥页返回 200，`/dsh-stm32/api/status` 经代理拿到真实响应（`routeCount:85`、`evidenceRoot`）。但 `/projects` 返回「没有可用的会话工作目录」，因为假 host 传的 `sessionId` 是 `session-harness`，服务端解析不到工作目录。
+
+下一步：把真会话 id（当前 `DSH_SESSION_ID=session-6c6c19e8-…`）或 `projectDir` 传给桥页（query `session=`），就能在真 API 上跑文件树 / clangd / Ctrl+左键的完整矩阵。原 API 不鉴权，这条路不需要令牌。

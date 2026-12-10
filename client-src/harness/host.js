@@ -1,3 +1,6 @@
+/* 真后端桥：先存下浏览器原生 fetch / EventSource，real=1 时恢复（S389）。 */
+window.__realFetch = window.fetch.bind(window);
+window.__realEventSource = window.EventSource;
 /*
  * 真实渲染对照装置（S263）：在普通浏览器里把 client/client.js 当成宿主插件加载一次。
  *
@@ -626,3 +629,8 @@ window.__selfcheck = async function () {
 
   return results;
 };
+
+if (new URLSearchParams(window.location.search).get("real") === "1") {
+  window.fetch = window.__realFetch;
+  window.EventSource = window.__realEventSource;
+}
