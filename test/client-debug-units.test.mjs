@@ -1472,8 +1472,15 @@ test("悬停框要不透明并按代码块排版（S381）", () => {
 test("悬停不按 Ctrl，停住 0.5 秒才出框（S382/S383）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(!client.includes("if (event.ctrlKey !== true) return;"), "悬停不再要求 Ctrl");
-  assert.ok(client.includes('hint.textContent = "悬停 0.5 秒 / Ctrl+悬停 0.1 秒 · 右键可跳转"'), "提示词要改成停住 1 秒");
+  assert.ok(!client.includes("d32-lsp-pop-hint" + String.fromCharCode(34)), "悬停框底部那行小字已去掉（S385）");
   assert.ok(client.includes("showHover(cx, cy);") && client.includes("}, event.ctrlKey === true ? 100 : 500);"), "停住 1 秒才触发");
   assert.ok(client.includes("Math.abs(cx - hoverAnchor.x) <= 6"), "挪动超过 6px 要重新计时");
 });
 
+test("LSP 跳转与提示分家（S385）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function lspSamePath(a, b)"), "要能比较绝对路径与工程相对路径");
+  assert.ok(client.includes('"d32-reveal-line"'), "要能把光标定位到目标行");
+  assert.ok(client.includes("note: notify"), "「没找到」走轻提示，不能盖掉编辑器");
+  assert.ok(/note:s*(message) => setFailure/u.test(client) === false, "禁止再把提示写成内核故障");
+});

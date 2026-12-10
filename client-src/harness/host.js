@@ -143,6 +143,7 @@ const answer = (url, requestBody) => {
   }
   if (path.indexOf("/lsp/") === 0) {
     const method = body && typeof body.method === "string" ? body.method : "";
+    const projectDir = body && typeof body.projectDir === "string" ? body.projectDir : "D:/demo";
     if (path === "/lsp/diagnostics") {
       return {
         ok: true,
@@ -160,6 +161,10 @@ const answer = (url, requestBody) => {
       return { ok: true, files: ["Core/Src/demo_uart.c"], skipped: [] };
     }
 
+    if (method === "textDocument/definition") {
+      const other = projectDir + "/Core/Src/demo_uart.c";
+      return { ok: true, result: { uri: "file:///" + other.replace(/\\/g, "/"), range: { start: { line: 18, character: 0 }, end: { line: 18, character: 14 } } } };
+    }
     if (method === "textDocument/references") {
       return { ok: true, data: { result: [
         { uri: "file:///D:/demo/Core/Src/main.c", range: { start: { line: 6, character: 15 }, end: { line: 6, character: 27 } } },

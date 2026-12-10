@@ -11288,3 +11288,24 @@ clangd 的 `textDocument/rename` 返回的是 `WorkspaceEdit.changes`，往往�
 用户要「悬停 0.5 秒」与「Ctrl+悬停 0.1 秒」都可用。`onMove` 的延时改成三元：`event.ctrlKey === true ? 100 : 500`，锚点与 6px 重计时逻辑不变；提示文案改为「悬停 0.5 秒 / Ctrl+悬停 0.1 秒 · 右键可跳转」。
 
 验收（对照装置）：无 Ctrl 停 300 ms 不出框、停 700 ms 出框；按住 Ctrl 停 180 ms 即出框。全量测试绿。
+
+## 三百五十九、右键菜单点了没反应：三条线各断一段（S385）
+
+用户报「右键前几项点了都没用，其中一个点完编辑器变成红字『编辑器内核没起来：没找到 implementation』」，另要求去掉悬停框底部那行小字。
+
+逐个查出来的根因：
+
+1. **提示被写成了内核故障**。`Cm6Editor` 里给 LSP 的 `lspProps.note` 是 `(message) => setFailure(String(message))`，而 `setFailure` 正是「编辑器内核没起来」那层红色遮罩。于是 `lspGoto` 的 `note("没找到" + labelOf(method))`（`labelOf` 取 `method.split("/")[1]`，恰好是 `implementation`）就把一句普通提示渲染成「编辑器内核没起来：没找到 implementation」。
+   修法：新增 `toast` 状态 + `notify()`（2.6 秒自动消失），`note: notify`、`installLspUi` 的通知也走 `notify`；`failure` 只留给真正的内核加载失败。
+
+2. **跳转事件被另一半忽略**。`lspOpen` 发的是 `CustomEvent("d32-open-location", { detail: { path, line } })`，而 Workbench 的监听只读 `detail.loc`，`path` 直接丢掉 → 点了菜单什么也不发生。
+   修法：监听同时认 `{loc:"a.c:12"}` 与 `{path,line}`，打开文件后发 `d32-reveal-line`；Cm6 侧新增监听，按 `lspSamePath`（绝对路径 vs 工程相对路径）重试最多 14×60 ms，等正文换过来后把光标放到目标行并滚动居中。
+
+3. **调试图一进来就白屏**。S380 加的「条件断点/观察点」输入框引用了 `bpCond`、`bpHit`、`bpWatch`、`watchExpr`、`watchKind`，但 `useState` 那几行没插进去 → `ReferenceError: bpCond is not defined`。
+   修法：补齐五个 state，并把「添加」改成：`-break-insert` → 解析 `number="N"` → 有条件发 `-break-condition N <cond>`、有次数发 `-break-after N <hit>`。
+
+4. 悬停框底部那行「悬停 0.5 秒 / Ctrl+悬停 0.1 秒 · 右键可跳转」按用户要求删掉（hover 与 `popup()` 两处）。
+
+验收（对照装置，真实渲染）：右键 `demo_uart_poll` → 「转到定义」后页签新增 `Core\Src\demo_uart.c`，`__d32Reveals` 记录 `{ path: "Core\\Src\\demo_uart.c", line: 19 }`；悬停框只显示签名与说明，无提示行；调试图不再白屏，条件断点输入框可用。
+
+教训：**「提示」与「故障」必须是两条渲染路径**——把前者塞进后者的状态里，用户看到的就是「内核崩了」；跨组件通信要按同一个 detail 形状收发，事件名对上了、字段对不上，同样等于没接。
