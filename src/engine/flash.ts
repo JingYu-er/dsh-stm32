@@ -22,9 +22,11 @@ import { detectBuildDir, elfSelectionNote, findElf } from "./build.js";
 import { findIocFile } from "./generate.js";
 import { summarizeIoc } from "./ioc.js";
 import { resolveToolIn } from "./probe.js";
+import { buildProbeRsDownloadArgs, probeRsPreflight, probeRsProbeLabel } from "./probe-rs.js";
+import type { ProbeRsPreflight } from "./probe-rs.js";
 import { runStreaming } from "./subprocess-runner.js";
 
-export type FlashBackend = "auto" | "openocd" | "cubeprogrammer";
+export type FlashBackend = "auto" | "openocd" | "probe-rs" | "cubeprogrammer";
 
 export interface FlashRequest {
   projectDir: string;
@@ -43,8 +45,8 @@ export interface FlashRequest {
   /** -c "adapter speed <kHz>"；缺省不加（用探针默认）。 */
   adapterSpeed?: number;
   /**
-   * 烧录后端：auto（默认，openocd 先烧、失败再试 CubeProgrammer CLI）/ openocd / cubeprogrammer。
-   * CLI 只认 ST-LINK；H5/WBA/WB0/WL3 等 openocd 没有 flash 驱动的族只能使用该后端。
+   * 烧录后端：auto（默认，CMSIS-DAP/DAPLink 先用 probe-rs；否则 openocd）/ openocd / probe-rs / cubeprogrammer。
+   * probe-rs 预检失败才回退 openocd；已经开烧后的失败不二次烧。CLI 只认 ST-LINK。
    */
   backend?: FlashBackend;
   /** 烧完是否复位并运行；默认 true（= "只烧录"，不进调试）。 */
@@ -540,6 +542,71 @@ async function runOpenocdFlash(subprocess: SubprocessService, request: FlashRequ
 }
 
 
+
+/** probe-rs 烧录：只走 download --verify，不在开烧后二次切换后端。 */
+async function runProbeRsFlash(
+  subprocess: SubprocessService,
+  request: FlashRequest,
+  preflight: ProbeRsPreflight,
+): Promise<FlashReport> {
+  const projectDir = resolve(request.projectDir);
+  const startedAt = Date.now();
+  const target = prepareFlashTarget(projectDir, request, startedAt);
+  if (!target.ok) return target.report;
+  const { elfPath, elfSize } = target;
+  const args = buildProbeRsDownloadArgs({
+    binary: preflight.binary, chip: preflight.chip, elfPath,
+    ...(request.runAfterReset === undefined ? {} : { runAfterReset: request.runAfterReset }),
+  });
+  const command = args.map(quoteForDisplay).join(" ");
+  request.onProgress?.("烧录（probe-rs）：" + command);
+  const outcome = await runStreaming(subprocess, {
+    argv: args,
+    cwd: projectDir,
+    timeoutMs: request.timeoutMs ?? 120_000,
+    ...(request.signal === undefined ? {} : { signal: request.signal }),
+    onOutput: (stream, text) => {
+      for (const line of text.split(/\r?\n/u)) {
+        if (line.trim() !== "") request.onProgress?.(line.trim());
+      }
+    },
+  });
+  const log = outcome.stdout + "\n" + outcome.stderr;
+  const lines = log.split(/\r?\n/u).map((line) => line.trim()).filter((line) => line !== "");
+  const errors: string[] = [];
+  if (outcome.spawnError !== null) errors.push("probe-rs 启动失败：" + outcome.spawnError);
+  if (outcome.timedOut) errors.push("超时（" + String(request.timeoutMs ?? 120_000) + " ms）：烧录没跑完");
+  if (outcome.exitCode !== 0 && outcome.exitCode !== null) {
+    const meaningful = lines.filter((line) => /error|failed|unable|no probe|not found|verify/iu.test(line));
+    if (meaningful.length > 0) errors.push(meaningful[meaningful.length - 1] as string);
+    else if (lines.length > 0) errors.push(lines[lines.length - 1] as string);
+  }
+  const ok = outcome.exitCode === 0 && outcome.spawnError === null && !outcome.timedOut;
+  const probeError: ProbeError | null = ok
+    ? null
+    : classifyProbeFailure({
+      lines: [...lines, ...errors],
+      exitCode: outcome.exitCode,
+      stage: "flash",
+      timedOut: outcome.timedOut,
+      spawnError: outcome.spawnError,
+    });
+  const notes = [...target.notes, "后端：probe-rs " + preflight.version + "（" + preflight.chip + "）"];
+  const probeLabel = probeRsProbeLabel(preflight.probeText);
+  if (probeLabel !== "") notes.push("探针：" + probeLabel);
+  if (probeError !== null && probeError.kind !== "unknown") notes.push(probeError.hint);
+  const message = ok
+    ? "烧录成功（" + ((Date.now() - startedAt) / 1000).toFixed(1) + " s，已校验）"
+    : "烧录失败：" + (errors[0] ?? "probe-rs 退出码 " + String(outcome.exitCode));
+  return {
+    ok, projectDir, elfPath, elfSize, command, args, configs: [],
+    durationMs: Date.now() - startedAt,
+    ...(outcome.exitCode === null ? {} : { exitCode: outcome.exitCode }),
+    programmed: ok, verified: ok, probeError, errors, message,
+    logTail: lines.slice(-25).join("\n"), notes,
+  };
+}
+
 /**
  * 烧录编排器（2026-11-08 复盘后的两层修复）：
  *
@@ -553,7 +620,32 @@ async function runOpenocdFlash(subprocess: SubprocessService, request: FlashRequ
  *    DAPLink 用户没有这条腿（CLI 只认 ST-LINK），报告里如实说。
  */
 export async function runFlash(subprocess: SubprocessService, request: FlashRequest): Promise<FlashReport> {
-  const backend: FlashBackend = request.backend ?? "auto";
+  // 内部默认 OpenOCD；面板/工具/命令显式传 auto 或 probe-rs 才走新主后端。
+  const backend: FlashBackend = request.backend ?? "openocd";
+  let probeRsNote = "";
+  let liveChoice: Awaited<ReturnType<typeof liveProbeChoice>> | null = null;
+  if (backend === "auto" || backend === "probe-rs") {
+    // 先过 SWD 守卫与 .elf 解析：守卫失败要直接报，不能因为换后端就放行。
+    const guardTarget = prepareFlashTarget(resolve(request.projectDir), request, Date.now());
+    if (!guardTarget.ok) return guardTarget.report;
+    const preflight = await probeRsPreflight(request.projectDir);
+    const live = await liveProbeChoice(subprocess, request.signal);
+    liveChoice = live;
+    const liveDap = live.swdProbes.some((probe) => probe.kind === "cmsis-dap" || probe.kind === "daplink");
+    if (preflight.ok && (backend === "probe-rs" || (preflight.dapLink && liveDap))) {
+      return runProbeRsFlash(subprocess, request, preflight);
+    }
+    if (backend === "probe-rs") {
+      return {
+        ok: false, projectDir: resolve(request.projectDir), elfPath: guardTarget.elfPath, elfSize: guardTarget.elfSize,
+        command: "", args: [], configs: [], durationMs: 0, programmed: false, verified: false, probeError: null,
+        errors: [preflight.reason],
+        message: "没烧：probe-rs 预检失败（" + preflight.reason + "）",
+        logTail: "", notes: ["后端：probe-rs（用户指定，未回退 OpenOCD）"],
+      };
+    }
+    probeRsNote = "probe-rs 预检未通过（" + (preflight.ok ? "探针不是 CMSIS-DAP/DAPLink" : preflight.reason) + "），改用 OpenOCD";
+  }
   const hasProjectCfg = findProjectConfig(request.projectDir, request.configFile) !== null;
   let ifaceOverride: string | undefined;
   let probeNote = "";
@@ -562,7 +654,8 @@ export async function runFlash(subprocess: SubprocessService, request: FlashRequ
   let sawJlink = false;
   // CLI 后端同样需要探针类型（该后端只认 ST-LINK），因此不能只按 interfaceConfig 是否显式给出决定是否探测。
   if (request.interfaceConfig === undefined || backend === "cubeprogrammer") {
-    const live = await liveProbeChoice(subprocess, request.signal);
+    const live = liveChoice ?? await liveProbeChoice(subprocess, request.signal);
+    liveChoice = live;
     sawStLink = live.swdProbes.some((p) => p.kind === "st-link");
     sawDapFamily = live.swdProbes.some((p) => p.kind === "cmsis-dap" || p.kind === "daplink");
     sawJlink = live.swdProbes.some((p) => p.kind === "jlink");
@@ -593,6 +686,7 @@ export async function runFlash(subprocess: SubprocessService, request: FlashRequ
 
   let report = await runOpenocdFlash(subprocess, request, ifaceOverride);
   if (probeNote !== "") report.notes.unshift(probeNote);
+  if (probeRsNote !== "") report.notes.unshift(probeRsNote);
 
   // 2) 接口不匹配 → 更换另一个 interface 重试一次（仅限使用插件回退配置的工程；手写 cfg 的工程由用户按 hint 修改）
   if (!report.ok && !hasProjectCfg && report.probeError !== null && report.probeError.kind === "probe-interface-mismatch") {

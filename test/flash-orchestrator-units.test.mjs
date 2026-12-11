@@ -114,7 +114,7 @@ t("ST-LINK + openocd 两条都败 + 本机有 CubeProgrammer：CLI 兜底成功�
       cliText: "     File : demo.elf\nData downloaded successfully\nVerifying ...\nDownload verified successfully\nReset system",
       cliExit: 0,
     });
-    const report = await runFlash(fake, { projectDir: makeProject(false), timeoutMs: 10_000 });
+    const report = await runFlash(fake, { projectDir: makeProject(false), backend: "auto", timeoutMs: 10_000 });
     assert.equal(report.ok, true, report.message + " | notes=" + report.notes.join(" | "));
     assert.ok(report.command.includes("STM32_Programmer_CLI"), report.command);
     assert.ok(report.notes.some((n) => n.includes("只认 ST-LINK")), "后端署名要说清支持面：" + report.notes.join(" | "));

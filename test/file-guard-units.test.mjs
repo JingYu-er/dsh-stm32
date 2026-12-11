@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { readProjectFile, writeProjectFile, textSha256 } from "../lib/engine/file-tree.js";
+import { readExternalFile, readProjectFile, writeProjectFile, textSha256 } from "../lib/engine/file-tree.js";
 
 function sandbox() {
   const dir = mkdtempSync(join(tmpdir(), "dsh-stm32-guard-"));
@@ -37,5 +37,26 @@ test("读文件回传指纹，写文件带指纹能挡住覆盖（S279）", () =
     assert.equal(legacy.ok, true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test("工程外绝对路径只读打开；相对路径与二进制仍然拒绝（S403）", () => {
+  const dir = sandbox();
+  const outside = mkdtempSync(join(tmpdir(), "dsh-stm32-outside-"));
+  try {
+    const system = join(outside, "ieee754-sf.S");
+    writeFileSync(system, "/* libgcc */\n  .syntax unified\n", "utf8");
+    const read = readExternalFile(system);
+    assert.equal(read.ok, true);
+    assert.equal(read.file.path, system);
+    assert.equal(read.file.lines[1].text, "  .syntax unified");
+    assert.equal(readExternalFile("Core/Src/main.c").ok, false, "外部读只认绝对路径");
+    writeFileSync(join(outside, "bin.S"), "a\u0000b", "utf8");
+    assert.equal(readExternalFile(join(outside, "bin.S")).ok, false, "二进制不打开");
+    assert.equal(writeProjectFile(dir, system, "x").ok, false, "写接口不接受工程外路径");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
   }
 });

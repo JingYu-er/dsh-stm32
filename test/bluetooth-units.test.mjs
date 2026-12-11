@@ -33,13 +33,14 @@ test("BLE 扫描脚本靠 csc 编 DsBle.dll，并且 .ps1 必须带 BOM（S361�
   assert.ok(engine.includes("csc.exe"), "要用 csc 编译 WinRT 助手");
   assert.ok(engine.includes("Windows.winmd"), "要引用 Windows.winmd");
   assert.ok(engine.includes("System.Runtime.InteropServices.WindowsRuntime.dll"), "要引用 WinRT interop facade");
+  assert.ok(engine.includes("System.Runtime.WindowsRuntime.dll"), "要引用 AsTask 所在的运行时程序集");
   assert.ok(engine.indexOf("uFEFF") >= 0, "PowerShell 5.1 读中文脚本必须带 BOM");
 });
 
 test("客户端：BLE 模式能扫描并列设备，SPP 仍是虚拟串口（S361）", () => {
   const client = read("client/client.js");
   assert.ok(client.includes("const [bleDevices, setBleDevices] = useState([])"), "要有 BLE 设备状态");
-  assert.ok(client.includes('callApi("GET", "bluetooth/ble/scan?seconds=6")'), "要走 BLE 扫描接口");
+  assert.ok(client.includes('"bluetooth/ble/scan/start"'), "要走 BLE 实时扫描接口");
   assert.ok(client.includes("bleAddress"), "要记住选中设备的地址");
   assert.ok(client.includes("dBm"), "设备条目要显示信号强度");
   assert.ok(client.includes("经典蓝牙（SPP）"), "SPP 模式仍保留");
@@ -48,6 +49,25 @@ test("客户端：BLE 模式能扫描并列设备，SPP 仍是虚拟串口（S36
 test("服务端：路由表里有 /bluetooth/ble/scan（S361）", () => {
   const api = read("src/engine/web-api.ts");
   assert.ok(api.includes('WEB_API_PREFIX + "/bluetooth/ble/scan"'), "BLE 扫描路由要登记");
+  assert.ok(api.includes('WEB_API_PREFIX + "/bluetooth/ble/scan/start"'), "实时扫描启动路由要登记");
+  assert.ok(api.includes('WEB_API_PREFIX + "/bluetooth/ble/scan/status"'), "实时扫描状态路由要登记");
+  assert.ok(api.includes('WEB_API_PREFIX + "/bluetooth/ble/scan/stop"'), "实时扫描停止路由要登记");
+});
+
+test("BLE 实时扫描：20 秒、逐个出现、按钮扫描中、去掉旧提示（S374）", () => {
+  const client = read("client/client.js");
+  assert.ok(client.includes('"bluetooth/ble/scan/start"'), "要先启动扫描");
+  assert.ok(client.includes('"bluetooth/ble/scan/status"'), "要轮询增量结果");
+  assert.ok(client.includes('"bluetooth/ble/scan/stop"'), "离开面板要能停");
+  assert.ok(client.includes("seconds: 20"), "默认扫 20 秒");
+  assert.ok(client.includes("扫描中…"), "扫描时按钮要变成扫描中");
+  assert.ok(client.includes("setBleDevices(list)"), "每次状态回来都要刷新列表");
+  assert.ok(!client.includes("低功耗蓝牙：点扫描列出附近广播"), "旧 BLE 提示文案要删掉");
+  const engine = read("src/engine/bluetooth-ble.ts");
+  assert.ok(engine.includes("export function startBleScan"), "服务端要能开扫描会话");
+  assert.ok(engine.includes("export function bleScanStatus"), "服务端要能返回增量结果");
+  assert.ok(engine.includes("BleakScanner(detection_callback=on_detect)"), "bleak 要逐设备回调");
+  assert.ok(engine.includes("public static void ScanStream"), "WinRT 要有实时输出");
 });
 
 test('扫描优先走 bleak 侧车，并对无名设备读 GAP 名字（S368）', () => {

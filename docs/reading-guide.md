@@ -827,20 +827,20 @@ const fake = {
 
 第 1–11 章的目录表与模块计数保留 D 阶段原样（45 个 engine 模块、23 个 tools 文件），读旧章节时以本节为准。
 
-### 13.6 当前快照（0.1.11，2026-11-30）
+### 13.6 当前快照（0.1.12，2026-12-11）
 
-上面两条是 0.1.5 时期的快照，保留作历史对照。当前实测（`node test/run-units.mjs`、`node scripts/pack-size.mjs`、`grep -oE '"[a-z-]+"'` 数路由）：
+上面两条是 0.1.5 时期的快照，保留作历史对照。当前实测（`node test/run-units.mjs`、`node scripts/pack-size.mjs`、`WEB_API_PATHS` 数路由）：
 
 | 项 | 当前值 |
 | --- | --- |
-| TypeScript | 165 个文件、62,922 行（`src/`，不含 client） |
-| `src/tools/` | 29 个文件 / 37 个注册工具 / 10,700 行 |
-| `src/engine/` | 116 个 `.ts` / 42,352 行 |
-| `src/data/` | 18 个 `.ts` / 9,291 行 |
-| `client/client.js` | 7,505 行（手写浏览器 bundle，编辑内核走 CodeMirror 6，图标用 Codicons） |
-| HTTP 路由 | 55 条（`WEB_API_PATHS`） |
-| 单测 | 88 个套件 / 1204 pass / 0 fail |
-| 包体 | 2,532.2 KB / 391 文件（解包 17,625.5 KB，护栏 3,906.3 KB） |
+| TypeScript | 197 个文件、70,789 行（`src/`，不含 client） |
+| `src/tools/` | 31 个文件 / 40 个注册工具 / 11,144 行 |
+| `src/engine/` | 142 个 `.ts` / 48,837 行 |
+| `src/data/` | 20 个 `.ts` / 9,863 行 |
+| `client/client.js` | 15,874 行（手写浏览器 bundle，编辑内核走 CodeMirror 6，图标用 Codicons） |
+| HTTP 路由 | 85 条（`WEB_API_PATHS`） |
+| 单测 | 124 个测试文件 / 1422 pass / 0 fail |
+| 包体 | 2,861.7 KB / 423 文件（解包 18,841.6 KB，护栏 3,906.3 KB） |
 
 与 0.1.5 的主要差别不是数字，而是边界：硬件侧（tscircuit 电路、KiCad 工程与板子、布线、DRC/ERC、Gerber、3D、BOM、叠层与阻抗、EMC、机械与交付）已经整体拆到独立插件 `dsh-ecad`。本插件现在是纯固件侧加上「只读原理图 + `.ioc` 草案」这五个工具；`src/engine` 里不再有 `ecad/` 与 `pcb/` 目录，读代码时不要按旧目录去找。
 

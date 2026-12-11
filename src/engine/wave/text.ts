@@ -3,7 +3,7 @@
  *
  * 约定：
  *   - 以 \n 切行（\r 去掉）；
- *   - 行首可带 "*名字:" 前缀（例如 "*ADC:1,2,3"），前缀不参与取值；
+ *   - 行首可带可选的名字前缀（"*ADC:" 或 "adc:"，例如 "adc:1,2,3"），前缀不参与取值；
  *   - 逗号或空白分隔；含非有限数（NaN / Inf / 非数字 token）的整行丢弃并计 dropped；
  *   - 空行忽略（不计数）；
  *   - 单行超 8 KB 截断（防止没有换行的垃圾数据把内存拖爆）。
@@ -25,10 +25,8 @@ function parseLine(raw: string, atMs: number): LineResult {
   let text = raw;
   if (text.length > TEXT_MAX_LINE_CHARS) text = text.slice(0, TEXT_MAX_LINE_CHARS);
   if (text.endsWith("\r")) text = text.slice(0, -1);
-  if (text.startsWith("*")) {
-    const colon = text.indexOf(":");
-    if (colon > 1) text = text.slice(colon + 1);
-  }
+  const label = /^\*?[A-Za-z_][A-Za-z0-9_]*\s*:/u.exec(text);
+  if (label !== null) text = text.slice(label[0].length);
   text = text.trim();
   if (text === "") return { kind: "empty" };
   const tokens = text.split(/[\s,]+/u).filter((token) => token !== "");

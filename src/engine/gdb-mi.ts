@@ -203,6 +203,8 @@ export interface MiStartOptions {
   /** 有 .elf 就先 load 符号，这样 break 能按符号名/行号下。 */
   elfPath?: string;
   cwd?: string;
+  /** 默认 true；probe-rs 的 gdb stub 不支持 monitor halt，启动时由 --reset-halt 停住。 */
+  monitorHalt?: boolean;
   spawner?: MiSpawner;
   timeoutMs?: number;
 }
@@ -245,7 +247,7 @@ export class MiSession {
       await session.send("-file-exec-and-symbols " + toGdbPath(options.elfPath), options.timeoutMs ?? 20_000);
     }
     await session.send("-target-select extended-remote 127.0.0.1:" + String(options.port), options.timeoutMs ?? 20_000);
-    await session.console("monitor halt", options.timeoutMs ?? 20_000);
+    if (options.monitorHalt !== false) await session.console("monitor halt", options.timeoutMs ?? 20_000);
     return session;
   }
 

@@ -21,17 +21,19 @@ import { readIocCpn } from "../engine/breakpoints.js";
 import type { RegsReport, RegsSample } from "../engine/regs.js";
 import {
   SVD_FULL_PROFILE_HINT,
-  SVD_KNOWN_LINES,
   SvdError,
   decodeRegisterValue,
   describeAddress,
+  filterSvdDeviceByMcu,
   formatAddress,
-  loadSvd,
+  lineFromChip,
+  loadSvdForChip,
   parseAddressText,
   resolveRegisterRef,
   svdLineForChip,
 } from "../data/svd.js";
 import type { SvdDevice, SvdFailure, SvdField, SvdPeripheral } from "../data/svd.js";
+import { readIocMcuName } from "../engine/svd-tree.js";
 import type { DshContext, JsonSchema, SubprocessService, ToolExec } from "../types.js";
 import { resolveFirmwareDir, validateToolArgs } from "./project-dir.js";
 
@@ -92,8 +94,8 @@ export interface SvdLineResolution {
   readonly line: string;
   readonly device: SvdDevice | null;
   readonly failure: SvdFailure | null;
-  /** chips.json 找到的 / 从型号编号回退的 / 未找到。 */
-  readonly source: "chips.json" | "cpn" | "none";
+  /** DFP 缓存 / chips.json 找到的 / 从型号编号回退的 / 未找到。 */
+  readonly source: "dfp" | "chips.json" | "cpn" | "none";
   /** 给用户看的一句提示（成功时说明用的是哪份 SVD）。 */
   readonly note: string;
 }
@@ -205,25 +207,8 @@ export function resolveProjectSvd(projectDir: string, env: NodeJS.ProcessEnv = p
     return degraded("工程里没有 .ioc（取不到型号）：这次只按物理地址读，符号名与位域解释不可用。");
   }
 
-  let line = "";
-  let source: "chips.json" | "cpn" | "none" = "none";
-  try {
-    line = svdLineForChip(cpn, env) ?? "";
-  } catch {
-    line = "";
-  }
-  if (line !== "") {
-    source = "chips.json";
-  } else {
-    // 回退：STM32F103C8T6 → "103"。仅接受 SVD_KNOWN_LINES 中确实存在的 line，且文件必须可读。
-    const match = /^STM32F(\d{3})/u.exec(cpn.trim().toUpperCase());
-    const candidate = match === null ? "" : (match[1] ?? "");
-    if (candidate !== "" && SVD_KNOWN_LINES.includes(candidate)) {
-      line = candidate;
-      source = "cpn";
-    }
-  }
-
+  const loaded = loadSvdForChip(cpn, env);
+  const line = loaded.line;
   if (line === "") {
     return degraded(
       "型号 " + cpn + " 没能对上 SVD line（device facts 中没有该型号，或内置资源未安装）：这次只按物理地址读，符号名与位域解释不可用；" +
@@ -231,9 +216,10 @@ export function resolveProjectSvd(projectDir: string, env: NodeJS.ProcessEnv = p
     );
   }
 
-  const loaded = loadSvd(line, env);
   if (loaded.device === null) {
     const failure = loaded.failure;
+    const factsLine = svdLineForChip(cpn, env) ?? "";
+    const source: "chips.json" | "cpn" | "none" = factsLine !== "" ? "chips.json" : (lineFromChip(cpn) !== "" ? "cpn" : "none");
     return {
       cpn,
       line,
@@ -241,21 +227,36 @@ export function resolveProjectSvd(projectDir: string, env: NodeJS.ProcessEnv = p
       failure,
       source,
       note:
-        "line=" + line + " 的 SVD 读不到（" + (failure === null ? "未知原因" : svdFailureText(failure)) +
+        "line=" + line + " 的 SVD 读不到（" + (failure === null ? loaded.note : svdFailureText(failure)) +
         "）：这次只按物理地址读，符号名与位域解释都用不了。",
     };
   }
 
-  const device = loaded.device;
+  const mcuName = readIocMcuName(projectDir);
+  const filtered = filterSvdDeviceByMcu(loaded.device, mcuName, env);
+  const device = filtered.device;
+  const factsLine = svdLineForChip(cpn, env) ?? "";
+  const source: "dfp" | "chips.json" | "cpn" | "none" = loaded.source === "dfp"
+    ? "dfp"
+    : (factsLine !== "" ? "chips.json" : (lineFromChip(cpn) !== "" ? "cpn" : "none"));
+  const sourceText = loaded.source === "dfp"
+    ? "位域解释来自 DFP " + loaded.pack + "@" + loaded.version
+    : "位域解释来自内置资源 SVD line=" + device.line;
   const pieces = [
-    "位域解释来自 SVD line=" + device.line + "（" + device.device + "，" +
-      String(device.counts.peripherals) + " 个外设 / " + String(device.counts.registers) + " 个寄存器 / " +
-      String(device.counts.fields) + " 个位域" + (device.version === "" ? "" : "，内置资源 " + device.version) + "）",
+    sourceText + "（" + device.device + "，" + String(device.counts.peripherals) + " 个外设 / " +
+      String(device.counts.registers) + " 个寄存器 / " + String(device.counts.fields) + " 个位域" +
+      (device.version === "" ? "" : "，版本 " + device.version) + "）",
+    filtered.filterSource === "db"
+      ? "已按 CubeMX DB 裁掉 " + String(filtered.hidden.length) + " 个该型号不存在的外设" +
+        (filtered.hidden.length === 0 ? "" : "（" + filtered.hidden.slice(0, 6).join("、") + (filtered.hidden.length > 6 ? "…" : "") + "）")
+      : "CubeMX DB 不可用，外设清单保留整族 SVD",
     source === "cpn"
       ? "line 按型号 " + cpn + " 的编号回退推导（device facts 中没有该芯片）"
-      : "型号 " + cpn + " 来自 device facts",
+      : source === "dfp"
+        ? "型号 " + cpn + " 从已缓存 DFP 匹配"
+        : "型号 " + cpn + " 来自 device facts",
   ];
-  return { cpn, line, device, failure: null, source, note: pieces.join("；") };
+  return { cpn, line: device.line, device, failure: null, source, note: pieces.join("；") };
 }
 
 /* ------------------------------ refs → 读目标 ------------------------------ */
@@ -299,7 +300,7 @@ function describeAddressSafe(
   env: NodeJS.ProcessEnv,
 ): ReturnType<typeof describeAddress> {
   try {
-    return describeAddress(address, device.line, env);
+    return describeAddress(address, device.line, env, device);
   } catch {
     // SVD 文件在两次调用之间被删/改坏：降级成"没有名字"，不要让读值失败。
     return null;
@@ -423,7 +424,7 @@ export function planRegReads(
 
     if (SYMBOL_PATTERN.test(text)) {
       try {
-        const resolved = resolveRegisterRef(text, device.line, env);
+        const resolved = resolveRegisterRef(text, device.line, env, device);
         pushTarget({
           ref: text,
           kind: "register",
@@ -441,7 +442,7 @@ export function planRegReads(
           // 外设写错是最常见的笔误：这里统一列出该 line 的前 N 个外设（不把 SVD 的内部文案直接甩给用户）。
           errors.push(
             error.code === "peripheral-unknown"
-              ? "内置资源（line=" + device.line + "）里没有外设 " + wanted.toUpperCase() +
+              ? "SVD（line=" + device.line + "）里没有外设 " + wanted.toUpperCase() +
                   "；可用外设（前 " + String(REGS_SUGGEST_PERIPHERALS) + " 个）：" +
                   suggestPeripheralNames(device, wanted).join("、") + "（共 " +
                   String(device.counts.peripherals) + " 个）"

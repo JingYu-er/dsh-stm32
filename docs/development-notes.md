@@ -11385,3 +11385,114 @@ clangd 的 `textDocument/rename` 返回的是 `WorkspaceEdit.changes`，往往�
 
 ：host.js 把  透传给 ，服务端据此解析工作目录。实测桥页的文件树已返回真实工程条目（、），说明「真 client.js + 真 web-api」同源链路成立。下一步在该页里打开真实  文件跑 LSP 矩阵（打开路径受工程根限制，需要先把工程根切到 ）。
 
+## 三百六十四、probe-rs 主后端（DAPLink 首批，S416）
+
+用户要求先做 DAPLink 的 probe-rs 主后端，ST-Link/J-Link 后续再做，并按计划完成调试、烧录、回退与测试。
+
+实现：
+- src/engine/probe-rs.ts：新增 chooseProbeRsChip（.ioc 的 Mcu.CPN 去封装后缀，取 probe-rs chip list 的最长前缀，不维护手写型号表）、probeRsPreflight（二进制/芯片/探针三项预检）与 gdb/download 参数构造。
+- debug-session：InternalSession 增加 backend/chip/backendNote；start 支持 openocd/probe-rs/auto；probe-rs 起 gdb server 时用 --reset-halt，按启动日志等待，不再用 TCP 连接探活（那会被 probe-rs 当成客户端，导致 continue 报 program is not being run）。
+- gdb-mi：新增 monitorHalt 选项；probe-rs 不发送 monitor halt。eval 与 watch 的恢复走 -exec-continue，OpenOCD 仍走 monitor resume。
+- flash：probe-rs download 固定带 --verify，烧完按 runAfterReset 加 --reset；auto 只在实见探针为 CMSIS-DAP/DAPLink 时启用 probe-rs，预检失败才回退 OpenOCD，已经开烧后的失败不二次烧录。
+- web-api/client：自动档显示为「自动」，下拉固定三档（自动 / probe-rs / OpenOCD）；/debug/session 与 /flash 传 preferredBackend；工具与斜杠命令显式传 auto；内部 Tcl/RTT 等老路径默认 openocd，避免误占探针。
+
+验收：
+- probe-rs 0.32.0，DAPLink（c251:f001），STM32F103C8T6 -> target STM32F103C8。
+- 调试：reset-halt 后 break main、break main.c:570 均命中；Local/Global/Static 可读，stop 释放探针。
+- 烧录：download --verify --reset 成功，8.1 s，已校验；随后可再次开会话。
+- 离线：node test/run-units.mjs TOTAL pass=1409 fail=0；新增 probe-rs suite 7 pass。
+- UI 截图：.dsh-stm32/probe-rs-backend-ui.png。
+
+已知限制：
+- ST-Link/J-Link 尚未做真机验收；本轮 auto 只把 CMSIS-DAP/DAPLink 当 probe-rs 主路径。
+- probe-rs 的 trace=false、monitor=false，UI 不承诺这两项能力。
+- 一次性 stm32_debug_run 仍走 OpenOCD；本轮先覆盖面板长会话、stm32_debug_session 与烧录路径。
+- 单测默认 openocd，probe-rs 由 auto/显式参数进入，避免 CI 依赖实插探针。
+
+## 三百六十五、波形引用按钮：uPlot 盖层吞掉指针，缓冲原地追加让 extent 失效（S417）
+
+用户回报：点右上角“引用到对话”后再拖拽仍是平移；点选区里的按钮会报错；流开到 200 Hz、5 万帧后明显卡顿。
+
+取证（真 client + 真 host 桥，COM5）：
+- 在 uPlot 的 `.u-over` 上按下时，pointerdown 在目标处被 uPlot 的监听器截住，宿主 div 上的 React `onPointerDown`（bubble）收不到；所以 quoteMode 明明为 true，onPanDown 也没执行，拖动交给 uPlot，看起来就是平移。Shift+拖拽同样受影响。
+- 为解决卡顿把帧缓冲改成原地 push 后，`extent` 的 `useMemo` 还以 `frames` 数组身份为依赖；数组不再换引用，extent 永远停在首帧（或 null），capture 修好后仍然框选不出区间。
+
+修复：
+- 宿主 div 改用 `onPointerDownCapture / onPointerMoveCapture / onPointerUpCapture / onPointerCancelCapture`，并在 onPanDown 里用 `target.closest("button, input, select, textarea, a, .d32-wave-quote, .d32-wave-topright, .d32-wave-menu, .d32-wave-menu-shade, .d32-wave-brush, .d32-wave-ybar")` 排除控件，避免点按钮又进入平移。
+- `extent` 改为取首尾时间（帧按时间递增），依赖 `[frames, frameTick]`，缓冲原地追加也能重算。
+- 性能：`setCount` / `setLastRow` 限到 200 ms，普通 batch 的 `setDiag` 限到 500 ms（协议变化立即）；帧队列/backfill 改原地 push + 淘汰，不再每帧 concat 5 万引用；`waveCompact` 无协议筛选、无空洞时直接返回原数组，有空洞才惰性建 out；uPlot `setSeries` 按 hiddenKey 缓存。
+- 控件上补 `onPointerDown stopPropagation`，作为第二道保险。
+
+验收：
+- COM5 @115200，8 通道，188–209 Hz，缓冲到 50 000 帧；右上角按钮 → 拖拽出选区 → 点右上角或选区按钮都生成 `波形 253.30–916.70 s` 可删除芯片，title 带 8 通道统计与图片。
+- 180 帧采样：平均 18.4 ms/帧，p95 33.4 ms，max 50 ms，longtask 0（200 Hz 流 + 5 万帧缓冲）。
+- `node test/client-debug-units.test.mjs` 125 pass；全量 `node test/run-units.mjs` 1418 pass / 0 fail。
+- 新增回归断言：捕获阶段、控件排除、`[frames, frameTick]`。
+
+注意：桌面宿主在 19:21 启动，早于本轮构建；宿主缓存的是启动时的客户端模块。需要完全退出 DSH（含托盘/后台进程）再打开，才能加载新的 `lib/client.js`。
+
+## 三百六十六、波形初次空白：重连清空整段缓冲，x 轴被脏首帧拉成 0..epoch（S418）
+
+用户回报：打开串口后曲线全空，x 轴刻度挤在左侧并显示 500000000 级大数；底部其实已有 1157 帧，切出控制台再切入就恢复正常。
+
+取证（真 client + 真 host 桥，COM5 / 8801）：
+- 对照组布局正常：.d32-wave 与 .uplot 都是 491×395，.u-over 349×323，982 点 × 8 通道历史数据能正常画；因此不是首帧尺寸 2px 或 ResizeObserver 没跑。
+- 底部“丢弃 11000”是 sanitizeWaveRows 的 bad + backwards，表示通道数不符/非有限值/时间倒流，不是网络吞吐丢包。
+- useWaveStream 的 effect 依赖 [active, source, protocol, dt]；注释写“不清空”，但实际每次 effect 都执行 dataRef.current = { list: [], version: … }，随后服务端从索引 0 全量 backfill。resumeAt 算了却从未进请求 URL。
+- 初次连接可能早于串口泵就绪，先拿到空 backfill；dt 防抖/切页再触发一次重连时，画面正好落在“已清空、backfill 未到”的窗口。
+- x 轴 formatter 是 (tick - plotSelf.scales.x.min) / 1000；缓冲里只要有一帧 0/1970 的脏首帧，min≈0、max=epoch，所有点挤到最右边缘，刻度就变成 500000000 级别，视觉上就是白图。
+
+修复：
+- 流请求带 since=客户端最后一帧时刻；服务端 waveSnapshotSince 改成开区间（t <= since 跳过），重连只补缺口，不重发整段历史。
+- 只有 source/protocol 真变时才清本地帧；active 切页、dt 变化只重连，保留历史并把 lastTimeRef 接到旧末帧。
+- inferWaveChannels 在整批帧列数一致时允许把偏低的已知通道数补高（例如 meta 报 1、实际 9 列），避免整批被 sanitize 判成脏帧；反向不降高，防止几行状态文本把 8 通道压成 3。
+- meta 的 channels=0 不再覆盖已经确认的通道数：重连时泵可能还没解出帧，若把 8 清成 0，backfill 的 9 列帧就没有通道可画，首屏会一直空到下一批 batch。
+- extent 与 uPlot 的 x 轴加防御：跨度超过十年时忽略孤立的 0/1970 首帧，不让它把满量程拉成几十年。
+
+验收：
+- node test/client-debug-units.test.mjs 126 pass；全量 node test/run-units.mjs 1419 pass / 0 fail。
+- 新增回归：since 开区间、重连不清空、通道数补高。
+- 桌面宿主仍需完全退出后重开，服务端与客户端 bundle 才会一起更新。
+
+## 三百六十七、引用波形的统计按来源取桶（S419）
+
+用户框选 35.70–90.86 s 引用到对话，统计是 8 通道叠加；但 `/wave/range` 原先不读 `source`，`readWaveRange()` 默认取 `activeSource` 的桶。图来自一条流、统计可能来自另一条流（最后打开的那条）时，会出现“图对、数错”。
+
+修复：
+- `WaveRangeOptions` / `WaveRenderOptions` 增加 `source`；`readWaveRange` 用 `waveSnapshot(source)` / `waveStatus(source)`，PNG 渲染沿用同一个 source。
+- `/wave/range` 读 query `source`；客户端两处引用请求都带上当前 `waveStreamSource(waveCfg)`。不传 source 时保持旧行为（跟随 activeSource）。
+- 回归：activeSource 为 rtt 时，显式 `source=serial` 仍取串口桶；不传 source 仍跟随 activeSource。
+
+口径：`range.points` 是 8 通道抽稀后的点总数（受 maxTotalPoints 均分），不是时间帧数；`rawPoints` 才是窗口内原始帧数。
+
+## 三百六十八、框选几秒却引用出几十秒：选区按满量程换算（S420）
+
+用户反馈框选只有几秒，引用图却是 38.5 s。代码里 `quoteFrac` 是绘图区内的像素占比，但提交时用 `extent.t0 + total * q.a`，`total` 是整条历史的跨度，不是当前可见窗口（`winNow`）。放大后框选，跨度被放大成满量程比例，于是“选几秒、出几十秒”。
+
+修复：
+- 框选开始记录当前可见窗口；pointerup 时用 `win.t1 - win.t0` 把占比换成绝对 `quoteRange`。
+- 选区按钮与顶部引用按钮优先用 `quoteRange`；没有时按当前 `winNow` 回退，不再用满量程。
+- 选区带的绘制改为按 `quoteRange` 相对当前窗口定位，视图平移后仍跟着数据。
+- 回归：`test/wave-quote-range-units.test.mjs`。
+
+## 三百六十九、换来源后旧框选还留着：点一下可能复活旧选区（S421）
+
+S420 把选区存成绝对 `quoteRange` 之后，还有三处状态没收干净：换来源/协议时旧选区仍留在画布上；按下框选只清了 `quoteRange`，没清 `quoteFracRef`，点一下不拖动会拿旧比例重新算；顶部引用提交后 `quoteRange` 残留。
+
+修复：
+- 画布接收当前 `source`，来源或协议变化时清空 `quoteFrac` / `quoteRange` / 选区模式与 ref。
+- 按下框选时同时清 `quoteFrac` 与 `quoteFracRef`；提交后两套状态都清。
+- 选区按钮的兜底换算也改用当前可见窗口，不再回退到满量程。
+- 引用文案统一显示 `points / 原始 rawPoints`，避免把抽稀点数误读成帧数。
+- 回归：`test/client-debug-units.test.mjs` 增加 S421 断言；`node test/run-units.mjs` 1421 pass；`npm run test:pack` 与 `npm run test:size` 通过。
+
+## 三百七十、寄存器版工程的型号识别：没有 .ioc 也要能从工程描述取 MCU（S422）
+
+发布前用 `release-smoke-0112`（`route=register`，无 `.ioc`）跑全流程时发现：`stm32_flash` 的 probe-rs 预检和 `stm32_regs_read` 的 SVD 符号名都报“没有 Mcu.CPN”，退回 OpenOCD / 裸地址。根因是 `readIocCpn` 只扫 `.ioc`；寄存器版工程的型号只存在 `dsh-stm32.conf` 的 `mcu=`。
+
+修复：`readIocCpn` 扫完 `.ioc` 后回退 `readProjectConf(projectDir).mcu`；有 `.ioc` 时行为不变。
+
+验证：`release-smoke-0112` 上 `readIocCpn` → `STM32F103C8T6`、`resolveProjectSvd` `source=dfp`；全量 1422 pass（连续两次）。
+
+边界：没有 `.ioc` 且没有 `mcu=` 时仍按原逻辑退回 OpenOCD / 裸地址；会话里已加载的旧插件要重启 DSH 才会用新代码。
+

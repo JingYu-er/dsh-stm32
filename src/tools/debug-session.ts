@@ -229,6 +229,7 @@ export function registerDebugSession(ctx: DshContext): void {
       debugSessions.configure(ctx.subprocess, args.binDirs ?? []);
       const session = await debugSessions.start({
         projectDir,
+        backend: "auto",
         ...(args.elfPath === undefined ? {} : { elfPath: args.elfPath }),
         ...(args.port === undefined ? {} : { port: args.port }),
         ...(args.adapterSpeed === undefined ? {} : { adapterSpeed: args.adapterSpeed }),

@@ -9,7 +9,7 @@
 import { emitEvent } from "./event-bus.js";
 import { sha256OfPath } from "./artifacts.js";
 import { runBuild, type BuildReport } from "./build.js";
-import { runFlash, type FlashReport, type FlashRequest } from "./flash.js";
+import { runFlash, type FlashBackend, type FlashReport, type FlashRequest } from "./flash.js";
 import type { SubprocessService } from "../types.js";
 
 export interface PanelActionDeps {
@@ -30,6 +30,7 @@ export interface FlashFromPanelRequest {
   elfPath?: string;
   buildDir?: string;
   adapterSpeed?: number;
+  backend?: FlashBackend;
   allowNoDebug?: boolean;
 }
 
@@ -106,6 +107,7 @@ export async function flashFromPanel(deps: PanelActionDeps, request: FlashFromPa
   if (request.elfPath !== undefined) flashRequest.elfPath = request.elfPath;
   if (request.buildDir !== undefined) flashRequest.buildDir = request.buildDir;
   if (request.adapterSpeed !== undefined) flashRequest.adapterSpeed = request.adapterSpeed;
+  if (request.backend !== undefined) flashRequest.backend = request.backend;
   if (request.allowNoDebug === true) flashRequest.allowNoDebug = true;
   const report = await runFlash(deps.subprocess, flashRequest);
   emitEvent({

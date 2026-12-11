@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { findChipFact } from "../data/device-facts.js";
 import { debugBudgetForCore, readProjectFamily } from "../data/family.js";
 import { locateCubemxDb, readMcuFacts } from "./cubemx-db.js";
+import { readProjectConf } from "./project-conf.js";
 import { resolveSearchConfig } from "../data/search-roots.js";
 
 /** 一颗芯片能用多少比较器。 */
@@ -94,7 +95,8 @@ export function readIocCpn(projectDir: string): string {
       // 读不了就试下一个；没有可用的就回退默认预算（不让断点预算把调试挡在门外）。
     }
   }
-  return "";
+  // 寄存器版工程没有 .ioc；工程描述里的 mcu 是同一事实，probe-rs / SVD / 断点预算都应该能用。
+  return readProjectConf(projectDir).mcu.trim().toUpperCase();
 }
 
 /** 本次预算的来源（写入报告 notes，避免用户误认为 6/4 由插件编造）。 */

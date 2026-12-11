@@ -94,6 +94,14 @@ test("text: 行首 *名字: 前缀去掉", () => {
   assert.deepEqual(frames[0].ch, [1, 2, 3]);
 });
 
+test("text: 行首裸名字: 前缀也去掉（BLE 常见 adc:...）", () => {
+  const decoder = createTextDecoder();
+  const frames = decoder.push(enc("adc:18,10,10\n"), 10);
+  assert.equal(frames.length, 1);
+  assert.deepEqual(frames[0].ch, [18, 10, 10]);
+  assert.equal(decoder.stats().dropped, 0);
+});
+
 test("text: 坏 token 整行丢弃并计 dropped", () => {
   const decoder = createTextDecoder();
   const frames = decoder.push(enc("1,abc,3\n4,5,6\n"), 10);
@@ -435,5 +443,27 @@ test("切协议不清缓存，新旧两段按各自协议解释（S339）", () =
   assert.equal(segments[0].protocol, "text");
   hub.pushBytes(new TextEncoder().encode("1,2\n"), 1200);
   assert.equal(hub.take().length, 0, "新字节按二进制解，文本行不出帧");
+});
+
+test("S366：波形订阅按来源隔离，bt 与 serial 不串帧", async () => {
+  const bridge = await import("../lib/engine/wave-bridge.js");
+  bridge.resetWave("bt");
+  bridge.resetWave("serial");
+  const got = { bt: [], serial: [] };
+  const offBt = bridge.subscribeWave("bt", (frames) => got.bt.push(...frames));
+  const offSerial = bridge.subscribeWave("serial", (frames) => got.serial.push(...frames));
+  try {
+    bridge.pushWaveText("adc:1,2\n", "bt");
+    bridge.pushWaveText("adc:3,4\n", "serial");
+  } finally {
+    offBt();
+    offSerial();
+  }
+  assert.equal(got.bt.length, 1, "bt 订阅只收 bt 一帧");
+  assert.deepEqual(got.bt[0].ch, [1, 2]);
+  assert.equal(got.serial.length, 1, "serial 订阅只收 serial 一帧");
+  assert.deepEqual(got.serial[0].ch, [3, 4]);
+  bridge.resetWave("bt");
+  bridge.resetWave("serial");
 });
 

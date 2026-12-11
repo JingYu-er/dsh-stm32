@@ -135,8 +135,8 @@ export function registerFlash(ctx: DshContext): void {
         binDirs: { type: "array", items: { type: "string" }, description: "工具链目录候选，优先于默认值。" },
         backend: {
           type: "string",
-          enum: ["auto", "openocd", "cubeprogrammer"],
-          description: "烧录后端：auto（默认，openocd 失败后由 CubeProgrammer CLI 回退）/ openocd（只用 openocd）/ cubeprogrammer（直接走 STM32_Programmer_CLI，只认 ST-LINK）。",
+          enum: ["auto", "openocd", "probe-rs", "cubeprogrammer"],
+          description: "烧录后端：auto（默认，CMSIS-DAP/DAPLink 先用 probe-rs，否则 openocd，失败后由 CubeProgrammer CLI 回退）/ openocd（只用 openocd）/ probe-rs（只用 probe-rs，预检失败不回退）/ cubeprogrammer（直接走 STM32_Programmer_CLI，只认 ST-LINK）。",
         },
         envCheck: ENV_CHECK_SCHEMA,
       },
@@ -200,7 +200,7 @@ export function registerFlash(ctx: DshContext): void {
         ...(args.timeoutMs === undefined ? {} : { timeoutMs: args.timeoutMs }),
         ...(args.binDirs === undefined ? {} : { binDirs: args.binDirs }),
         ...(args.allowNoDebug === undefined ? {} : { allowNoDebug: args.allowNoDebug }),
-        ...(args.backend === "auto" || args.backend === "openocd" || args.backend === "cubeprogrammer" ? { backend: args.backend } : {}),
+        ...(args.backend === "auto" || args.backend === "openocd" || args.backend === "probe-rs" || args.backend === "cubeprogrammer" ? { backend: args.backend } : { backend: "auto" }),
         signal: exec.signal,
       });
       if (flashFactsNote !== "") report.notes.push(flashFactsNote);

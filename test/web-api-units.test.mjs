@@ -133,6 +133,20 @@ test("capabilitiesOf + summarizeProbe：四项能力按 id 组合，缺件走必
   assert.match(ready.message, /工具链就绪：7\/7 项可用/u);
 });
 
+test("handleWebApi：lsp/diagnostics 用 GET 也能通（S391）", async () => {
+  const box = tempEnv("lsp-diag");
+  const deps = { subprocess: fakeSubprocess, env: box.env };
+  const got = await handleWebApi({
+    method: "GET",
+    path: WEB_API_PREFIX + "/lsp/diagnostics",
+    query: { projectDir: box.dir },
+    deps,
+  });
+  assert.equal(got.status, 200);
+  assert.equal(got.body.ok, true);
+  assert.ok(Array.isArray(got.body.diagnostics), "要回 diagnostics 数组");
+});
+
 test("handleWebApi：GET /config 返回快照，方法不对 405", async () => {
   const box = tempEnv("dispatch");
   const deps = { subprocess: fakeSubprocess, env: box.env };
@@ -227,13 +241,16 @@ test("handleWebApi：探测与安装计划的入参校验在动手之前", async
   assert.match(String(badPkg.body.error), /不能以 - 开头/u);
 });
 
-test("WEB_API_PATHS：八十五条路由都在前缀下，且没有重复", () => {
-  assert.equal(WEB_API_PATHS.length, 85);
-  assert.equal(new Set(WEB_API_PATHS).size, 85);
+test("WEB_API_PATHS：八十八条路由都在前缀下，且没有重复", () => {
+  assert.equal(WEB_API_PATHS.length, 88);
+  assert.equal(new Set(WEB_API_PATHS).size, 88);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/schematic/review"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/debug/session"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/debug/eval"), true);
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/bluetooth/devices"), true, "经典蓝牙虚拟串口扫描（S358）");
+  assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/bluetooth/ble/scan/start"), true, "BLE 实时扫描启动（S374）");
+  assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/bluetooth/ble/scan/status"), true, "BLE 实时扫描状态（S374）");
+  assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/bluetooth/ble/scan/stop"), true, "BLE 实时扫描停止（S374）");
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/layout"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/static"), true, "编辑器内核从静态路由取（S249）");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/wave/stream"), true, "波形增量流（S292）");
@@ -543,6 +560,36 @@ test("GET /files 与 /file：文件树剪掉构建产物，代码区只读工程
     deps,
   });
   assert.equal(missing.status, 400);
+
+  /* S403：调试单步进入工程外源码时只读打开；写接口永远不认 external。 */
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-web-outside-"));
+  const outsideFile = path.join(outsideDir, "ieee754-sf.S");
+  fs.writeFileSync(outsideFile, "/* libgcc */\n  .syntax unified\n", "utf8");
+  const external = await handleWebApi({
+    method: "GET",
+    path: WEB_API_PREFIX + "/file",
+    query: { projectDir: dir, file: outsideFile, external: "1" },
+    deps,
+  });
+  assert.equal(external.status, 200);
+  assert.equal(external.body.file.lines[1].text, "  .syntax unified");
+  const outsideRejected = await handleWebApi({
+    method: "GET",
+    path: WEB_API_PREFIX + "/file",
+    query: { projectDir: dir, file: outsideFile },
+    deps,
+  });
+  assert.equal(outsideRejected.status, 400, "不带 external 的绝对路径仍然拒绝");
+  const externalWrite = await handleWebApi({
+    method: "POST",
+    path: WEB_API_PREFIX + "/file",
+    query: { projectDir: dir, external: "1" },
+    body: JSON.stringify({ file: outsideFile, text: "x" }),
+    deps,
+  });
+  assert.equal(externalWrite.status, 400);
+  assert.match(externalWrite.body.error, /只读/u);
+  fs.rmSync(outsideDir, { recursive: true, force: true });
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -1627,12 +1674,12 @@ test("IPC 输出解析：取最后一行 JSON，忽略 KiCad 的告警（S153）
 
 test("协议要从连接上带到总线，否则切协议解码器不换（S334）", async () => {
   const api = fs.readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
-  assert.ok(api.includes('options: { dt?: number; source?: string; protocol?: string }'), "openWaveStream 收 protocol");
+  assert.ok(api.includes('options: { dt?: number; source?: string; protocol?: string; since?: number }'), "openWaveStream 收 protocol 与 since");
   assert.ok(api.includes('if (options.protocol === "text" || options.protocol === "binary"'), "只接受四种合法协议");
   assert.ok(api.includes('setWaveProtocol(options.protocol, asWaveSource(options.source))'), "设到总线上");
   const routes = fs.readFileSync(new URL("../src/engine/web-routes.ts", import.meta.url), "utf8");
   assert.ok(routes.includes('url.query.protocol'), "路由读查询串里的 protocol");
-  assert.ok(routes.includes("{ dt: Number.isFinite(dt) ? dt : 50, source, protocol }"), "路由把 protocol 传下去");
+  assert.ok(routes.includes("{ dt: Number.isFinite(dt) ? dt : 50, source, protocol, since: Number.isFinite(since) ? since : 0 }"), "路由把 protocol 与 since 传下去");
 });
 
 test("一帧都解不出时也要把文本行送给控制台（S337）", () => {

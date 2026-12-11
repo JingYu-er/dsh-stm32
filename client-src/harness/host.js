@@ -1,6 +1,8 @@
 /* 真后端桥：先存下浏览器原生 fetch / EventSource，real=1 时恢复（S389）。 */
 window.__realFetch = window.fetch.bind(window);
 window.__realEventSource = window.EventSource;
+/* real=1 时要在 client.js 启动之前就换回原生实现，否则首屏挂载会先接上假流（S389）。 */
+const harnessRealMode = new URLSearchParams(window.location.search).get("real") === "1";
 /*
  * 真实渲染对照装置（S263）：在普通浏览器里把 client/client.js 当成宿主插件加载一次。
  *
@@ -212,9 +214,9 @@ const answer = (url, requestBody) => {
   if (path === "/status") {
     return {
       ok: true,
-      version: "0.1.11",
-      routes: 55,
-      self: { version: "0.1.11", libMtimeMs: 0, startedAt: 0, routeCount: 55 },
+      version: "0.1.12",
+      routes: 85,
+      self: { version: "0.1.12", libMtimeMs: 0, startedAt: 0, routeCount: 85 },
       project: { dir: "D:/work/demo" },
       session: { active: false },
       toolchain: { available: true },
@@ -519,6 +521,11 @@ script.onload = () => {
   if (view === undefined) throw new Error("没有注册 conversation.view");
   /* real=1 时可从 ?session= 传真实会话 id，服务端据此解析工作目录（S390）。 */
   const sessionId = new URLSearchParams(window.location.search).get("session") || "session-harness";
+  /* 对话区按 DOM 上的 data-conversation-session 订阅事件流（client.js:10230）；装置里那份写死成
+     session-harness，不跟着 ?session= 改就会订阅到不存在的会话，界面上报 HTTP 503（S391）。 */
+  document.querySelectorAll("[data-conversation-session]").forEach((el) => {
+    el.setAttribute("data-conversation-session", sessionId);
+  });
   const props = view.definition.inject === undefined ? {} : view.definition.inject(sessionId);
   /* 真宿主由会话注入 cwd/projectDir；装置里补一份，才能验到诊断这类依赖工程根的功能。 */
   if (props !== null && typeof props === "object" && typeof props.projectDir !== "string") props.projectDir = "D:/work/demo";
@@ -540,10 +547,14 @@ script.onload = () => {
     document.head.appendChild(link);
   }, 120);
 };
+if (harnessRealMode) {
+  window.fetch = window.__realFetch;
+  window.EventSource = window.__realEventSource;
+}
 document.head.appendChild(script);
 
 /* 事件流桩：让通道页的收发控制台有东西可看（真实宿主由 /events SSE 提供）。 */
-if (true) {
+if (!harnessRealMode) {
   let seq = 90000;
   window.EventSource = class {
     constructor() {

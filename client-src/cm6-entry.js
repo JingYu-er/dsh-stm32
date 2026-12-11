@@ -30,8 +30,18 @@ import {
   lineNumbers,
   highlightActiveLine,
   highlightActiveLineGutter,
+  Decoration,
+  ViewPlugin,
+  WidgetType,
+  GutterMarker,
+  gutterLineClass,
 } from "@codemirror/view";
-import { EditorState } from "@codemirror/state";
+import {
+  EditorState,
+  StateField,
+  StateEffect,
+  RangeSetBuilder,
+} from "@codemirror/state";
 import {
   history,
   historyKeymap,
@@ -86,6 +96,16 @@ export const cm6 = {
   HighlightStyle,
   tags,
   indentUnit,
+  /* S395：语言服务的装饰层（同一符号高亮、语义着色）要用到这几个；以前没导出，客户端只能用 DOM 遮罩。 */
+  Decoration,
+  StateField,
+  StateEffect,
+  RangeSetBuilder,
+  ViewPlugin,
+  WidgetType,
+  /* S400：调试断点/当前执行行要画在行号槽里。 */
+  GutterMarker,
+  gutterLineClass,
 };
 
 /** Factory form: returns the very same object the global exposes. */

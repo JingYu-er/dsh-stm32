@@ -50,7 +50,7 @@ import { dumpRtt, rttStatus, startRttRaw, stopRttRaw } from "./rtt.js";
 import { probeRsAvailability, probeRsStatus, startProbeRsRtt, stopProbeRsRtt } from "./probe-rs.js";
 import { BACKEND_DESCRIPTORS } from "./backends/registry.js";
 import { installClangd, lspStatus } from "./lsp.js";
-import { lspDiagnostics, lspRequest, stopLsp } from "./lsp-client.js";
+import { lspDiagnostics, lspRequest, lspServerCapabilities, stopLsp } from "./lsp-client.js";
 import { applyWorkspaceEdit } from "./lsp/apply.js";
 import { agentOfSession } from "./session-context.js";
 import {
@@ -72,7 +72,7 @@ import { readIocSync } from "./ioc-sync.js";
 import { addWatches, clearWatches, listWatches, removeWatches } from "./watch-admin.js";
 import { buildFromPanel, flashFromPanel } from "./panel-actions.js";
 import { readSourceSlice } from "./source-slice.js";
-import { listProjectFiles, readProjectFile, readProjectFileRaw, writeProjectFile } from "./file-tree.js";
+import { listProjectFiles, readExternalFile, readProjectFile, readProjectFileRaw, writeProjectFile } from "./file-tree.js";
 import { readProbeInfo } from "./probe-info.js";
 import { debugSessions } from "./debug-session.js";
 import { readSvdTree } from "./svd-tree.js";
@@ -95,7 +95,7 @@ import { cacheBytes, datasheetCacheDir } from "./datasheet/store.js";
 import { findIocFile } from "./generate.js";
 import type { SubprocessService } from "../types.js";
 import { handleChatApi, type ChatDeps } from "./chat-api.js";
-import { scanBleDevices } from "./bluetooth-ble.js";
+import { bleScanStatus, scanBleDevices, startBleScan, stopBleScan } from "./bluetooth-ble.js";
 import { btConnect, btDisconnect, btStatus } from "./bluetooth-ble-client.js";
 import { closeWifi, openWifi, wifiStatus } from "./wifi.js";
 
@@ -607,6 +607,9 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/serial/ports",
   WEB_API_PREFIX + "/bluetooth/devices",
   WEB_API_PREFIX + "/bluetooth/ble/scan",
+  WEB_API_PREFIX + "/bluetooth/ble/scan/start",
+  WEB_API_PREFIX + "/bluetooth/ble/scan/status",
+  WEB_API_PREFIX + "/bluetooth/ble/scan/stop",
   WEB_API_PREFIX + "/bluetooth/ble/connect",
   WEB_API_PREFIX + "/bluetooth/ble/disconnect",
   WEB_API_PREFIX + "/bluetooth/ble/status",
@@ -914,6 +917,7 @@ export async function handleWebApi(input: {
     path === WEB_API_PREFIX + "/rtt/status" ||
     path === WEB_API_PREFIX + "/watch" ||
     path === WEB_API_PREFIX + "/bluetooth/ble/scan" ||
+  path === WEB_API_PREFIX + "/bluetooth/ble/scan/status" ||
   path === WEB_API_PREFIX + "/bluetooth/ble/disconnect" ||
   path === WEB_API_PREFIX + "/bluetooth/ble/status" ||
     path === WEB_API_PREFIX + "/bluetooth/devices" ||
@@ -923,6 +927,9 @@ export async function handleWebApi(input: {
     path === WEB_API_PREFIX + "/ecad/impedance" ||
     path === WEB_API_PREFIX + "/schematic/edit" ||
     path === WEB_API_PREFIX + "/schematic/sync" ||
+  path === WEB_API_PREFIX + "/lsp/status" ||
+  /* 只读，但按 needsBody 走会被通用动词门挡成 405（S391）：面板一直用 GET 拉诊断。 */
+  path === WEB_API_PREFIX + "/lsp/diagnostics" ||
   path === WEB_API_PREFIX + "/lsp/request" ||
   path === WEB_API_PREFIX + "/lsp/apply-workspace-edit" ||
   path === WEB_API_PREFIX + "/lsp/stop" ||
@@ -1043,7 +1050,10 @@ export async function handleWebApi(input: {
           ? parsed.value["file"]
           : "";
     if (file.trim() === "") return fail(400, "file 不能为空");
+    /* S403：调试单步进入 libgcc/CMSIS 这类工程外源码时，只读打开；写接口永远不认 external。 */
+    const external = String(query["external"] ?? "") === "1";
     if (method === "POST") {
+      if (external) return fail(400, "工程外文件只读，不能保存");
       const text = typeof parsed.value["text"] === "string" ? parsed.value["text"] : null;
       if (text === null) return fail(400, "text 必须是字符串");
       // 客户端带上「我读到的那份」的指纹：磁盘被别处改过就不许盲写（S279）。
@@ -1052,7 +1062,7 @@ export async function handleWebApi(input: {
       if (!written.ok) return fail(400, written.error);
       return ok({ write: written.write });
     }
-    const read = readProjectFile(projectDir, file);
+    const read = external ? readExternalFile(file) : readProjectFile(projectDir, file);
     if (!read.ok) return fail(400, read.error);
     return ok({ file: read.file });
   }
@@ -1167,13 +1177,16 @@ export async function handleWebApi(input: {
       label: item.label,
       capabilities: item.capabilities,
       available: item.id === "openocd" ? true : item.id === "probe-rs" ? prs.available : false,
-      detail: item.id === "probe-rs" ? (prs.available ? "probe-rs " + prs.version : "未安装 probe-rs（cargo install probe-rs-tools）") : item.id === "openocd" ? "内置实现" : "未接入",
+      detail: item.id === "probe-rs" ? (prs.available ? "probe-rs " + prs.version + "（DAPLink 已验证；trace/monitor 不支持）" : "未安装 probe-rs（cargo install probe-rs-tools）") : item.id === "openocd" ? "内置实现；trace/monitor 可用" : "未接入",
     }));
     return ok({ backends: items, preferred: preferredBackend });
   }
   if (path === WEB_API_PREFIX + "/lsp/status") {
-    const projectDir = typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : process.cwd();
-    return ok({ lsp: lspStatus(projectDir) });
+    /* GET 带 query、POST 带 body：两种都认（面板语言服务卡用 GET）。 */
+    const fromQuery = typeof query["projectDir"] === "string" ? query["projectDir"] : "";
+    const fromBody = typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "";
+    const projectDir = fromQuery !== "" ? fromQuery : fromBody !== "" ? fromBody : process.cwd();
+    return ok({ lsp: lspStatus(projectDir), capabilities: lspServerCapabilities(projectDir) });
   }
   if (path === WEB_API_PREFIX + "/lsp/request") {
     if (method !== "POST") return fail(405, "lsp/request 只接受 POST");
@@ -1198,8 +1211,8 @@ export async function handleWebApi(input: {
     return ok({ files: out.files, skipped: out.skipped });
   }
   if (path === WEB_API_PREFIX + "/lsp/diagnostics") {
-    if (method !== "GET") return fail(405, "lsp/diagnostics 只接受 GET");
-    const projectDir = String(query["projectDir"] ?? "").trim();
+    /* 面板按 GET 拉诊断；以前 GET 会被通用动词门挡成 405，现按双动词处理（S391）。 */
+    const projectDir = String(query["projectDir"] ?? parsed.value?.projectDir ?? "").trim();
     if (projectDir === "") return fail(400, "需要 projectDir");
     return ok({ diagnostics: lspDiagnostics(projectDir) });
   }
@@ -1220,7 +1233,7 @@ export async function handleWebApi(input: {
     const id = String(parsed.value.id ?? "");
     if (id !== "auto" && id !== "openocd" && id !== "probe-rs") return fail(400, "id 必须是 auto / openocd / probe-rs");
     preferredBackend = id;
-    return ok({ backends: { preferred: preferredBackend, note: "后端在下次开会话时生效" } });
+    return ok({ backends: { preferred: preferredBackend, note: "后端在下次开会话或烧录时生效" } });
   }
   if (path === WEB_API_PREFIX + "/build") {
     // 人在面板上点构建：不经过模型，但结果按同一种事件写进时间线。
@@ -1253,10 +1266,16 @@ export async function handleWebApi(input: {
     const adapterSpeed = typeof parsed.value.adapterSpeed === "number" && Number.isFinite(parsed.value.adapterSpeed)
       ? parsed.value.adapterSpeed
       : undefined;
+    const requestedBackend = parsed.value.backend === "openocd" || parsed.value.backend === "probe-rs" || parsed.value.backend === "auto"
+      ? parsed.value.backend
+      : preferredBackend;
+    /* 烧录要独占探针：正在调试就先自动收掉会话，不让 gdb/openocd 继续占着。 */
+    await debugSessions.stop("面板烧录前自动关闭");
     const report = await flashFromPanel(
       { subprocess: input.deps.subprocess, env: envOf(input.deps) },
       {
         projectDir,
+        backend: requestedBackend,
         ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
         ...(parsed.value.allowNoDebug === true ? { allowNoDebug: true } : {}),
       },
@@ -1759,13 +1778,16 @@ export async function handleWebApi(input: {
     return ok({ debug: { ...debugSessions.status(), stopped: stopped.stopped, message: stopped.message } });
   }
   if (path === WEB_API_PREFIX + "/debug/session") {
-    // 面板上的「调试」按钮：开一个短租约会话（空闲 2 分钟自动关），不烧录、不复位。
+    // 面板上的「调试」按钮：开一个页面会话；页面每分钟续租，空闲 5 分钟或总时长 12 小时才关。
     const projectDir = typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "";
     if (projectDir === "") return fail(400, "缺少 projectDir");
     if (rttStatus().running || probeRsStatus().active) {
       return fail(409, "RTT 正在占用探针：先到「通道」页把 RTT 关掉，再开调试会话");
     }
-    const started = await debugSessions.start({ projectDir: projectDir, idleTtlMs: 120000 });
+    /* S401：面板直接开会话时也要把 subprocess 服务交给会话管理器；以前只有工具层/命令层 configure，
+     * 所以从面板点「调试」永远得到「没开会话：插件未就绪」。 */
+    debugSessions.configure(input.deps.subprocess, configSnapshot(env).binDirs);
+    const started = await debugSessions.start({ projectDir: projectDir, backend: preferredBackend, idleTtlMs: 5 * 60_000, hardTtlMs: 12 * 60 * 60_000 });
     return ok({ debug: { ...debugSessions.status(), message: started.message } });
   }
   if (path === WEB_API_PREFIX + "/debug/eval") {
@@ -1825,6 +1847,19 @@ export async function handleWebApi(input: {
     const seconds = Number(query["seconds"] ?? 6);
     const scanned = await scanBleDevices({ seconds: Number.isFinite(seconds) ? seconds : 6, env });
     return ok({ bluetoothBle: scanned });
+  }
+  if (path === WEB_API_PREFIX + "/bluetooth/ble/scan/start") {
+    if (method !== "POST") return fail(405, "bluetooth/ble/scan/start 只接受 POST");
+    const raw = Number(parsed.value["seconds"] ?? 20);
+    const started = startBleScan({ seconds: Number.isFinite(raw) ? raw : 20, env });
+    return ok({ bluetoothBle: started });
+  }
+  if (path === WEB_API_PREFIX + "/bluetooth/ble/scan/status") {
+    return ok({ bluetoothBle: bleScanStatus() });
+  }
+  if (path === WEB_API_PREFIX + "/bluetooth/ble/scan/stop") {
+    if (method !== "POST") return fail(405, "bluetooth/ble/scan/stop 只接受 POST");
+    return ok({ bluetoothBle: stopBleScan() });
   }
   if (path === WEB_API_PREFIX + "/bluetooth/ble/connect") {
     if (method !== "POST") return fail(405, "bluetooth/ble/connect 只接受 POST");
@@ -1937,11 +1972,12 @@ export async function handleWebApi(input: {
     return ok({ capabilities: serialCapabilities() });
   }
   if (path === WEB_API_PREFIX + "/wave/status") {
-    return ok({ wave: waveStatus() });
+    return ok({ wave: waveStatus(asWaveSource(query["source"])) });
   }
   if (path === WEB_API_PREFIX + "/wave/reset") {
-    resetWave();
-    return ok({ wave: waveStatus() });
+    const source = asWaveSource(parsed.value["source"] ?? query["source"]);
+    resetWave(source);
+    return ok({ wave: waveStatus(source) });
   }
   if (path === WEB_API_PREFIX + "/wave/range") {
     const numberOr = (value: unknown): number | undefined => {
@@ -1952,7 +1988,9 @@ export async function handleWebApi(input: {
       .split(",")
       .map((item) => Number(item.trim()))
       .filter((item) => Number.isFinite(item) && item > 0);
+    const rangeSource = query["source"] === undefined ? undefined : asWaveSource(query["source"]);
     const range = readWaveRange({
+      source: rangeSource,
       from: numberOr(query["from"]),
       to: numberOr(query["to"]),
       channels: channelList.length > 0 ? channelList : undefined,
@@ -1964,6 +2002,7 @@ export async function handleWebApi(input: {
     const payload: Record<string, unknown> = { range };
     if (wantRender) {
       const rendered = renderWavePng({
+        source: rangeSource,
         from: range.from,
         to: range.to,
         channels: channelList.length > 0 ? channelList : undefined,
@@ -2025,14 +2064,15 @@ export async function handleWebApi(input: {
         return ok({ ok: true, wave: waveStatus(), notes });
       }
       case "clear": {
-        resetWave();
-        return ok({ ok: true, wave: waveStatus(), notes });
+        const source = asWaveSource(parsed.value["source"]);
+        resetWave(source);
+        return ok({ ok: true, wave: waveStatus(source), notes });
       }
       /* setSource 现在真生效：每个来源一份桶，切走不清空（S357）。 */
       case "setSource": {
         const source = typeof parsed.value.source === "string" ? parsed.value.source : "";
-        if (source !== "serial" && source !== "rtt") {
-          return fail(400, "source 只能是 serial 或 rtt");
+        if (source !== "serial" && source !== "rtt" && source !== "wifi" && source !== "bt") {
+          return fail(400, "source 只能是 serial / rtt / wifi / bt");
         }
         setActiveSource(source);
         return ok({ ok: true, source: activeSourceOf(), wave: waveStatus(source), notes });
@@ -2188,9 +2228,10 @@ function asWaveSource(value: unknown): "serial" | "rtt" | "wifi" | "bt" {
 /** 单批最多推多少帧：太大浏览器解析不过来，太小 SSE 帧数过多。 */
 const WAVE_BATCH_MAX = 2000;
 
-export function openWaveStream(request: any, response: any, options: { dt?: number; source?: string; protocol?: string } = {}): () => void {
+export function openWaveStream(request: any, response: any, options: { dt?: number; source?: string; protocol?: string; since?: number } = {}): () => void {
   const raw = typeof options.dt === "number" && Number.isFinite(options.dt) ? options.dt : 50;
   const dt = Math.min(WAVE_DT_MAX, Math.max(WAVE_DT_MIN, Math.round(raw)));
+  const since = typeof options.since === "number" && Number.isFinite(options.since) ? Math.max(0, options.since) : 0;
   let closed = false;
   let buffered: WaveFrame[] = [];
   /* 协议由连接带上（S334）：此前查询串里的 protocol 被忽略，切协议后解码器没换，
@@ -2243,6 +2284,7 @@ export function openWaveStream(request: any, response: any, options: { dt?: numb
     });
   }
   const streamSource = asWaveSource(options.source);
+  setActiveSource(streamSource);
   if (typeof response.write === "function") response.write(": connected\n\n");
   /* 每个来源一份桶（S357）：打开的是哪个来源，就用哪个桶的元信息与历史。 */
   const streamStatus = waveStatus(streamSource);
@@ -2250,13 +2292,13 @@ export function openWaveStream(request: any, response: any, options: { dt?: numb
   write({ type: "meta", source: streamSource, channels: snapshot.channels, dt, protocol: streamStatus.protocol, pumpError: streamStatus.error, pumping: streamStatus.pumping, offset: streamStatus.offset });
   /* 连上先补一段历史：切页回来不该从零开始（S330）。容量就是面板的缓冲上限。 */
   {
-    const backfill = waveSnapshotSince(0, streamStatus.capacity || 50000, streamSource);
+    const backfill = waveSnapshotSince(since, streamStatus.capacity || 50000, streamSource);
     if (backfill.series.length > 0) {
       write({ type: "backfill", source: streamSource, channels: backfill.channels, dt: backfill.dt, frames: backfill.series, protocol: backfill.protocol });
     }
   }
   let sentLineSeq = 0;
-  const unsubscribe = subscribeWave((frames) => {
+  const unsubscribe = subscribeWave(streamSource, (frames) => {
     buffered = buffered.concat(frames);
   });
   const timer = setInterval(() => {

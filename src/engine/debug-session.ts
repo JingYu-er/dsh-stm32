@@ -45,6 +45,8 @@ import { chooseOpenocdTarget, readProjectFamily } from "../data/family.js";
 import { findProjectConfig, toOpenOcdPath } from "./flash.js";
 import { liveProbeChoice, openocdTransportArgs } from "./doctor.js";
 import { resolveToolIn } from "./probe.js";
+import { buildProbeRsGdbArgs, probeRsPreflight, resolveProbeRsBinary } from "./probe-rs.js";
+import type { ProbeRsPreflight } from "./probe-rs.js";
 import { runCapture } from "./subprocess-runner.js";
 import { waitForListening } from "./debug.js";
 
@@ -61,6 +63,8 @@ export interface SessionStartRequest {
   hardTtlMs?: number;
   /** 起会话时对目标做什么：none=不动、halt=复位并停住、run=复位并运行。 */
   reset?: "none" | "halt" | "run";
+  /** 后端偏好：auto=probe-rs（仅 CMSIS-DAP/DAPLink）优先、openocd、probe-rs。 */
+  backend?: "auto" | "openocd" | "probe-rs";
   /**
    * B4：这次会话打算用的断点（"main" / "watch:g_count"）。
    * 会话本身不跨 gdb 进程保存断点，但预算要在起会话之前校验——超限直接不占探针。
@@ -93,6 +97,10 @@ export interface SessionReport {
   watchpoints: BreakpointQuota;
   /** 启动这条会话的 agent id（S91）：Web 面板据此判断这条会话能不能看到它。空串表示未知。 */
   owner: string;
+  /** 实际使用的后端；P0 报告没有该字段时按 openocd 理解。 */
+  backend?: "openocd" | "probe-rs";
+  /** 选择后端的真实原因（auto 回退时尤其要显示）。 */
+  backendNote?: string;
   errors: string[];
   message: string;
 }
@@ -226,6 +234,9 @@ interface InternalSession {
   projectDir: string;
   elfPath: string;
   port: number;
+  backend: "openocd" | "probe-rs";
+  chip: string;
+  backendNote: string;
   /** openocd 的 Tcl RPC 端口（从启动日志里解析；0＝没解析到，快路径回退 gdb）。 */
   tclPort: number;
   /** 起会话时用的 openocd 配置（空串＝回退默认 interface/target）。 */
@@ -265,6 +276,44 @@ const TCL_PORT_SETTLE_MS = 120;
 const MI_STOP_WAIT_MS = 3_000;
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+/** 等 probe-rs 的 gdb server 监听 TCP；不依赖 openocd 的日志格式。 */
+async function waitForProbeRsGdb(
+  handle: ProcessHandle,
+  port: number,
+  timeoutMs: number,
+  onText?: (text: string) => void,
+): Promise<{ ok: boolean; text: string }> {
+  const startedAt = Date.now();
+  let outOffset = 0;
+  let errOffset = 0;
+  let text = "";
+  const drain = (): void => {
+    for (const [reader, key] of [[handle.collected.stdout, "out"], [handle.collected.stderr, "err"]] as const) {
+      if (reader === undefined) continue;
+      const chunk = reader.readFrom(key === "out" ? outOffset : errOffset);
+      if (key === "out") outOffset = chunk.nextOffset;
+      else errOffset = chunk.nextOffset;
+      if (chunk.text === "") continue;
+      text += chunk.text;
+      onText?.(chunk.text.trim());
+    }
+  };
+  while (Date.now() - startedAt < timeoutMs) {
+    drain();
+    // 不能靠 TCP 连接探活：probe-rs 会把这次连接当成一个 GDB 客户端，
+    // 随后立刻断开可能让会话进入 no-inferior 状态（实测 continue 报 program is not being run）。
+    if (/Firing up GDB stub|GDB stub .*127\.0\.0\.1|listening on port/iu.test(text)) return { ok: true, text };
+    const exited = await Promise.race([handle.done.then(() => true), sleep(180).then(() => false)]);
+    if (exited) {
+      drain();
+      return { ok: false, text };
+    }
+  }
+  drain();
+  return { ok: false, text };
+}
+
 
 /** 把 "0x4001100c" / "4001100C" 统一成 8 位小写 0x 形式；解析不了返回 null。 */
 export function normalizeHexAddress(text: string): string | null {
@@ -429,8 +478,9 @@ export class DebugSessionManager {
       configFile: session.configFile,
       elfPath: session.elfPath, startedAt: session.startedAt, idleTtlMs: session.idleTtlMs,
       hardTtlMs: session.hardTtlMs, remainingMs: this.remainingMs(session),
-      breakpoints: session.breakpoints, watchpoints: session.watchpoints, owner: session.owner, errors: [],
-      message: "调试会话进行中（端口 " + String(session.port) + "，剩余 " + String(Math.ceil(this.remainingMs(session) / 1000)) + " s）",
+      breakpoints: session.breakpoints, watchpoints: session.watchpoints, owner: session.owner,
+      backend: session.backend, backendNote: session.backendNote, errors: [],
+      message: "调试会话进行中（" + session.backend + "，端口 " + String(session.port) + "，剩余 " + String(Math.ceil(this.remainingMs(session) / 1000)) + " s）",
     };
   }
 
@@ -500,14 +550,38 @@ export class DebugSessionManager {
 
     const projectDir = request.projectDir;
     const config: SearchConfig = resolveSearchConfig(process.env, request.binDirs === undefined ? {} : { binDirs: request.binDirs });
-    const openOcd = await resolveToolIn(subprocess, ["openocd"], config.binDirs);
-    if (openOcd === null) return emptyReport(["找不到 openocd（先跑 stm32_doctor）"], "没开会话：找不到 openocd");
 
     // 符号表在这里解析：调用方（工具层、e2e、以后可能的 CLI）都不用自己找 .elf。
     const elfPath = request.elfPath !== undefined && request.elfPath !== ""
       ? request.elfPath
       : (resolveElfPath(projectDir, {}) ?? "");
     const port = request.port ?? (await pickPort(3333));
+
+    // probe-rs 主路径：本轮只对 CMSIS-DAP/DAPLink 自动启用；显式 probe-rs 不做探针种类限制。
+    // 内部默认 OpenOCD：probe-session/Tcl、RTT 等老路径直接调 start；
+    // 面板、工具与命令等用户入口显式传 auto 才启用 probe-rs 优先。
+    const requestedBackend = request.backend ?? "openocd";
+    let backendNote = "";
+    if (requestedBackend !== "openocd") {
+      const preflight = await probeRsPreflight(projectDir);
+      if (preflight.ok && (requestedBackend === "probe-rs" || preflight.dapLink)) {
+        const started = await this.startProbeRs(
+          request, preflight, projectDir, elfPath, port, config.binDirs,
+          quotaOf(plan.used.code, plan.budget.code), quotaOf(plan.used.data, plan.budget.data),
+          requestedBackend === "auto" ? "自动选择：probe-rs（CMSIS-DAP/DAPLink）" : "用户指定 probe-rs",
+        );
+        if (started.ok || requestedBackend === "probe-rs") return started;
+        backendNote = "probe-rs 启动失败（" + started.message + "），改用 OpenOCD";
+      } else if (requestedBackend === "probe-rs") {
+        return emptyReport([preflight.reason], "没开会话：" + preflight.reason);
+      } else {
+        backendNote = "probe-rs 未入选（" + (preflight.ok ? "探针不是 CMSIS-DAP/DAPLink" : preflight.reason) + "），改用 OpenOCD";
+      }
+    }
+
+    const openOcd = await resolveToolIn(subprocess, ["openocd"], config.binDirs);
+    if (openOcd === null) return emptyReport([backendNote, "找不到 openocd（先跑 stm32_doctor）"].filter((item) => item !== ""), "没开会话：找不到 openocd");
+
     const argv: string[] = [openOcd];
     const projectConfig = findProjectConfig(projectDir, request.configFile);
     if (projectConfig !== null) {
@@ -540,6 +614,9 @@ export class DebugSessionManager {
       projectDir,
       elfPath,
       port,
+      backend: "openocd",
+      chip: "",
+      backendNote,
       tclPort: 0,
       configFile: projectConfig ?? "",
       handle,
@@ -623,6 +700,76 @@ export class DebugSessionManager {
         + " 个硬件断点、观察点 " + String(plan.used.data) + "/" + String(plan.budget.data) + "（" + budgetInfo.note
         + "）；会话不跨 gdb 进程保存断点，实际停靠用 stm32_debug_eval 的 break <loc>",
     };
+  }
+
+
+  /** probe-rs gdb server：标准 GDB remote，后续 MI/断点/变量全部复用现有层。 */
+  private async startProbeRs(
+    request: SessionStartRequest,
+    preflight: ProbeRsPreflight,
+    projectDir: string,
+    elfPath: string,
+    port: number,
+    binDirs: string[],
+    breakpoints: BreakpointQuota,
+    watchpoints: BreakpointQuota,
+    backendNote: string,
+  ): Promise<SessionReport> {
+    const subprocess = this.subprocess;
+    if (subprocess === null) return emptyReport(["插件还没拿到 subprocess 服务"], "没开会话：插件未就绪");
+    const binary = resolveProbeRsBinary();
+    // UI 默认不传 reset；probe-rs 要断 main 必须复位停住，否则目标可能已经跑过 main。
+    const argv = buildProbeRsGdbArgs({
+      binary, chip: preflight.chip, port, elfPath,
+      ...(request.reset === undefined ? {} : { reset: request.reset }),
+      ...(request.adapterSpeed === undefined ? {} : { adapterSpeed: request.adapterSpeed }),
+    });
+    const handle = subprocess.spawn({
+      argv,
+      cwd: projectDir,
+      stdio: { stdin: "ignore", stdout: { maxBytes: 256 * 1024 }, stderr: { maxBytes: 256 * 1024 } },
+      graceMs: 2000,
+    });
+    const session: InternalSession = {
+      id: "dbg-" + String(Date.now()) + "-" + Math.random().toString(16).slice(2, 8),
+      projectDir, elfPath, port, backend: "probe-rs", chip: preflight.chip, backendNote,
+      tclPort: 0, configFile: "", handle,
+      startedAt: this.now(), lastUsedAt: this.now(),
+      idleTtlMs: request.idleTtlMs ?? DEFAULT_IDLE_TTL_MS,
+      hardTtlMs: request.hardTtlMs ?? DEFAULT_HARD_TTL_MS,
+      logText: "", binDirs, owner: request.owner ?? "",
+      breakpoints, watchpoints, mi: null,
+    };
+    const listening = await waitForProbeRsGdb(handle, port, 15_000, (text) => {
+      session.logText += text + "\n";
+      request.onProgress?.(text);
+    });
+    if (!listening.ok) {
+      handle.terminate();
+      await handle.waitForExit().catch(() => undefined);
+      const tail = listening.text.split(/\r\n|\r|\n/u).slice(-12).join("\n");
+      return emptyReport(
+        ["probe-rs gdb server 没有在 15 s 内监听 " + String(port), tail],
+        "没开会话：probe-rs 起不来",
+      );
+    }
+    this.current = session;
+    this.ensureSweeper();
+    const ready = this.status();
+    return {
+      ...ready,
+      message: ready.message + "；后端 probe-rs（" + preflight.chip + (backendNote === "" ? "" : "，" + backendNote) + "）",
+    };
+  }
+
+  /**
+   * probe-rs 的 gdb server 不打印 openocd 的 Listening 行，改为轮询 TCP 端口。
+   * 连一下就断开会让 probe-rs 记一条客户端连接，但不影响后续 gdb 连接。
+   */
+  /** 恢复目标：OpenOCD 走 monitor resume，probe-rs 走标准 -exec-continue。 */
+  private async resumeMi(session: InternalSession, mi: MiSession, timeoutMs: number): Promise<void> {
+    if (session.backend === "probe-rs") await mi.continueTarget(timeoutMs);
+    else await mi.console("monitor resume", timeoutMs);
   }
 
   /**
@@ -731,7 +878,10 @@ export class DebugSessionManager {
             miErrors.push("命令失败：" + normalized + "：" + String(result.record.data["msg"] ?? ""));
           }
         }
-        if (request.keepHalted !== true) await mi.console("monitor resume", request.timeoutMs ?? 30_000);
+        if (request.keepHalted !== true) {
+          if (session.backend === "probe-rs") await mi.continueTarget(request.timeoutMs ?? 30_000);
+          else await mi.console("monitor resume", request.timeoutMs ?? 30_000);
+        }
       } catch (error) {
         miErrors.push("MI 会话出错：" + (error instanceof Error ? error.message : String(error)));
       }
@@ -756,9 +906,11 @@ export class DebugSessionManager {
 
     const argv: string[] = [gdb, "-q", "-batch", "-nx", "-ex", "set confirm off", "-ex", "set pagination off"];
     if (session.elfPath !== "" && existsSync(session.elfPath)) argv.push("-ex", "file " + toOpenOcdPath(session.elfPath));
-    argv.push("-ex", "target extended-remote 127.0.0.1:" + String(session.port), "-ex", "monitor halt");
+    argv.push("-ex", "target extended-remote 127.0.0.1:" + String(session.port));
+    if (session.backend === "probe-rs") argv.push("-ex", "interrupt");
+    else argv.push("-ex", "monitor halt");
     for (const command of commands) argv.push("-ex", command);
-    if (request.keepHalted !== true) argv.push("-ex", "monitor resume");
+    if (request.keepHalted !== true && session.backend !== "probe-rs") argv.push("-ex", "monitor resume");
     argv.push("-ex", "detach");
 
     const outcome = await runCapture(subprocess, {
@@ -804,6 +956,7 @@ export class DebugSessionManager {
         ...(session.elfPath === "" ? {} : { elfPath: session.elfPath }),
         cwd: session.projectDir,
         timeoutMs: Math.max(3000, Math.min(timeoutMs, 30_000)),
+        monitorHalt: session.backend !== "probe-rs",
       });
       session.mi = mi;
       // 新 MI 进程里没有任何观察点：登记表里那些编号指向的旧进程已经没了，
@@ -946,7 +1099,7 @@ export class DebugSessionManager {
           });
         }
         if (wasRunning && request.resume !== false) {
-          await mi.console("monitor resume", timeout);
+          await this.resumeMi(session, mi, timeout);
           resumed = true;
         }
       } catch (caught) {
@@ -1051,7 +1204,7 @@ export class DebugSessionManager {
         if (registered.entry === null) { errors.push(registered.error); continue; }
         added.push(registered.entry);
       }
-      if (wasRunning) { await mi.console("monitor resume", timeout); resumed = true; }
+      if (wasRunning) { await this.resumeMi(session, mi, timeout); resumed = true; }
       session.lastUsedAt = this.now();
     } catch (caught) {
       errors.push("装观察点出错：" + (caught instanceof Error ? caught.message : String(caught)));
@@ -1094,7 +1247,7 @@ export class DebugSessionManager {
               errors.push("删观察点失败：#" + String(entry.id) + "（gdb #" + String(entry.gdbNumber) + "）：" + String(result.record.data["msg"] ?? ""));
             }
           }
-          if (wasRunning) { await mi.console("monitor resume", 20_000); resumed = true; }
+          if (wasRunning) { await this.resumeMi(session, mi, 20_000); resumed = true; }
           session.lastUsedAt = this.now();
         } catch (caught) {
           errors.push("删观察点出错：" + (caught instanceof Error ? caught.message : String(caught)));

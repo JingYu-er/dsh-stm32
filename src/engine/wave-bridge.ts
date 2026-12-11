@@ -79,7 +79,7 @@ export function activeSourceOf(): WaveSource {
   return activeSource;
 }
 
-const listeners = new Set<(frames: WaveFrame[]) => void>();
+const listeners = new Set<{ source: WaveSource; listener: (frames: WaveFrame[]) => void }>();
 
 /** 把字节按 UTF-8 切成整行；不是整行的尾巴留到下次。 */
 function feedLines(target: Bucket, bytes: Uint8Array): void {
@@ -107,18 +107,19 @@ function concatChunks(chunks: { bytes: Uint8Array }[]): Uint8Array {
   return merged;
 }
 
-function emit(frames: WaveFrame[]): void {
+function emit(source: WaveSource, frames: WaveFrame[]): void {
   if (frames.length === 0) return;
-  for (const listener of listeners) {
+  for (const entry of listeners) {
+    if (entry.source !== source) continue;
     try {
-      listener(frames);
+      entry.listener(frames);
     } catch {
       // 单个订阅者出错不影响其他订阅者。
     }
   }
 }
 
-function feedBucket(target: Bucket, read: { chunks: { offset: number; bytes: Uint8Array }[]; nextOffset: number; reset: boolean }): void {
+function feedBucket(target: Bucket, read: { chunks: { offset: number; bytes: Uint8Array }[]; nextOffset: number; reset: boolean }, source: WaveSource): void {
   if (read.reset === true) target.offset = 0;
   target.offset = read.nextOffset;
   if (read.chunks.length === 0) return;
@@ -127,7 +128,7 @@ function feedBucket(target: Bucket, read: { chunks: { offset: number; bytes: Uin
   target.hub.pushBytes(merged, Date.now());
   const frames = target.hub.take();
   if (frames.length > 0) target.pending.push(...frames);
-  emit(frames);
+  emit(source, frames);
 }
 
 async function pump(env: Record<string, string | undefined>): Promise<void> {
@@ -136,19 +137,19 @@ async function pump(env: Record<string, string | undefined>): Promise<void> {
   if (serialRead.ok !== true) serialTarget.error = serialRead.error ?? "读取串口字节失败";
   else {
     serialTarget.error = "";
-    feedBucket(serialTarget, serialRead);
+    feedBucket(serialTarget, serialRead, "serial");
   }
   /* WiFi 是进程内 socket，读失败只影响 wifi 桶。 */
   try {
     const rttRead = readRttRaw({ fromOffset: buckets.rtt.offset });
     buckets.rtt.error = "";
-    feedBucket(buckets.rtt, rttRead);
+    feedBucket(buckets.rtt, rttRead, "rtt");
     const btRead = readBtRaw({ fromOffset: buckets.bt.offset });
     buckets.bt.error = "";
-    feedBucket(buckets.bt, btRead);
+    feedBucket(buckets.bt, btRead, "bt");
     const wifiRead = readWifiRaw({ fromOffset: buckets.wifi.offset });
     buckets.wifi.error = "";
-    feedBucket(buckets.wifi, wifiRead);
+    feedBucket(buckets.wifi, wifiRead, "wifi");
   } catch (error) {
     buckets.wifi.error = error instanceof Error ? error.message : String(error);
   }
@@ -194,7 +195,8 @@ export function waveSnapshotSince(
   const rows: number[][] = [];
   for (let index = 0; index < count; index += 1) {
     const t = snapshot.t0 + index * snapshot.dt;
-    if (since > 0 && t < since) continue;
+    /* since 是「已经拿到的最后一帧时刻」：用闭区间会把这一帧再发一次，用开区间只补它之后的。 */
+    if (since > 0 && t <= since) continue;
     const row: number[] = [t];
     for (let channel = 0; channel < channels; channel += 1) {
       const column = snapshot.series[channel];
@@ -208,11 +210,12 @@ export function waveSnapshotSince(
   return { t0, dt: snapshot.dt, channels, protocol: target.protocol, series: kept };
 }
 
-/** 订阅增量帧；返回取消函数。 */
-export function subscribeWave(listener: (frames: WaveFrame[]) => void): () => void {
-  listeners.add(listener);
+/** 订阅某个来源的增量帧；返回取消函数。每个来源只收到自己桶里的帧。 */
+export function subscribeWave(source: WaveSource, listener: (frames: WaveFrame[]) => void): () => void {
+  const entry = { source: source, listener: listener };
+  listeners.add(entry);
   return () => {
-    listeners.delete(listener);
+    listeners.delete(entry);
   };
 }
 
@@ -251,7 +254,7 @@ export function pushWaveText(text: string, source: WaveSource = activeSource): v
   target.hub.pushBytes(bytes, Date.now());
   const frames = target.hub.take();
   if (frames.length > 0) target.pending.push(...frames);
-  emit(frames);
+  emit(source, frames);
 }
 
 export function waveLines(after: number, source: WaveSource = activeSource): { lines: string[]; next: number } {

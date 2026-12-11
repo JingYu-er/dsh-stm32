@@ -1,6 +1,6 @@
 import { deflateSync } from "node:zlib";
 
-import { waveSnapshot, waveStatus } from "../wave-bridge.js";
+import { waveSnapshot, waveStatus, type WaveSource } from "../wave-bridge.js";
 
 export interface WaveChannelStats {
   min: number;
@@ -33,6 +33,7 @@ export interface WaveRangeResult {
 }
 
 export interface WaveRangeOptions {
+  source?: WaveSource;
   from?: number;
   to?: number;
   channels?: number[];
@@ -127,8 +128,8 @@ export function decimate(times: number[], values: number[], budget: number): Wav
  * 想看更细就缩窗口，这是唯一的「全量」途径。
  */
 export function readWaveRange(options: WaveRangeOptions = {}): WaveRangeResult {
-  const snapshot = waveSnapshot();
-  const status = waveStatus();
+  const snapshot = waveSnapshot(options.source);
+  const status = waveStatus(options.source);
   const notes: string[] = [];
   const channels = Math.max(0, snapshot.channels);
   if (channels === 0) {

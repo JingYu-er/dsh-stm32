@@ -9,6 +9,7 @@ import {
   waveSnapshotSince,
   waveStatus,
 } from "../lib/engine/wave-bridge.js";
+import { readWaveRange } from "../lib/engine/wave/range.js";
 
 test("每个来源一份桶：切走不清空，切回来数据与行都还在（S357）", () => {
   resetWave("serial");
@@ -36,6 +37,11 @@ test("每个来源一份桶：切走不清空，切回来数据与行都还在�
 
   setActiveSource("rtt");
   assert.equal(waveStatus().source, "rtt", "setSource 要真的切换当前来源");
+  const serialRange = readWaveRange({ source: "serial", stats: true });
+  assert.ok(serialRange.rawPoints >= 9, "activeSource 是 rtt 时，显式 source=serial 仍要拿到串口帧");
+  assert.equal(serialRange.channels[0].stats.max, 1, "串口 CH1 取自串口桶");
+  assert.equal(readWaveRange({ stats: true }).rawPoints, 0, "不传 source 仍跟随 activeSource（rtt 无帧）");
+
   setActiveSource("serial");
   assert.ok(waveSnapshotSince(0, 1000).series.length >= 9, "切回串口来源仍拿到原来的帧");
 });

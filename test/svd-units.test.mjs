@@ -53,13 +53,15 @@ const SVD_VERSIONED = join(FIXTURES, "svd", "versioned");
 const SVD_BADLINE = join(FIXTURES, "svd", "badline");
 /** 指向一个不存在的根：模拟"资源包没装"。 */
 const SVD_NOWHERE = join(FIXTURES, "svd", "definitely-not-installed");
+/** 测试永远不读开发机真实 DFP 缓存：显式指到不存在的目录。 */
+const NO_DFP = join(FIXTURES, "dfp", "definitely-not-installed");
 
-const flatEnv = { DSH_STM32_ASSETS: SVD_FLAT };
-const versionedEnv = { DSH_STM32_ASSETS: SVD_VERSIONED };
-const badlineEnv = { DSH_STM32_ASSETS: SVD_BADLINE };
-const nowhereEnv = { DSH_STM32_ASSETS: SVD_NOWHERE };
+const flatEnv = { DSH_STM32_ASSETS: SVD_FLAT, DSH_STM32_DFP: NO_DFP };
+const versionedEnv = { DSH_STM32_ASSETS: SVD_VERSIONED, DSH_STM32_DFP: NO_DFP };
+const badlineEnv = { DSH_STM32_ASSETS: SVD_BADLINE, DSH_STM32_DFP: NO_DFP };
+const nowhereEnv = { DSH_STM32_ASSETS: SVD_NOWHERE, DSH_STM32_DFP: NO_DFP };
 /** 现有夹具资源包：只有 core profile、没有 svd 目录（验证"只装了 core"的提示）。 */
-const coreEnv = { DSH_STM32_ASSETS: FIXTURE_ASSETS };
+const coreEnv = { DSH_STM32_ASSETS: FIXTURE_ASSETS, DSH_STM32_DFP: NO_DFP };
 
 const LINE = "103";
 
@@ -498,12 +500,16 @@ async function startToolSession(options = {}) {
 /** 临时把 DSH_STM32_ASSETS 指到某个夹具根（工具内部读的是 process.env）。 */
 async function withAssets(dir, fn) {
   const previous = process.env.DSH_STM32_ASSETS;
+  const previousDfp = process.env.DSH_STM32_DFP;
   process.env.DSH_STM32_ASSETS = dir;
+  process.env.DSH_STM32_DFP = NO_DFP;
   try {
     return await fn();
   } finally {
     if (previous === undefined) delete process.env.DSH_STM32_ASSETS;
     else process.env.DSH_STM32_ASSETS = previous;
+    if (previousDfp === undefined) delete process.env.DSH_STM32_DFP;
+    else process.env.DSH_STM32_DFP = previousDfp;
   }
 }
 
@@ -659,7 +665,7 @@ test("formatBits / decorateSamples / describeRegSample：置位位域与读不�
 });
 
 test("resolveProjectSvd：.ioc 型号 → line（SVD 在） / 没装 SVD → 提示 full profile", () => {
-  const withSvd = resolveProjectSvd(FIXTURE_PROJECT, { DSH_STM32_ASSETS: SVD_FLAT });
+  const withSvd = resolveProjectSvd(FIXTURE_PROJECT, flatEnv);
   assert.equal(withSvd.cpn, "STM32F103C8T6");
   assert.equal(withSvd.line, "103");
   assert.notEqual(withSvd.device, null);
@@ -668,7 +674,7 @@ test("resolveProjectSvd：.ioc 型号 → line（SVD 在） / 没装 SVD → 提
   assert.match(withSvd.note, /5 个外设/u);
   assert.match(withSvd.note, /21 个寄存器/u);
 
-  const withoutSvd = resolveProjectSvd(FIXTURE_PROJECT, { DSH_STM32_ASSETS: SVD_NOWHERE });
+  const withoutSvd = resolveProjectSvd(FIXTURE_PROJECT, nowhereEnv);
   assert.equal(withoutSvd.line, "103", "型号里能推断出 line，但文件读不到");
   assert.equal(withoutSvd.device, null);
   assert.match(withoutSvd.note, /SVD 只在 profile=full/u);

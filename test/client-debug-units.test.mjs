@@ -149,7 +149,7 @@ test("代码区能编辑：草稿、脏标记、Ctrl+S 保存（S233 → S249）
   assert.ok(source.includes("api.EditorView.updateListener.of((update) => {"), "输入从内核的文档变动里读回来");
   assert.ok(source.includes("if (update.docChanged === true && next !== lastSentRef.current)"), "只有真改了才写回草稿");
   assert.ok(source.includes("propsRef.current.onChange(next, docPathRef.current);"), "写回的是当前文件的那份草稿");
-  assert.ok(source.includes('{ key: "Mod-s", preventDefault: true, run: () => { runProps("onSave"); return true; } }'), "Ctrl+S 直接保存");
+  assert.ok(source.includes('if (propsRef.current.readOnly !== true) runProps("onSave")'), "Ctrl+S 直接保存（只读文件除外）");
   assert.ok(source.includes("props.dirty.indexOf(path) >= 0 ? \" ●\" : \"\""), "未保存的页签要打点");
   assert.ok(source.includes("files.dirtyFiles.indexOf(files.current) >= 0"), "面包屑也要显示未保存");
 });
@@ -848,7 +848,8 @@ test("S293 串口端口自动检测：下拉列出设备，鼠标悬停给描述
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   // 端口控件必须是 select（输入框靠人记 COM 号，插拔后就错了）。
   assert.ok(CLIENT.includes('className: "d32-wave-select",'), "通道页端口要用下拉");
-  assert.ok(CLIENT.includes("onMouseDown: refreshPorts,"), "点开下拉时要重新扫一遍端口");
+  assert.ok(!CLIENT.includes("onMouseDown: refreshPorts,"), "打开下拉不能再重扫端口（会把已选端口顶回去）");
+  assert.ok(CLIENT.includes("if (serial === null || serial.open !== true) return;"), "已打开的端口要回填到下拉");
   assert.ok(CLIENT.includes("title: ports.length > 0 ? portTitleOf(ports)"), "下拉要带整份端口清单的 tooltip");
   assert.ok(CLIENT.includes("d32-wave-port-desc"), "下拉下面要有一行当前设备描述");
   assert.ok(CLIENT.includes('window.addEventListener("focus", rescan)'), "窗口回到前台要重扫");
@@ -997,8 +998,11 @@ test("来源支持串口 / 蓝牙 / RTT 三段标签，RTT 走 rtt/start|stop/st
     CLIENT.includes('"wave/stream?source=" + encodeURIComponent(source) + "&protocol="'),
     "流地址按来源拼",
   );
-  assert.ok(CLIENT.includes('const source = options.source === "rtt" ? "rtt" : "serial";'), "来源归一成 rtt / serial");
-  assert.ok(CLIENT.includes("source: waveCfg.source,"), "配置里的来源传给数据流");
+  assert.ok(
+    CLIENT.includes('const source = options.source === "rtt" ? "rtt" : options.source === "bt" ? "bt" : options.source === "wifi" ? "wifi" : "serial";'),
+    "来源归一成 serial / rtt / bt / wifi",
+  );
+  assert.ok(CLIENT.includes("source: waveStreamSource(waveCfg),"), "配置里的来源先按 SPP 归一，再传给数据流");
   assert.ok(CLIENT.includes("}, [active, source, protocol, dt]);"), "换来源要重连数据流");
   assert.equal(
     "wave/stream?source=" + encodeURIComponent("rtt") + "&protocol=" + encodeURIComponent("text") + "&dt=" + String(50),
@@ -1115,6 +1119,44 @@ test("脏帧进不了画布：通道数不符、非有限值、时间倒流一�
   assert.ok(source.includes('" · 丢弃 " + String(props.dropped)'), "工具栏要显示丢弃数");
 });
 
+test("meta 早到且 channels=0 时，首帧列数要补上通道数（S358）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = source.indexOf("function inferWaveChannels");
+  assert.ok(start > 0, "client/client.js 要有 inferWaveChannels");
+  const end = source.indexOf("function sanitizeWaveRows", start);
+  const body = source.slice(start, end);
+  const fn = new Function(body + "\nreturn inferWaveChannels;")();
+  assert.equal(fn({ frames: [[1, 10, 9, 8]], channels: 0 }, 0), 3, "按首帧补 3 通道");
+  assert.equal(fn({ frames: [[1, 10, 9]], channels: 0 }, 0), 2, "按首帧补 2 通道");
+  assert.equal(fn({ frames: [[1, 10, 9]], channels: 0 }, 2), 2, "已知通道数不被单帧改掉");
+  assert.equal(fn({ frames: [[1, 10, 9, 8]], channels: 1 }, 1), 3, "已知通道数偏低时按整批列数补高（S417）");
+  assert.equal(fn({ frames: [[1, 10, 9, 8]], channels: 0 }, 3), 3, "batch 自带 3 列时不被旧状态压低");
+  assert.equal(fn({ frames: [], channels: 7 }, 0), 7, "服务端报的通道数优先");
+  assert.equal(fn({ frames: [[1]] }, 0), 0, "只有时间列时不猜通道");
+});
+
+test("批处理时要把补到的通道数同步给 React state（S358）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes("const channelHint = inferWaveChannels(payload, channelsRef.current);"), "batch 要调用补洞");
+  assert.ok(source.includes("channelsRef.current = channelHint;"), "补到后要写回 ref");
+  assert.ok(source.includes("setChannelCount(channelHint);"), "补到后要更新 state，否则画布仍按 0 通道");
+});
+
+test("重连只补增量，不清整段历史（S417）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes("const sameStream = streamKeyRef.current === streamKey;"), "要区分重连与换源");
+  assert.ok(source.includes("&since="), "重连要带 since，服务端只补缺口");
+  assert.ok(source.includes("lastTimeRef.current = resumeAt > 0 ? resumeAt : null;"), "重连后游标要接上旧末帧");
+  assert.ok(source.includes("if (metaChannels > 0) channelsRef.current = metaChannels;"), "meta=0 不能抹掉已确认的通道数");
+  assert.ok(!source.includes("/* 不清空：切走期间服务端一直在采，回来时按末尾时间补齐缺口。 */"), "旧注释不能与实现相反");
+});
+
+test("换源/换协议时旧通道数不能留（S358）", () => {
+  const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(source.includes("channelsRef.current = 0;"), "重建流时通道数要清零");
+  assert.ok(source.includes("setChannelCount(0);"), "清零后要同步给画布");
+});
+
 test("泵跟着串口走：打开启动、关闭停止，SSE 不再管泵（S328）", () => {
   const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
   const bridge = readFileSync(new URL("../src/engine/wave-bridge.ts", import.meta.url), "utf8");
@@ -1126,13 +1168,22 @@ test("泵跟着串口走：打开启动、关闭停止，SSE 不再管泵（S328
   assert.ok(bridge.includes("if (timer !== undefined) return;"), "重复启动不能叠定时器");
 });
 
-test("切回来从零开始：连上先发 backfill，客户端直接并进缓冲（S330）", () => {
+test("切回来按 since 增量补齐：只发缺口，不重发整段历史（S330/S417）", () => {
   const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(api.includes('write({ type: "backfill"'), "服务端连上要发 backfill");
-  assert.ok(api.includes("waveSnapshotSince(0, streamStatus.capacity || 50000, streamSource)"), "backfill 取整个缓冲");
+  assert.ok(api.includes("waveSnapshotSince(since, streamStatus.capacity || 50000, streamSource)"), "backfill 从 since 开始");
+  assert.ok(api.includes("const since = typeof options.since === \"number\""), "流要接收 since");
   assert.ok(client.includes('if (payload.type === "backfill")'), "客户端要认 backfill");
-  assert.ok(client.includes("previous.length === 0 ? clean : previous.concat(clean)"), "并进已有缓冲，不清空");
+  assert.ok(client.includes("for (let i = firstBackfill; i < clean.length; i += 1) previous.push(clean[i]);"), "并进已有缓冲，不清空");
+});
+
+test("波形拖拽在捕获阶段接管，uPlot 盖层不能吞掉选区（S355）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("onPointerDownCapture: onPanDown"), "按下必须在捕获阶段拿到，否则 uPlot 的 u-over 会先 stopPropagation");
+  assert.ok(client.includes("onPointerMoveCapture: onPanMove"), "拖动也要在捕获阶段");
+  assert.ok(client.includes("target.closest("), "控件上的按下不能触发平移");
+  assert.ok(client.includes("}, [frames, frameTick]);"), "缓冲原地追加时 extent 必须靠 frameTick 重算");
 });
 
 test("视图状态要能在切页签后恢复，而且不被预设冲掉（S331）", () => {
@@ -1274,15 +1325,24 @@ test("图上框选后留下选区，点按钮带 from/to 发到对话（S354）"
   assert.ok(client.includes("const [quoteFrac, setQuoteFrac] = React.useState(null);"), "要有框选状态");
   assert.ok(client.includes('className: "d32-wave-quote"'), "选区要画在图上");
   assert.ok(client.includes("引用到对话"), "选区上要有引用按钮");
-  assert.ok(client.includes("const from = extent.t0 + total * q.a;"), "按选区换算起点");
-  assert.ok(client.includes("const to = extent.t0 + total * q.b;"), "按选区换算终点");
-  assert.ok(client.includes("props.onQuoteRange({ from: from, to: to })"), "点按钮要把区间交出去");
+  assert.ok(client.includes("const visible = winNow !== null ? winNow : extent;"), "按当前可见窗口换算");
+  assert.ok(client.includes("const from = quoteRange !== null ? quoteRange.from : visible.t0 + span * q.a;"), "按选区换算起点");
+  assert.ok(client.includes("const to = quoteRange !== null ? quoteRange.to : visible.t0 + span * q.b;"), "按选区换算终点");
+  assert.ok(client.includes("props.onQuoteRange({ from: from, to: to, origin: extent.t0 })"), "点按钮要把区间和起点交出去");
   assert.ok(client.includes("const sendRangeToChat = async (bounds) =>"), "发送函数要能接收指定区间");
   assert.ok(client.includes("const picked = bounds === undefined || bounds === null ? null : bounds;"), "框选优先于整窗");
   assert.ok(client.includes("图上框选"), "消息里要写明这是框选");
   assert.ok(!client.includes("if (frac !== null && frac.b - frac.a >= 0.005) setWinFrac"), "框选不再顺手改窗口");
 });
 
+test("换来源/协议清旧框选，点一下不拖不复活旧选区（S421）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("[props.source, props.protocol]"), "来源/协议变化要清掉旧框选");
+  assert.ok(client.includes("source: waveCfg.source"), "画布要拿到当前来源");
+  assert.ok(client.includes("quoteFracRef.current = null;"), "按下时清掉旧比例，点一下不拖不复活");
+  assert.ok(client.includes("setQuoteFrac(null);\n                setQuoteRange(null);"), "提交后两套选区状态都清");
+});
+
 test("引用按钮在图上，选区与鼠标同源，引用后变成可删除的芯片（S355）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("const plotRect = () => {"), "绘图区矩形要有唯一来源");
@@ -1305,6 +1365,18 @@ test("引用按钮在图上，选区与鼠标同源，引用后变成可删除�
   assert.ok(client.includes('String(item.path).startsWith("wave:")'), "波形芯片不显示 0-0");
   assert.ok(!client.includes('"发区间"'), "发区间按钮已移除");
   assert.ok(!client.includes('"data-on": props.paused === true ? "1" : "0"'), "暂停按钮已移除");
+});
+
+test("波形引用按钮加芯片并打开对话栏（S356）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const appendWaveQuote = (from, to, summary, origin) => {"), "引用要落到芯片");
+  assert.ok(client.includes("function waveQuoteLabel(origin, from, to)"), "区间标签要转成相对秒");
+  assert.ok(client.includes("name: waveQuoteLabel(origin, a, b)"), "芯片名称用相对秒，不显示 13 位毫秒");
+  assert.ok(client.includes("callApi(\"POST\", \"wave/range?render=1"), "区间取数要 POST，宿主按 POST 校验");
+  assert.ok(client.includes("onQuoteRange: (bounds) => void addWaveQuote(bounds)"), "画布回调走加芯片路径");
+  assert.ok(client.includes("setRangeNote(\"已加入引用\")"), "加了引用要有可见回执");
+  assert.ok(client.includes("const isWave = String(item.path).startsWith(\"wave:\");"), "发送时波形引用不拼 #L0");
+  assert.ok(client.includes("focusComposer();"), "加完引用把焦点送回输入框");
 });
 
 test("控制台首屏就把已有行铺满，切回页签不重播（S355）", () => {
@@ -1341,6 +1413,10 @@ test("WiFi 与 RTT 都能作为数据源：参数、连接动作与来源白名�
     client.includes('cfg.source === "wifi" ? "wifi" : "serial"'),
     "source 归一化必须认 wifi，否则 WiFi 面板永远回落到串口",
   );
+  assert.ok(
+    client.includes('options.source === "bt" ? "bt"') && client.includes('patch({ source: "bt", btMode: "ble" })'),
+    "BLE 连接后必须切到 bt 流；波形流也必须认 bt，否则数据只进桶不画",
+  );
   assert.ok(client.includes("wifiHost"), "要有 WiFi 地址字段");
   assert.ok(client.includes("192.168.4.1"), "默认地址要给模块常见值");
   assert.ok(client.includes('callApi("POST", "rtt/start"'), "RTT 打开走 rtt/start");
@@ -1350,14 +1426,17 @@ test("WiFi 与 RTT 都能作为数据源：参数、连接动作与来源白名�
   assert.ok(api.includes("ensureWavePump"), "WiFi 连接后要把泵拉起来");
 });
 
-test("BLE 扫描能列设备，选一个就连接；扫描路由必须允许 GET（S365）", () => {
+test("BLE 扫描能列设备，选一个再点连接；扫描路由必须允许 GET（S365）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes('callApi("POST", "bluetooth/ble/connect"'), "要有连接动作");
-  assert.ok(client.includes("void linkBle(address)"), "选中设备要自动连接");
+  assert.ok(!client.includes("void linkBle(address)"), "选中设备只记地址，不自动连接");
+  assert.ok(client.includes("void linkBle(cfg.bleAddress)"), "点连接按钮才连接");
+  assert.ok(client.includes("void unlinkBle()"), "已连接后按钮可断开");
   assert.ok(client.includes("可订阅 "), "连接后要显示可订阅特征");
   const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
   const gate = api.slice(api.indexOf("const dualVerb ="), api.indexOf("if (!dualVerb && needsBody"));
   assert.ok(gate.includes('"/bluetooth/ble/scan"'), "扫描要进 dualVerb，否则 GET 被挡成 405");
+  assert.ok(gate.includes('"/bluetooth/ble/scan/status"'), "扫描状态要进 dualVerb，否则轮询被挡成 405");
   assert.ok(api.includes('WEB_API_PREFIX + "/bluetooth/ble/connect"'), "连接路由要登记");
 });
 
@@ -1378,20 +1457,21 @@ test("调试页三按钮，状态页不再兼职构建（S374）", () => {
   assert.ok(client.includes("function DebugPage(props)"), "要有独立调试页");
   assert.ok(client.includes('activity === "debug"'), "侧栏要能切到调试页");
   assert.ok(client.includes('button("debug", "调试", () => run("debug/session"'), "调试按钮打 debug/session");
-  assert.ok(!client.includes('e(BuildCard, { key: "build-card", projectDir: projectDir })'), "状态页不再挂构建卡");
+  assert.ok(client.includes('id: "build"'), "构建卡收进调试页底部");
   assert.ok(!client.includes("去通道页"), "去通道页按钮已删");
 });
 
-test("断点调试面板：工具条、断点、变量、堆栈、监视与实时监视（S375）", () => {
+test("断点调试面板：工具条、断点、变量、堆栈与监视（S375）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("function DebugToolbar(props)"), "编辑器上沿要有调试工具条");
   assert.ok(client.includes("function DebugPage(props)"), "调试页还在");
   assert.ok(client.includes("d32-debug-event"), "工具条与调试页之间用事件通信");
   assert.ok(client.includes('callApi("POST", "debug/eval"'), "面板走 debug/eval 路由");
-  assert.ok(client.includes("-break-insert"), "能下断点");
-  assert.ok(client.includes("-stack-list-frames"), "能取调用堆栈");
-  assert.ok(client.includes("-stack-list-locals"), "能取局部变量");
-  assert.ok(client.includes("实时监视（halt 采样）"), "实时监视要写明是 halt 采样");
+  assert.ok(client.includes('callApi("POST", "debug/breakpoints"'), "能下断点（走结构化接口）");
+  assert.ok(client.includes('gdb(["bt"])'), "能取调用堆栈（CLI bt）");
+  assert.ok(client.includes('gdb(["info locals"])'), "能取局部变量（CLI info locals）");
+  assert.ok(client.includes('gdb(["info breakpoints"])'), "能列断点（CLI info breakpoints）");
+  assert.ok(!client.includes('title: "实时监视"'), "实时监视入口已删除");
   assert.ok(client.includes("与 agent 共用"), "监视表要与 agent 共用");
   assert.ok(!client.includes('label: "监视", title: "变量监视：按表达式读内存里的值"'), "活动条的监视项已并入调试页");
   assert.ok(client.includes('.cm-gutterElement'), "点行号 gutter 能打断点");
@@ -1401,8 +1481,9 @@ test("主/副后端可选、clangd 缺失可一键安装（M2/M6）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes('callApi("GET", "debug/backends")'), "调试页要拉后端列表");
   assert.ok(client.includes('callApi("POST", "debug/backend"'), "选后端要能保存");
-  assert.ok(client.includes('callApi("POST", "lsp/install"'), "clangd 缺失要能一键安装");
-  assert.ok(client.includes('callApi("GET", "lsp/status?projectDir="'), "语言服务状态要带工程");
+  assert.ok(!client.includes('callApi("POST", "lsp/install"'), "调试页不再显示 clangd 安装（随工具链装）");
+  /* S391：这个接口只收 POST；工程仍要随请求带上。 */
+  assert.ok(client.includes('callApi("POST", "lsp/status"'), "语言服务状态仍要可查（语义着色 legend）");
   const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
   assert.ok(api.includes('WEB_API_PREFIX + "/debug/backends"') && api.includes('WEB_API_PREFIX + "/lsp/install"'), "两条路由要在白名单里");
   const prs = readFileSync(new URL("../src/engine/probe-rs.ts", import.meta.url), "utf8");
@@ -1416,6 +1497,21 @@ test("Ctrl+Shift+I 走 clangd 全文档格式化（S369）", () => {
   assert.ok(client.includes("textDocument/formatting"), "走标准 LSP 格式化方法");
   assert.ok(client.includes('key: "Mod-Shift-i"'), "快捷键要绑定");
   assert.ok(client.includes("right.from - left.from"), "编辑要倒序应用，否则偏移全错");
+});
+
+test("LSP 界面按 VS Code 收尾：菜单键盘、贴边、实时文本、参数提示（S392/S393/S394）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  /* S392：悬停框只顶掉悬停框，不能把右键菜单一起删掉。 */
+  assert.ok(client.includes('.d32-lsp-pop:not(.d32-lsp-menu)'), "悬停框的增删都要放过右键菜单");
+  /* S393：菜单能用键盘走，且不越出视口。 */
+  assert.ok(client.includes('menuBox.setAttribute("role", "menu")'), "菜单要有 role=menu");
+  assert.ok(client.includes('event.key === "ArrowDown"') && client.includes('event.key === "ArrowUp"'), "上下键要能选菜单项");
+  assert.ok(client.includes("boxRect.left > maxLeft"), "悬停/菜单要贴边夹取");
+  assert.ok(client.includes('view.scrollDOM.addEventListener("scroll"'), "滚动要收起悬停框");
+  /* S394：参数提示，并且请求要带编辑器里的实时文本（React 状态慢一拍会让 clangd 返回空）。 */
+  assert.ok(client.includes('"textDocument/signatureHelp"'), "要有参数提示");
+  assert.ok(client.includes("var liveText = props.view && props.view.state"), "LSP 请求要带实时文本");
+  assert.ok(client.includes("textOverride"), "ask 要接受实时文本覆盖");
 });
 
 test("clangd 补全接进了编辑器（S376）", () => {
@@ -1450,9 +1546,11 @@ test("查引用面板要真的弹出来：props 摊平 + 逐层取 result（S379
 
 test("SVD 外设树、条件断点与观察点都接进了调试页（S380）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes('"svd/tree?projectDir="'), "要请求 SVD 树");
-  assert.ok(client.includes("外设寄存器（SVD）"), "调试页要有 SVD 分区");
-  assert.ok(client.includes("读取（先停住目标）"), "寄存器要能读取");
+  assert.ok(client.includes('callApi("POST", "svd/tree", { projectDir: projectDir })'), "要请求 SVD 树（接口收 POST）");
+  assert.ok(client.includes('title: "外设树"'), "调试页要有外设树分区");
+  assert.ok(client.includes("const readSvdRegister = React.useCallback(async (per, reg) => {"), "寄存器展开即读");
+  assert.ok(client.includes("const readSvdPeripheral = React.useCallback(async (per) => {"), "展开外设一次读完");
+  assert.ok(client.includes('gdb(["x/1xw 0x"'), "按地址读寄存器");
   assert.ok(client.includes("d32-bp-cond"), "条件断点输入框");
   assert.ok(client.includes("d32-bp-hit"), "命中次数输入框");
   assert.ok(client.includes('action: "watch"'), "观察点按钮");
@@ -1460,6 +1558,8 @@ test("SVD 外设树、条件断点与观察点都接进了调试页（S380）", 
   assert.ok(api.includes('"condition", "hitcount", "enable", "watch"'), "服务端要认这些动作");
   assert.ok(api.includes("调试会话正在进行：RTT"), "RTT 与调试要互斥提示");
   assert.ok(api.includes("RTT 正在占用探针"), "反过来也要提示");
+  assert.ok(api.includes("idleTtlMs: 5 * 60_000, hardTtlMs: 12 * 60 * 60_000"), "面板调试会话租约已加长");
+  assert.ok(api.includes('debugSessions.stop("面板烧录前自动关闭")'), "烧录前服务端也会收调试");
 });
 
 test("悬停框要不透明并按代码块排版（S381）", () => {
@@ -1492,5 +1592,471 @@ test("悬停/右键/跳转的三处互斥与路径归一（S386）", () => {
   assert.ok(client.includes("if (hoverResult === null ||"), "空白处悬停不渲染");
   assert.ok(client.includes('const root = String(projectDir).replace(/\\\\/gu, "/").replace(/\\/+$/u, "");'), "openFile 内部按工程根归一");
   assert.ok(client.includes("setOpen((prev) => (prev.indexOf(rel) >= 0 ? prev : prev.concat([rel])));"), "归一后的相对路径查页签");
+});
+
+test("S395：snippet 落文本、引用内联 Peek、同符号高亮、代码动作灯泡", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  // 结构：本轮的五个入口都在
+  assert.ok(client.includes("function lspPlainSnippet(text)"), "snippet 要能转纯文本");
+  assert.ok(client.includes("function lspOffsetOf(doc, position)"), "LSP 位置要能换算成文档偏移");
+  assert.ok(client.includes("function lspMarkExtension(api)"), "装饰层要单独成工厂");
+  assert.ok(client.includes("function lspPeekReferences(props, items, anchor)"), "引用要能内联 Peek");
+  assert.ok(client.includes("function apiPayload(response)"), "接口载荷要能逐层取");
+  assert.ok(client.includes("StateEffect.appendConfig.of(marks.field)"), "装饰层要动态追加，不改建视图");
+  assert.ok(client.includes("d32-lsp-occurrence"), "同符号高亮样式");
+  assert.ok(client.includes("d32-lsp-occurrence-write"), "写访问要区分颜色");
+  assert.ok(client.includes("d32-lsp-bulb"), "代码动作灯泡样式");
+  assert.ok(client.includes("data-keep"), "悬停框要能被鼠标进入后留住");
+  assert.ok(client.includes("setTimeout(run, 180)"), "悬停收框要延迟，给鼠标移进去的时间");
+  // 入口语义按 VS Code 分家：转到引用=Peek，查找所有引用=侧栏
+  assert.ok(client.includes("lspReferencesTo(p, function (list) { lspPeekReferences(p, list, peekAnchor); });"), "右键「转到引用」走 Peek");
+  assert.ok(client.includes("lspReferencesTo(peekView, function (list) { lspPeekReferences(peekView, list, peekHead); });"), "Shift+F12 走 Peek");
+  assert.ok(client.includes("event.key === \"F12\" && event.shiftKey === true && event.altKey === true"), "Shift+Alt+F12 留给侧栏");
+  // clangd 的快速修复把编辑放在 action.arguments 上，不认它点了没反应
+  assert.ok(client.includes("Array.isArray(action.arguments)"), "要认 clangd.applyFix 的顶层 arguments");
+  assert.ok(client.includes('callApi("GET", "lsp/diagnostics?projectDir="'), "做代码动作前要取当前行诊断");
+  assert.ok(client.includes('lspAsk(p, "textDocument/documentHighlight"'), "同符号高亮走标准方法");
+  assert.ok(client.includes('lspAsk(p, "textDocument/codeAction"'), "代码动作走标准方法");
+  // 行为：把三个纯函数从源码里取出来直接跑（测的是真正会发出去的那份实现）
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 必须在 client.js 里");
+    // 函数体内的正则里有花括号，不能用花括号配对；顶层函数的收尾是行首的 }。
+    const end = client.indexOf("\n}\n", start);
+    assert.ok(end > start, name + " 要有顶层收尾");
+    return client.slice(start, end + 2);
+  };
+  const lspPlainSnippet = new Function("return (" + grab("lspPlainSnippet") + ")")();
+  assert.equal(lspPlainSnippet("printf(${1:%s}\\n$0)"), "printf(%s\\n)", "带默认值的占位符取默认值");
+  assert.equal(lspPlainSnippet("foo$1bar"), "foobar", "编号占位符删掉");
+  assert.equal(lspPlainSnippet("cost\\$1"), "cost$1", "转义的 $ 要还原");
+  const lspRelPathOf = new Function("return (" + grab("lspRelPathOf") + ")")();
+  const bs = String.fromCharCode(92);
+  assert.equal(lspRelPathOf("D:/p", "D:" + bs + "p" + bs + "Core" + bs + "Src" + bs + "main.c"), "Core/Src/main.c");
+  assert.equal(lspRelPathOf("D:/P", "d:/p/Core/Src/main.c"), "Core/Src/main.c", "大小写不同也要认");
+  assert.equal(lspRelPathOf("D:/p", "E:/other/x.c"), "E:/other/x.c", "工程外路径原样返回");
+  const lspOffsetOf = new Function("return (" + grab("lspOffsetOf") + ")")();
+  const doc = { lines: 2, line: (n) => (n === 1 ? { from: 0, length: 5 } : { from: 6, length: 7 }) };
+  assert.equal(lspOffsetOf(doc, { line: 1, character: 2 }), 8);
+  assert.equal(lspOffsetOf(doc, { line: 9, character: 99 }), 13, "越界要夹住，不能把 dispatch 打崩");
+  assert.equal(lspOffsetOf(doc, undefined), -1);
+  const apiPayload = new Function("return (" + grab("apiPayload") + ")")();
+  assert.deepEqual(apiPayload({ ok: true, value: { ok: true, file: { lines: [] } } }).file, { lines: [] });
+  assert.deepEqual(apiPayload({ ok: true, data: { diagnostics: [] } }).diagnostics, []);
+  assert.deepEqual(apiPayload({ ok: true, value: { ok: true, files: [], skipped: [] } }).files, []);
+});
+
+test("S396：内联 Peek 挂在 body 上，叉号不被会话栏盖住", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes(".d32-lsp-peek { position: fixed; z-index: 800;"), "Peek 要固定定位并高于会话栏");
+  assert.ok(client.includes("document.body.appendChild(box);"), "Peek 不能放在编辑器 host 里（会被裁剪/遮挡）");
+  assert.ok(client.includes("var closeBox = function () {"), "关闭要集中到一个函数（只剩 ×/Esc 两个入口）");
+  assert.ok(client.includes("window.innerHeight - 312"), "纵向要按视口夹取");
+});
+
+test("S397：Peek 点引用不关框、只在 ×/Esc 关；预览有语法高亮且可滚动", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("S397：VS Code 的 Peek 点引用只跳转、不关框"), "点引用只跳转");
+  assert.ok(!client.includes("selected = index;\n      closeBox();"), "点引用不能顺手关掉 Peek");
+  assert.ok(!client.includes('document.addEventListener("mousedown", outside, true)'), "点外面不关（只有 ×/Esc）");
+  assert.ok(!client.includes('view.scrollDOM.addEventListener("scroll", closeBox'), "滚动编辑器也不关");
+  assert.ok(client.includes("code.innerHTML = rows.length > 0"), "预览要按高亮后的 HTML 渲染");
+  for (const cls of ["d32-syn-kw", "d32-syn-type", "d32-syn-fn", "d32-syn-str", "d32-syn-num", "d32-syn-com", "d32-syn-pp"]) {
+    assert.ok(client.includes(cls), "要有语法着色类：" + cls);
+  }
+  // 行为：把高亮器从源码里取出来跑
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 必须在 client.js 里");
+    const end = client.indexOf("\n}\n", start);
+    assert.ok(end > start, name + " 要有顶层收尾");
+    return client.slice(start, end + 2);
+  };
+  const constStart = client.indexOf("var LSP_C_KEYWORDS");
+  const fnStart = client.indexOf("function lspEscapeHtml");
+  assert.ok(constStart >= 0 && fnStart > constStart, "关键字表与高亮函数要挨着");
+  const src = client.slice(constStart, fnStart) + grab("lspEscapeHtml") + grab("lspCommentStateAt") + grab("lspHighlightCLine");
+  const lspHighlightCLine = new Function(src + "; return lspHighlightCLine;")();
+  const plain = lspHighlightCLine("int x = 42; // note", { inComment: false });
+  assert.ok(plain.html.includes('class="d32-syn-type">int'), "类型要着色");
+  assert.ok(plain.html.includes('class="d32-syn-num">42'), "数字要着色");
+  assert.ok(plain.html.includes('class="d32-syn-com">// note'), "行注释要着色");
+  assert.equal(plain.inComment, false);
+  const open = lspHighlightCLine("/* start", { inComment: false });
+  assert.equal(open.inComment, true, "未闭合块注释要延续到下一行");
+  const close = lspHighlightCLine(" end */ int y;", open);
+  assert.ok(close.html.includes('class="d32-syn-type">int'), "注释结束后要恢复正常着色");
+  assert.equal(close.inComment, false);
+  const pp = lspHighlightCLine("#include <stdio.h>", { inComment: false });
+  assert.ok(pp.html.includes('class="d32-syn-pp">#include &lt;stdio.h&gt;'), "预处理行要转义并着色");
+  const fnCall = lspHighlightCLine("HAL_Delay(1);", { inComment: false });
+  assert.ok(fnCall.html.includes('class="d32-syn-fn">HAL_Delay'), "函数调用要着色");
+});
+
+test("S398：语义着色、codeAction/resolve、悬停快捷入口与补全详情卡片", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const host = readFileSync(new URL("../src/engine/lsp-client.ts", import.meta.url), "utf8");
+  const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  assert.ok(host.includes("semanticTokens\\/(?:full|range)"), "宿主放行 semanticTokens/full");
+  assert.ok(host.includes("codeAction\\/resolve"), "宿主放行 codeAction/resolve（顶层方法，无 textDocument/ 前缀）");
+  assert.ok(host.includes("semanticTokensLegend"), "宿主把 legend 暴露给面板");
+  assert.ok(api.includes("capabilities: lspServerCapabilities(projectDir)"), "/lsp/status 要带 capabilities");
+  assert.ok(client.includes('lspAsk(p, "textDocument/semanticTokens/full"'), "面板请求语义 token");
+  assert.ok(client.includes('lspAsk(p, "codeAction/resolve", action)'), "没有 edit 时走 resolve");
+  assert.ok(client.includes("d32-lsp-hover-actions"), "悬停框要有快捷入口");
+  assert.ok(client.includes("lspReferencesTo(props, function (list) { lspPeekReferences(props, list, coords); }, coords)"), "悬停里查引用要按悬停位置");
+  assert.ok(client.includes(".cm-tooltip.cm-completionInfo { max-height: 200px; overflow: auto;"), "补全详情卡片定高可滚动");
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 必须在 client.js 里");
+    const end = client.indexOf("\n}\n", start);
+    assert.ok(end > start, name + " 要有顶层收尾");
+    return client.slice(start, end + 2);
+  };
+  const decode = new Function(grab("decodeSemanticTokens") + grab("lspSemanticClasses") + "; return { decodeSemanticTokens, lspSemanticClasses };")();
+  const legend = { tokenTypes: ["variable", "function", "type"], tokenModifiers: ["declaration", "deprecated", "static"] };
+  const tokens = decode.decodeSemanticTokens([0, 0, 5, 0, 0, 0, 6, 4, 1, 0, 2, 2, 3, 2, 2], legend);
+  assert.deepEqual(tokens, [
+    { line: 0, start: 0, length: 5, type: "variable", modifiers: [] },
+    { line: 0, start: 6, length: 4, type: "function", modifiers: [] },
+    { line: 2, start: 2, length: 3, type: "type", modifiers: ["deprecated"] },
+  ]);
+  assert.equal(decode.lspSemanticClasses({ type: "variable", modifiers: ["deprecated", "static"] }), "d32-sem d32-sem-variable d32-sem-deprecated d32-sem-static");
+  assert.equal(decode.lspSemanticClasses({ type: "function", modifiers: [] }), "d32-sem d32-sem-function");
+});
+
+test("S399：补全浮层用深色工作台配色（压过 CM6 浅色 base theme）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("div.cm-tooltip.cm-tooltip-above, div.cm-tooltip.cm-tooltip-below"), "要用 div + 位置类提高特异性");
+  assert.ok(client.includes("div.cm-tooltip.cm-tooltip-autocomplete > ul { background: var(--d32-raise)"), "列表底色跟随 DSH 令牌");
+  assert.ok(client.includes("li[aria-selected] { background: var(--d32-sel);"), "选中行跟随 DSH 选中色");
+  assert.ok(client.includes("max-width: 540px"), "浮层要限宽");
+  assert.ok(client.includes("min-height: 22px"), "行高对齐 VS Code");
+});
+
+test("S400：gdb 断点/栈/变量/停住位置解析", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 必须在 client.js 里");
+    const end = client.indexOf("\n}\n", start);
+    assert.ok(end > start, name + " 要有顶层收尾");
+    return client.slice(start, end + 2);
+  };
+  const api = new Function(
+    grab("parseBreakpointTable") + grab("parseStackFrames") + grab("parseVariables") + grab("parseStopped") +
+      "; return { parseBreakpointTable, parseStackFrames, parseVariables, parseStopped };",
+  )();
+  const bps = api.parseBreakpointTable([
+    "Num     Type           Disp Enb Address    What",
+    "1       breakpoint     keep y   0x08000c4e in main at Core/Src/main.c:62",
+    "\tstop only if i==5",
+    "\tbreakpoint already hit 3 times",
+    "2       hw watchpoint  keep y              g_work_loops",
+    "\tignore next 2 hits",
+    "3       breakpoint     keep n   0x08000d22 in loop at Core/Src/main.c:120",
+  ].join("\n"));
+  assert.equal(bps.length, 3);
+  assert.deepEqual(
+    { num: bps[0].num, enabled: bps[0].enabled, file: bps[0].file, line: bps[0].line, condition: bps[0].condition, hits: bps[0].hits },
+    { num: 1, enabled: true, file: "Core/Src/main.c", line: 62, condition: "i==5", hits: 3 },
+  );
+  assert.equal(bps[1].type, "hw watchpoint");
+  assert.equal(bps[1].expr, "g_work_loops");
+  assert.equal(bps[1].hitIgnore, 2);
+  assert.equal(bps[2].enabled, false);
+
+  const frames = api.parseStackFrames('^done,stack=[frame={level="0",addr="0x1",func="main",file="Core/Src/main.c",line="143"},frame={level="1",func="HAL_GPIO_TogglePin",file="Drivers/stm32f1xx_hal_gpio.c",line="210"}]');
+  assert.equal(frames.length, 2);
+  assert.deepEqual(frames[0], { level: 0, func: "main", file: "Core/Src/main.c", line: 143, loc: "Core/Src/main.c:143" });
+  const cliFrames = api.parseStackFrames("#0  0x08000c4e in main () at Core/Src/main.c:143\n#1  0x08000a10 in HAL_GPIO_TogglePin () at Drivers/x.c:210");
+  assert.equal(cliFrames.length, 2);
+  assert.equal(cliFrames[1].func, "HAL_GPIO_TogglePin");
+
+  const vars = api.parseVariables('^done,locals=[{name="i",value="5"},{name="g_work_loops",value="18"}]');
+  assert.deepEqual(vars, [{ name: "i", value: "5" }, { name: "g_work_loops", value: "18" }]);
+  assert.deepEqual(api.parseVariables("i = 5\ntx = 0x20000000"), [{ name: "i", value: "5" }, { name: "tx", value: "0x20000000" }]);
+
+  const stopMi = api.parseStopped('^running\n*stopped,reason="end-stepping-range",frame={func="main",file="Core/Src/main.c",line="144"}');
+  assert.deepEqual(stopMi, { reason: "end-stepping-range", file: "Core/Src/main.c", line: 144, func: "main" });
+  const stopCli = api.parseStopped("Breakpoint 1, main () at Core/Src/main.c:62");
+  assert.equal(stopCli.file, "Core/Src/main.c");
+  assert.equal(stopCli.line, 62);
+  assert.equal(stopCli.func, "main");
+});
+
+test("S400：断点行号槽/当前行/状态栏接线", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("api.gutterLineClass.compute([gutterField]"), "断点与当前行要合并成一个 gutter facet（combine 是后者覆盖前者）");
+  assert.ok(!client.includes("gutterLineClass.of(self)"), "of(self) 会让行号槽消失");
+  assert.ok(client.includes("d32-bp-dot"), "断点红点");
+  assert.ok(client.includes("d32-dbg-current"), "当前停住行");
+  assert.ok(client.includes("d32-debug-breakpoints"), "面板把断点行推给编辑器");
+  assert.ok(client.includes("d32-debug-location"), "停住位置推给编辑器");
+  assert.ok(client.includes('event.key !== "F9"'), "F9 切换断点");
+  assert.ok(client.includes('btn("停止", "stop", "debug-stop"'), "工具栏要有停止");
+  assert.ok(client.includes("e(DebugSessionHeader, {"), "侧栏会话头显示状态");
+  assert.ok(client.includes("status: status"), "状态从 DebugPage 传入会话头");
+  assert.ok(client.includes("d32-bp-edit"), "断点行要能就地改条件和命中次数");
+  assert.ok(client.includes("saveBreakpoint(row.num, bpEdit.condition"), "保存走 condition/hitcount API");
+  assert.ok(client.includes('window.dispatchEvent(new CustomEvent("d32-debug-event", { detail: { cmd: "refresh", text: "调试会话已开启" } }))'), "开会话后自动刷新面板");
+
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 必须在 client.js 里");
+    const end = client.indexOf("\n}\n", start);
+    return client.slice(start, end + 2);
+  };
+  const regApi = new Function(grab("parseRegisterNames") + grab("parseRegisterValues") + "; return { parseRegisterNames, parseRegisterValues };")();
+  const names = regApi.parseRegisterNames('^done,names=["r0","r1","sp","lr","pc","xpsr"]');
+  assert.deepEqual(names, ["r0", "r1", "sp", "lr", "pc", "xpsr"]);
+  const values = regApi.parseRegisterValues('^done,register-values=[{number="0",value="0x1"},{number="13",value="0x20001000"}]');
+  assert.deepEqual(values, [{ number: 0, value: "0x1" }, { number: 13, value: "0x20001000" }]);
+  assert.ok(client.includes('title: "寄存器"'), "要显示寄存器");
+  const regList = new Function(grab("parseRegisterList") + "; return parseRegisterList;")();
+  const realRegs = regList("r0             0x3d6391c0          1029935552\nsp             0x20004ee0          0x20004ee0\npc             0x8003bfe           0x8003bfe <wave_sample+286>\nxPSR           0x21000000          553648128");
+  assert.deepEqual(realRegs.slice(0, 3), [{ name: "r0", value: "0x3d6391c0" }, { name: "sp", value: "0x20004ee0" }, { name: "pc", value: "0x8003bfe" }]);
+  assert.ok(!client.includes("语言服务（clangd）"), "调试页不该再显示 clangd 安装状态");
+});
+
+
+test("S402：调试停住/跳转把执行行滚到视口中央，跨文件换正文后重放", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function d32CenterEditorLine(view, api, lineNumber)"), "要有统一的居中滚动助手");
+  assert.ok(client.includes('api.EditorView.scrollIntoView(pos, { y: "center" })'), "用 CM6 的 scrollIntoView 居中");
+  assert.ok(client.includes("d32CenterEditorLine(view, api, Number(detail.line))"), "停住位置走居中滚动");
+  assert.ok(client.includes("d32CenterEditorLine(view, api, n)"), "调用堆栈/引用跳转也走居中滚动");
+  assert.equal(client.includes("block.top - view.scrollDOM.clientHeight / 2"), false, "旧的最小滚动算法已删");
+  assert.ok(client.includes("const pending = window.__d32DebugLocation;"), "跨文件换正文后要重放停住位置");
+  assert.ok(client.includes('window.dispatchEvent(new CustomEvent("d32-debug-location", { detail: pending }))'), "重放走同一个定位事件");
+  assert.ok(client.includes("entries.sort(function (a, b) { return a.from - b.from; })"), "断点与当前行必须一起按位置排序");
+  assert.ok(client.includes("entries.forEach(function (entry) { builder.add(entry.from, entry.from, entry.marker); })"), "排序后再写 RangeSetBuilder");
+  assert.equal(client.includes("builder.add(line.from, line.from"), false, "不能先加断点再加当前行，否则当前行在断点上方会抛排序错误");
+});
+
+
+test("S402：当前行在断点上方时 gutter 标记仍按位置排序（回归）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = client.indexOf("function debugMarkExtension(api) {");
+  assert.ok(start >= 0, "debugMarkExtension 必须在 client.js 里");
+  const end = client.indexOf("\n}\n", start);
+  assert.ok(end > start, "debugMarkExtension 要有顶层收尾");
+  const factory = new Function(client.slice(start, end + 3) + "; return debugMarkExtension;")();
+  class GutterMarker {}
+  const makeEffect = () => {
+    const type = {};
+    type.of = (value) => ({ is: (other) => other === type, value });
+    return type;
+  };
+  class RangeSetBuilder {
+    constructor() { this.lastFrom = -1; this.ranges = []; }
+    add(from, to, marker) {
+      if (from < this.lastFrom) throw new Error("Ranges must be added sorted by from position");
+      this.lastFrom = from;
+      this.ranges.push({ from, to, marker });
+    }
+    finish() { return this.ranges; }
+  }
+  const api = {
+    StateEffect: { define: makeEffect },
+    StateField: { define: (spec) => spec },
+    GutterMarker,
+    gutterLineClass: { compute: (deps, fn) => ({ compute: fn }) },
+    RangeSetBuilder,
+    Decoration: { none: null, set: (ranges) => ({ ranges }), line: () => ({ range: (from) => ({ from }) }) },
+  };
+  const marks = factory(api);
+  const gutterField = marks.bpField[0];
+  const provider = marks.bpField[1];
+  const doc = { lines: 707, line: (number) => ({ from: number * 100, number }) };
+  const state = { doc, field: (field) => (field === gutterField ? { bps: [{ line: 214, enabled: true }], current: 190 } : null) };
+  const ranges = provider.compute(state);
+  assert.deepEqual(ranges.map((range) => range.from), [19000, 21400], "当前行 190 必须排在断点 214 前面");
+  assert.equal(ranges[0].marker.elementClass, "d32-dbg-arrow", "190 是当前行箭头");
+  assert.equal(ranges[1].marker.elementClass, "d32-bp-dot", "214 是断点红点");
+});
+
+
+test("S403：工程外调试文件按绝对路径只读打开，不再报打不开", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function d32IsExternalPath(path)"), "要有工程外路径判断");
+  assert.ok(client.includes('(isExternal ? "&external=1" : "")'), "外部文件带 external=1 读");
+  assert.ok(client.includes("api.EditorState.readOnly.of(props.readOnly === true)"), "外部文件编辑器只读");
+  assert.ok(client.includes("api.EditorView.editable.of(props.readOnly !== true)"), "外部文件不可编辑");
+  assert.ok(client.includes("工程外文件只读，不能保存"), "保存前端拦截");
+  assert.ok(client.includes("readOnly: files.readOnly === true"), "页签状态把只读传给编辑器");
+  assert.ok(client.includes("源码不在本机"), "外部源码缺失时开只读占位，而不是拒绝");
+  const normStart = client.indexOf("function d32NormPath(text) {");
+  const normEnd = client.indexOf("\n}\n", normStart);
+  const extStart = client.indexOf("function d32IsExternalPath(path) {");
+  const extEnd = client.indexOf("\n}\n", extStart);
+  assert.ok(normStart >= 0 && normEnd > normStart && extStart >= 0 && extEnd > extStart, "两个路径函数都要能提取");
+  const factory = new Function(
+    client.slice(normStart, normEnd + 3) + client.slice(extStart, extEnd + 3) + "; return { d32IsExternalPath };",
+  )();
+  assert.equal(factory.d32IsExternalPath("D:/W/B/src/gcc-16.2.0/libgcc/config/arm/ieee754-sf.S"), true);
+  assert.equal(factory.d32IsExternalPath("D:\\W\\B\\src\\gcc-16.2.0\\libgcc\\config\\arm\\ieee754-sf.S"), true);
+  assert.equal(factory.d32IsExternalPath("/usr/include/stdint.h"), true);
+  assert.equal(factory.d32IsExternalPath("Core/Src/main.c"), false);
+  assert.equal(factory.d32IsExternalPath("Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_uart.c"), false);
+});
+
+
+test("S404：切到别的文件时，旧的调试位置不再把页签拽回去", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(
+    client.includes("if (lastLocation && d32SamePath(lastLocation.file, getFile())) locate(lastLocation);"),
+    "编辑器重建时只对同一文件补定位",
+  );
+  assert.ok(!client.includes("if (window.__d32DebugLocation) locate(window.__d32DebugLocation);"), "不再无条件重放旧位置");
+});
+
+
+test("S405：步入只停在工程代码，工程外调用按步过处理", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function d32InsideProject(path, projectDir)"), "要有工程内判断");
+  assert.ok(!client.includes("debugAllowExternal"), "不再提供进入工程外的开关");
+  assert.ok(client.includes('if (cmd === "stepIn") {'), "步入统一走工程内判断");
+  assert.ok(client.includes('skipped === "" ? label : "步过"'), "工程外调用在状态栏按步过显示");
+  assert.ok(client.includes("（工程外调用）"), "状态栏说明这是工程外调用");
+  assert.ok(client.includes("gdb([control.stepOut])"), "停到工程外时用 finish 相当于步过");
+  const normStart = client.indexOf("function d32NormPath(text) {");
+  const normEnd = client.indexOf("\n}\n", normStart);
+  const extStart = client.indexOf("function d32IsExternalPath(path) {");
+  const extEnd = client.indexOf("\n}\n", extStart);
+  const inStart = client.indexOf("function d32InsideProject(path, projectDir) {");
+  const inEnd = client.indexOf("\n}\n", inStart);
+  assert.ok(normStart >= 0 && extStart >= 0 && inStart >= 0 && normEnd > normStart && extEnd > extStart && inEnd > inStart);
+  const factory = new Function(
+    client.slice(normStart, normEnd + 3) + client.slice(extStart, extEnd + 3) + client.slice(inStart, inEnd + 3) + "; return { d32InsideProject };",
+  )();
+  assert.equal(factory.d32InsideProject("D:/JingYu/program/Core/Src/main.c", "D:/JingYu/program"), true);
+  assert.equal(factory.d32InsideProject("D:/JingYu/program2/Core/Src/main.c", "D:/JingYu/program"), false, "前缀相同的兄弟目录不算工程内");
+  assert.equal(factory.d32InsideProject("D:/W/B/src/gcc-16.2.0/libgcc/config/arm/ieee754-sf.S", "D:/JingYu/program"), false);
+  assert.equal(factory.d32InsideProject("Core/Src/main.c", "D:/JingYu/program"), true, "相对路径按工程内处理");
+});
+
+
+test("S406：调试状态移到侧栏，工具栏按钮不再被文字长度推动", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function DebugSessionHeader(props)"), "会话头要有独立组件");
+  assert.ok(client.includes("e(DebugSessionHeader, {"), "会话头渲染在调试侧栏");
+  assert.ok(!client.includes('className: "d32-debug-status"'), "工具栏不再渲染状态文字");
+  assert.ok(!client.includes('e("span", { key: "st", className: "d32-debug-status"'), "工具栏里没有状态 span");
+});
+
+test("S407：点行号槽用 lineBlockAtHeight 定位，能直接切换断点", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = client.indexOf('view.dom.addEventListener("mousedown", function (event) {');
+  assert.ok(start >= 0, "要监听行号槽 mousedown");
+  const end = client.indexOf("}, true);", start);
+  const block = client.slice(start, end);
+  assert.ok(block.includes("view.lineBlockAtHeight(event.clientY - view.documentTop)"), "行号槽按 y 换算行块（posAtCoords 在正文外取不到位置）");
+  assert.equal(block.includes("view.posAtCoords"), false, "行号槽不能再用 posAtCoords（注释里的说明不算）");
+  assert.ok(block.includes("event.button !== 0"), "只响应左键");
+  assert.ok(client.includes('cursor: pointer'), "行号槽要有可点击手型");
+  assert.ok(block.includes('cmd: "toggleBreak"'), "点行号槽切换断点");
+});
+
+test("S408：重开页面后断点表先拉回，点同一行是切换而不是重复添加", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("React.useEffect(() => { refreshBps(); }, [refreshBps]);"), "调试页挂载时先同步已有断点");
+  assert.ok(client.includes('const current = await gdb(["info breakpoints"]);'), "切换断点前向 gdb 查当前表");
+  assert.ok(client.includes("const rows = current.ok ? parseBreakpointTable(current.text) : gdbBpsRef.current;"), "以 gdb 当前表为准");
+  assert.ok(client.includes('const found = rows.find((row) => row.line === line && d32SamePath(row.file || row.loc, file));'), "找到同位置断点就删");
+  assert.equal(client.includes("const found = bps.find((row) => row.line === line"), false, "不能再依赖可能过期的 bps");
+});
+
+test("S409：没开会话时点行号槽先记本地断点，开会话后自动应用", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function mergeDebugBreakpoints(gdbRows, pending)"), "要有 gdb 断点与本地待应用断点的合并");
+  assert.ok(client.includes('"dsh-stm32.debug.pending.v1:" + projectDir'), "待应用断点按工程持久化");
+  assert.ok(client.includes("if (sessionActiveRef.current !== true)"), "没开会话走本地断点分支");
+  assert.ok(client.includes("pending.push({ file: file, line: line, enabled: true });"), "点行号槽先记本地断点");
+  assert.ok(client.includes("const applyPending = React.useCallback(async () => {"), "开会话后要有应用待办断点的动作");
+  assert.ok(client.includes("void applyPending();"), "会话变为 active 时自动应用");
+  assert.ok(client.includes("待应用"), "断点列表要标出还未交给 gdb 的断点");
+  assert.ok(client.includes('key: row.pending === true ? "p:" + row.file + ":" + row.line : row.num'), "待应用断点行要有稳定 key");
+});
+
+test("S410：没有断点时，开始调试默认复位跑到 main", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const runToMain = async () => {"), "要有从 main 开始的逻辑");
+  assert.ok(client.includes('gdb(["monitor reset halt", "tbreak main", "continue"])'), "复位后用临时断点停在 main");
+  assert.ok(client.includes("const hadPending = pendingRef.current.length > 0;"), "先看有没有待应用断点");
+  assert.ok(client.includes("if (!hadPending && gdbBpsRef.current.length === 0) void runToMain();"), "没有断点才自动跑到 main");
+  assert.ok(client.includes('"已停在 main · "'), "状态行要说明停在 main");
+});
+
+test("S411：SVD 寄存器读取后按位域解码，不再只显示原始地址行", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const fields = {};"), "读取后要按字段拆位");
+  assert.ok(client.includes("fields[String(field.name)] = (numeric >>> offset) & mask;"), "每个位域单独存值");
+  assert.ok(client.includes('"0x" + numeric.toString(16).toUpperCase().padStart(8, "0")'), "值显示成 8 位十六进制");
+  assert.ok(client.includes("svdFieldValue(per, reg, field)"), "位域值贴在寄存器下面显示");
+});
+
+test("S412：eval 空输出回退 message；会话到期后状态行不再停在已暂停", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("text: output.trim() === \"\" ? message : output"), "output 为空时用 message 说明原因");
+  assert.ok(client.includes("const wasActive = sessionActiveRef.current === true;"), "轮询要记住上一拍是否 active");
+  assert.ok(client.includes('const text = "会话已结束（探针空闲）";'), "会话自己结束时要更新状态行");
+  assert.ok(client.includes("const keep = mergeDebugBreakpoints(gdbBpsRef.current, pendingRef.current);"), "会话自己结束时把 gdb 断点转成待应用");
+});
+
+test("S413：SVD 展开外设后寄存器紧跟在该外设下面，空外设也有说明", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("...(svd.tree.peripherals ?? []).reduce((nodes, per) => {"), "按外设逐个拼节点");
+  assert.equal(client.includes('mono("寄存器（前 40 个）"'), false, "去掉多余的「寄存器（前 40 个）」标题");
+  assert.ok(client.includes('mono("（这个外设没有寄存器）", "none-" + per.name)'), "没有寄存器的外设要明确提示");
+  assert.ok(client.includes("svdValueOf(per, reg)"), "读值留在当前外设块里");
+});
+
+test("S414：选中寄存器的位域和读取按钮紧跟该寄存器行", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("if (svd.reg !== reg.name) return;"), "寄存器没有选中就不插详情");
+  assert.ok(client.includes("const opening = svd.reg !== reg.name;"), "展开寄存器时顺手读取");
+  assert.ok(client.includes('key: "f-" + key'), "位域紧跟在选中寄存器之后");
+  assert.equal(client.includes("const reg = registers.find((item) => item.name === svd.reg);"), false, "详情直接用当前 reg，不跳到列表末尾再查");
+});
+
+test("S415：调试栏按 VS Code 排：会话头、变量/监视/堆栈/断点与置顶构建", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function DebugSessionHeader(props)"), "顶部会话头");
+  assert.ok(client.includes("e(DebugSessionHeader, {"), "会话头挂在调试侧栏");
+  const vars = client.indexOf('id: "vars"');
+  const watch = client.indexOf('id: "watch"');
+  const stack = client.indexOf('id: "stack"');
+  const bps = client.indexOf('id: "bps"');
+  const svd = client.indexOf('id: "svd"');
+  const build = client.indexOf('id: "build"');
+  assert.ok(build > 0 && build < vars && vars < watch && watch < stack && stack < bps && bps < svd, "构建卡置顶，其余按 VS Code 顺序排");
+  assert.ok(!client.includes('title: "调试控制台"') && !client.includes('id: "live"'), "实时监视与调试控制台已删除");
+  assert.ok(client.includes("title: \"构建与烧录\", icon: \"tools\", defaultOpen: false"), "构建卡默认收起");
+  assert.ok(client.includes("report.samples"), "监视采样兼容 samples 形状");
+  assert.ok(client.includes("toggleVar"), "变量支持一层展开");
+  assert.ok(client.includes("const displayVarValue = (raw) =>"), "char 数组按 C 字符串显示");
+  assert.ok(client.includes("const nul = quoted[1].search"), "char 数组在 NUL 处截断");
+  assert.ok(client.includes('callApi("POST", "debug/touch"'), "调试页会心跳续租");
+  assert.ok(client.includes('path === "flash"') && client.includes('await callApi("POST", "debug/stop", {});'), "烧录前自动收调试");
+  assert.ok(!client.includes("三个动作都记进时间线") && !client.includes("已按芯片裁剪"), "两个小字已删除");
+  assert.ok(client.includes("setBpAdding(false)"), "添加断点后收起输入行");
+  assert.ok(client.includes("onContextMenu"), "断点行支持右键菜单");
+  assert.ok(client.includes("d32-dbg-menu"), "右键菜单有样式钩子");
+});
+
+test("S366：SPP 走 serial 桶，BLE 有连接/断开按钮", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function waveStreamSource("), "SPP 的来源要单独归一");
+  assert.ok(client.includes('return source === "bt" && cfg?.btMode !== "ble" ? "serial" : source;'), "SPP 映射到 serial 桶");
+  assert.ok(client.includes("source: waveStreamSource(waveCfg)"), "波形流用归一后的来源");
+  assert.ok(client.includes('"bluetooth/ble/disconnect"'), "断开走真实接口");
+  assert.ok(client.includes('callApi("GET", "bluetooth/ble/status")'), "刷新后回收 BLE 连接状态");
+  assert.ok(client.includes("const unlinkBle = async () =>"), "有断开函数");
+  assert.ok(client.includes('key: "bt-port-row"'), "SPP 有打开/关闭行");
+  assert.ok(client.includes('onClick: openSerial, title: "按当前参数打开蓝牙虚拟串口"'), "SPP 复用串口打开");
+  assert.ok(client.includes('bleLink.ok === true ? "断开" : "连接"'), "BLE 按钮在连接与断开之间切换");
+  assert.ok(client.includes('onChange: (event) => patch({ bleAddress: String(event.target.value) })'), "选设备只记地址，不自动连接");
+  assert.ok(client.includes("disabled: bleLink.ok === true || bleLink.busy === true"), "已连接或连接中禁用设备下拉");
 });
 

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,6 +29,7 @@ export interface BleScanResult {
 
 const CS = String.raw`using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.Advertisement;
@@ -37,6 +38,13 @@ using Windows.Foundation;
 
 public static class DsBle
 {
+    /* WinRT 的地址是 12 位十六进制，bleak 用冒号分段的 MAC；统一成后者，扫描结果才能直接拿去连接。 */
+    private static string AddressText(ulong value)
+    {
+        var hex = value.ToString("X12");
+        return hex.Substring(0, 2) + ":" + hex.Substring(2, 2) + ":" + hex.Substring(4, 2) + ":" + hex.Substring(6, 2) + ":" + hex.Substring(8, 2) + ":" + hex.Substring(10, 2);
+    }
+
     public static string Scan(int seconds)
     {
         var found = new Dictionary<ulong, string>();
@@ -50,8 +58,8 @@ public static class DsBle
             var uuids = new List<string>();
             var list = e.Advertisement.ServiceUuids;
             if (list != null) { foreach (var u in list) uuids.Add(u.ToString()); }
-            var esc = name.Replace("\\\\", "\\\\\\\\").Replace("\\"", "\\\\\\"");
-            found[key] = "{\\"address\\":\\"" + key.ToString("X12") + "\\",\\"name\\":\\"" + esc + "\\",\\"rssi\\":" + e.RawSignalStrengthInDBm + ",\\"serviceUuids\\":[\\"" + string.Join("\\",\\"", uuids) + "\\"]}";
+            var esc = name.Replace("\\", "\\\\").Replace("\"", "\\\"");
+            found[key] = "{\"address\":\"" + AddressText(key) + "\",\"name\":\"" + esc + "\",\"rssi\":" + e.RawSignalStrengthInDBm + ",\"serviceUuids\":[\"" + string.Join("\",\"", uuids) + "\"]}";
         };
         watcher.Received += handler;
         watcher.Start();
@@ -60,12 +68,38 @@ public static class DsBle
         return "[" + string.Join(",", found.Values) + "]";
     }
 
+    /* 实时扫描（S367）：每发现一个新地址就输出一行 TSV，Node 侧边读边推给面板。
+       不用 JSON，避免 C# 字符串转义和 PowerShell 管道的引号问题。 */
+    public static void ScanStream(int seconds)
+    {
+        var found = new HashSet<ulong>();
+        var watcher = new BluetoothLEAdvertisementWatcher();
+        watcher.ScanningMode = BluetoothLEScanningMode.Active;
+        TypedEventHandler<BluetoothLEAdvertisementWatcher, BluetoothLEAdvertisementReceivedEventArgs> handler = (s, e) =>
+        {
+            var key = e.BluetoothAddress;
+            if (!found.Add(key)) return;
+            var name = (e.Advertisement.LocalName ?? "").Replace("\t", " ").Replace("\r", " ").Replace("\n", " ");
+            var uuids = new List<string>();
+            var list = e.Advertisement.ServiceUuids;
+            if (list != null) { foreach (var u in list) uuids.Add(u.ToString()); }
+            Console.WriteLine(AddressText(key) + "\t" + name + "\t" + e.RawSignalStrengthInDBm + "\t" + string.Join(",", uuids));
+            Console.Out.Flush();
+        };
+        watcher.Received += handler;
+        watcher.Start();
+        Thread.Sleep(Math.Max(1, seconds) * 1000);
+        watcher.Stop();
+        Console.WriteLine("done");
+        Console.Out.Flush();
+    }
+
     /* 连上去把服务与特征列出来：notify 用来订阅读数，write 用来下发命令。 */
     public static string Connect(string address, int seconds)
     {
         try
         {
-            ulong raw = Convert.ToUInt64(address, 16);
+            ulong raw = Convert.ToUInt64(address.Replace(":", ""), 16);
             var task = BluetoothLEDevice.FromBluetoothAddressAsync(raw);
             if (!task.AsTask().Wait(TimeSpan.FromSeconds(Math.Max(3, seconds))))
                 return "{\"ok\":false,\"error\":\"连接超时：设备不在范围内或已被别的程序占用\"}";
@@ -109,7 +143,7 @@ $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $dir = Join-Path $env:LOCALAPPDATA "dsh-stm32\\ble"
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
-$dll = Join-Path $dir "DsBle.dll"
+$dll = Join-Path $dir "DsBleS368.dll"
 if (-not (Test-Path $dll)) {
   $csc = "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe"
   if (-not (Test-Path $csc)) { throw "找不到 csc.exe（.NET Framework 4.x 是系统自带，被删过？）" }
@@ -119,13 +153,15 @@ if (-not (Test-Path $dll)) {
   $winmd = Join-Path $kit.FullName "Windows.winmd"
   $facades = "C:\\Program Files (x86)\\Reference Assemblies\\Microsoft\\Framework\\.NETFramework\\v4.7.2\\Facades"
   if (-not (Test-Path (Join-Path $facades "System.Runtime.dll"))) { throw "找不到 .NET Framework 4.7.2 的 Facades 目录" }
-  $cs = Join-Path $dir "DsBle.cs"
+  $cs = Join-Path $dir "DsBleS368.cs"
+  $winrt = Join-Path $env:WINDIR "Microsoft.NET\\Framework64\\v4.0.30319\\System.Runtime.WindowsRuntime.dll"
+  if (-not (Test-Path $winrt)) { throw "找不到 System.Runtime.WindowsRuntime.dll（.NET Framework 4.x 自带，被删过？）" }
   Set-Content -Path $cs -Value $Code -Encoding UTF8
-  & $csc /nologo /target:library "/out:$dll" "/r:$(Join-Path $facades 'System.Runtime.dll')" "/r:$(Join-Path $facades 'System.Runtime.InteropServices.WindowsRuntime.dll')" "/r:$winmd" $cs | Out-Null
+  & $csc /nologo /target:library "/out:$dll" "/r:$(Join-Path $facades 'System.Runtime.dll')" "/r:$(Join-Path $facades 'System.Runtime.InteropServices.WindowsRuntime.dll')" "/r:$winrt" "/r:$winmd" $cs | Out-Null
   if (-not (Test-Path $dll)) { throw "编译 DsBle.dll 失败（csc 报错见上）" }
 }
 Add-Type -Path $dll
-if ($Mode -eq "connect") { [DsBle]::Connect($Address, $Seconds) } else { [DsBle]::Scan($Seconds) }
+if ($Mode -eq "connect") { [DsBle]::Connect($Address, $Seconds) } elseif ($Mode -eq "scanstream") { [DsBle]::ScanStream($Seconds) } else { [DsBle]::Scan($Seconds) }
 `;
 
 export function parseBleScan(stdout: string): BleDevice[] {
@@ -153,6 +189,258 @@ export function parseBleScan(stdout: string): BleDevice[] {
     });
   }
   return devices.sort((a, b) => b.rssi - a.rssi);
+}
+
+export interface BleScanSnapshot {
+  ok: boolean;
+  scanId: number;
+  running: boolean;
+  devices: BleDevice[];
+  seconds: number;
+  elapsedMs: number;
+  error: string;
+  engine: string;
+}
+
+interface BleScanSession {
+  id: number;
+  startedAt: number;
+  seconds: number;
+  devices: Map<string, BleDevice>;
+  running: boolean;
+  error: string;
+  engine: string;
+  child: ChildProcess | null;
+  timer: ReturnType<typeof setTimeout> | null;
+  readyTimer: ReturnType<typeof setTimeout> | null;
+  ready: boolean;
+  buffer: string;
+  stderr: string;
+}
+
+let scanSession: BleScanSession | null = null;
+let scanSequence = 0;
+
+function clampScanSeconds(value: number | undefined): number {
+  return Math.max(2, Math.min(20, Math.round(Number(value ?? 20))));
+}
+
+function scanSnapshot(session: BleScanSession | null): BleScanSnapshot {
+  if (session === null) {
+    return { ok: false, scanId: 0, running: false, devices: [], seconds: 0, elapsedMs: 0, error: "", engine: "" };
+  }
+  const devices = Array.from(session.devices.values())
+    .map((device) => ({ ...device, serviceUuids: device.serviceUuids.slice() }))
+    .sort((a, b) => b.rssi - a.rssi);
+  return {
+    ok: true,
+    scanId: session.id,
+    running: session.running,
+    devices: devices,
+    seconds: session.seconds,
+    elapsedMs: Date.now() - session.startedAt,
+    error: session.error,
+    engine: session.engine,
+  };
+}
+
+function clearScanTimers(session: BleScanSession): void {
+  if (session.timer !== null) {
+    clearTimeout(session.timer);
+    session.timer = null;
+  }
+  if (session.readyTimer !== null) {
+    clearTimeout(session.readyTimer);
+    session.readyTimer = null;
+  }
+}
+
+function finishScan(session: BleScanSession, error = ""): void {
+  if (scanSession !== session || session.running !== true) return;
+  clearScanTimers(session);
+  if (error !== "" && session.error === "") session.error = error;
+  if (session.child !== null) {
+    try {
+      session.child.kill();
+    } catch {
+      // 进程可能已经退出。
+    }
+  }
+  session.child = null;
+  session.running = false;
+}
+
+/** 读一行 TSV：地址、名称、RSSI、服务 UUID；ready/done/error 是控制行。 */
+function handleScanLine(session: BleScanSession, raw: string): void {
+  const line = raw.replace(/^\uFEFF/u, "").replace(/\r$/u, "").trim();
+  if (line === "") return;
+  if (line === "ready") {
+    session.ready = true;
+    if (session.readyTimer !== null) {
+      clearTimeout(session.readyTimer);
+      session.readyTimer = null;
+    }
+    return;
+  }
+  if (line === "done") {
+    finishScan(session);
+    return;
+  }
+  if (line.startsWith("error\t")) {
+    session.error = line.slice(6).trim();
+    return;
+  }
+  const parts = line.split("\t");
+  if (parts.length < 3) return;
+  const address = String(parts[0] ?? "").trim().toUpperCase();
+  if (address === "") return;
+  const name = String(parts[1] ?? "").trim();
+  const rssi = Number(parts[2]) || 0;
+  const serviceUuids = String(parts[3] ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item !== "");
+  const previous = session.devices.get(address);
+  if (previous === undefined) {
+    session.devices.set(address, { address: address, name: name, rssi: rssi, serviceUuids: serviceUuids });
+    return;
+  }
+  if (name !== "") previous.name = name;
+  if (rssi !== 0) previous.rssi = rssi;
+  if (serviceUuids.length > 0) previous.serviceUuids = serviceUuids;
+}
+
+function appendScanText(session: BleScanSession, chunk: string): void {
+  if (scanSession !== session) return;
+  session.buffer += chunk;
+  const lines = session.buffer.split(/\r?\n/u);
+  session.buffer = lines.pop() ?? "";
+  for (const line of lines) handleScanLine(session, line);
+  if (session.buffer.length > 400000) session.buffer = "";
+}
+
+function appendScanError(session: BleScanSession, chunk: string): void {
+  if (scanSession !== session) return;
+  session.stderr = (session.stderr + chunk).slice(-4000);
+}
+
+function startWinrtScan(session: BleScanSession, env: Record<string, string | undefined>): void {
+  if (scanSession !== session || session.running !== true || session.engine !== "bleak") return;
+  session.engine = "winrt";
+  session.error = "";
+  session.ready = false;
+  session.stderr = "";
+  const dir = mkdtempSync(join(tmpdir(), "dsh-ble-"));
+  const file = join(dir, "scan.ps1");
+  const script = PS.replace("$Code", "@'\n" + CS + "'@");
+  writeFileSync(file, "\uFEFF" + script, "utf8");
+  const child = spawn(
+    "powershell",
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file, "-Seconds", String(session.seconds), "-Mode", "scanstream"],
+    { windowsHide: true, env: env },
+  );
+  session.child = child;
+  child.stdout?.on("data", (chunk) => appendScanText(session, String(chunk)));
+  child.stderr?.on("data", (chunk) => appendScanError(session, String(chunk)));
+  child.on("error", (error) => {
+    appendScanError(session, String(error));
+    finishScan(session, "BLE 扫描失败：" + String(error));
+  });
+  child.on("close", (code) => {
+    if (scanSession !== session || session.running !== true) return;
+    appendScanText(session, "\n");
+    const detail = session.stderr.trim().split(/\r?\n/u).slice(0, 3).join(" ").slice(0, 300);
+    finishScan(session, code !== 0 && session.devices.size === 0 ? "BLE 扫描失败：" + (detail === "" ? "PowerShell 退出码非 0" : detail) : "");
+  });
+}
+
+function startBleakScan(session: BleScanSession, env: Record<string, string | undefined>): void {
+  const dir = mkdtempSync(join(tmpdir(), "dsh-ble-py-"));
+  const file = join(dir, "scan-stream.py");
+  writeFileSync(file, PY_SCAN_STREAM, "utf8");
+  const child = spawn("python", [file, String(session.seconds)], { windowsHide: true, env: env });
+  session.child = child;
+  session.engine = "bleak";
+  session.readyTimer = setTimeout(() => {
+    if (scanSession !== session || session.running !== true || session.ready === true || session.engine !== "bleak") return;
+    try {
+      child.kill();
+    } catch {
+      // 进程可能已经退出。
+    }
+    session.child = null;
+    startWinrtScan(session, env);
+  }, 4000);
+  child.stdout?.on("data", (chunk) => appendScanText(session, String(chunk)));
+  child.stderr?.on("data", (chunk) => appendScanError(session, String(chunk)));
+  child.on("error", (error) => {
+    appendScanError(session, String(error));
+    if (scanSession !== session || session.running !== true || session.engine !== "bleak") return;
+    session.child = null;
+    startWinrtScan(session, env);
+  });
+  child.on("close", (code) => {
+    if (scanSession !== session || session.running !== true || session.engine !== "bleak") return;
+    if (session.ready !== true) {
+      session.child = null;
+      startWinrtScan(session, env);
+      return;
+    }
+    appendScanText(session, "\n");
+    const detail = session.stderr.trim().split(/\r?\n/u).slice(0, 3).join(" ").slice(0, 300);
+    finishScan(session, code !== 0 && session.devices.size === 0 ? "BLE 扫描失败：" + (detail === "" ? "Python 退出码非 0" : detail) : "");
+  });
+}
+
+/** 开一轮实时扫描：立刻返回，设备通过 bleScanStatus 一条条出现。 */
+export function startBleScan(options: { seconds?: number; env?: Record<string, string | undefined> } = {}): BleScanSnapshot {
+  stopBleScan();
+  const seconds = clampScanSeconds(options.seconds);
+  const session: BleScanSession = {
+    id: ++scanSequence,
+    startedAt: Date.now(),
+    seconds: seconds,
+    devices: new Map<string, BleDevice>(),
+    running: true,
+    error: "",
+    engine: "bleak",
+    child: null,
+    timer: null,
+    readyTimer: null,
+    ready: false,
+    buffer: "",
+    stderr: "",
+  };
+  scanSession = session;
+  const env = options.env ?? process.env;
+  session.timer = setTimeout(() => {
+    if (scanSession !== session || session.running !== true) return;
+    finishScan(session, "BLE 扫描超时（" + String(seconds) + " 秒）");
+  }, (seconds + 12) * 1000);
+  if (env.DSH_BLE_SKIP_BLEAK === "1") startWinrtScan(session, env);
+  else startBleakScan(session, env);
+  return scanSnapshot(session);
+}
+
+export function bleScanStatus(): BleScanSnapshot {
+  return scanSnapshot(scanSession);
+}
+
+/** 提前停止；已经发现的设备保留，方便面板显示扫描结果。 */
+export function stopBleScan(): BleScanSnapshot {
+  const session = scanSession;
+  if (session === null) return scanSnapshot(null);
+  clearScanTimers(session);
+  if (session.child !== null) {
+    try {
+      session.child.kill();
+    } catch {
+      // 进程可能已经退出。
+    }
+  }
+  session.child = null;
+  session.running = false;
+  return scanSnapshot(session);
 }
 
 
@@ -197,6 +485,49 @@ async def main() -> None:
 
 asyncio.run(main())
 `;
+
+/* 实时扫描（S367）：每发现一个地址就打印一行 TSV，Node 侧边读边推给面板。 */
+const PY_SCAN_STREAM = String.raw`import asyncio
+import sys
+
+from bleak import BleakScanner
+
+
+async def main() -> None:
+    seconds = float(sys.argv[1]) if len(sys.argv) > 1 else 20.0
+    seen = {}
+
+    def clean(text: str) -> str:
+        return text.replace("\t", " ").replace("\r", " ").replace("\n", " ")[:64]
+
+    def on_detect(device, adv) -> None:
+        address = str(device.address).upper()
+        name = clean(device.name or adv.local_name or "")
+        rssi = int(adv.rssi)
+        uuids = ",".join(str(uuid) for uuid in (adv.service_uuids or []))
+        previous = seen.get(address)
+        if previous is None:
+            seen[address] = {"name": name, "rssi": rssi, "uuids": uuids}
+            print(address + "\t" + name + "\t" + str(rssi) + "\t" + uuids, flush=True)
+        elif name and name != previous["name"]:
+            previous["name"] = name
+            print(address + "\t" + name + "\t" + str(rssi) + "\t" + uuids, flush=True)
+
+    scanner = BleakScanner(detection_callback=on_detect)
+    await scanner.start()
+    print("ready", flush=True)
+    await asyncio.sleep(seconds)
+    await scanner.stop()
+    print("done", flush=True)
+
+
+try:
+    asyncio.run(main())
+except Exception as exc:
+    print("error\t" + str(exc).replace("\n", " ").replace("\r", " "), flush=True)
+    raise
+`;
+
 async function scanWithBleak(seconds: number, env: Record<string, string | undefined>): Promise<BleDevice[] | null> {
   const dir = mkdtempSync(join(tmpdir(), "dsh-ble-py-"));
   const file = join(dir, "scan.py");
@@ -337,7 +668,7 @@ export function bleHelperSource(): { cs: string; ps: string } {
 }
 
 export function bleHelperCachePath(): string {
-  return join(process.env["LOCALAPPDATA"] ?? homedir(), "dsh-stm32", "ble", "DsBle.dll");
+  return join(process.env["LOCALAPPDATA"] ?? homedir(), "dsh-stm32", "ble", "DsBleS368.dll");
 }
 
 export function bleHelperCached(): boolean {

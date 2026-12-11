@@ -4,9 +4,9 @@
 [![license](https://img.shields.io/github/license/JingYu-er/dsh-stm32)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4a6cf7)](#known-limitations)
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#known-limitations)
-[![version](https://img.shields.io/badge/version-0.1.11-orange)](https://github.com/JingYu-er/dsh-stm32/releases)
+[![version](https://img.shields.io/badge/version-0.1.12-orange)](https://github.com/JingYu-er/dsh-stm32/releases)
 
-Full-chain STM32 tooling distributed as a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin: 37 tools, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel.
+Full-chain STM32 tooling distributed as a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin: 40 tools, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel.
 
 Within the supported range the same tools behave the same way from F1 to H7; for an unsupported family or capability the call states what is missing instead of returning a guessed result.
 
@@ -18,8 +18,10 @@ Within the supported range the same tools behave the same way from F1 to H7; for
 | Clock planning | 18 families; PLL1 on H5 / U5 / WBA / L4+ |
 | `.ioc` peripheral presets | Derived from official CubeMX data: USART / SPI (full-duplex, TX-only, RX-only) / I2C / TIM PWM / ADC |
 | Register names and bitfields | F1 |
+| Flash backends | probe-rs (CMSIS-DAP / DAPLink preferred), with OpenOCD / STM32CubeProgrammer fallback |
+| Device support packs | `stm32_dfp` downloads and caches CMSIS DFP per part (SVD / startup / flash algorithms) |
 
-**中文:** [README.md](./README.md)
+**中文:** [README.md](./README.md) · **Changelog:** [CHANGELOG.md](./CHANGELOG.md)
 
 [Quick start](#quick-start-minimal-end-to-end-check) · [Tool reference](#tool-reference) · [Slash commands](#slash-commands) · [Debug console](#debug-console-panel) · [Configuration](#configuration) · [Known limitations](#known-limitations) · [Troubleshooting](#troubleshooting)
 
@@ -57,7 +59,7 @@ dsh plugin --profile desktop add dsh-stm32
 
 `dsh plugin` runs `pnpm add` inside the profile directory and appends `dsh-stm32` to that profile's `dsh.profile.bundles`. Exit DSH completely and start it again afterwards; bundle layers load at process start only.
 
-- Verify: `dsh plugin --profile desktop why dsh-stm32` prints `0.1.11`
+- Verify: `dsh plugin --profile desktop why dsh-stm32` prints `0.1.12`
 - Uninstall: `dsh plugin --profile desktop remove dsh-stm32`, then restart DSH
 - Web profile: replace `desktop` with `web`
 

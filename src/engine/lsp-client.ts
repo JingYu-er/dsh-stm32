@@ -18,7 +18,7 @@ type Pending = {
 
 /** 只放行面板会用到的导航/文档类方法，避免变成任意 RPC 通道。 */
 const METHOD_ALLOW =
-  /^(textDocument\/(hover|definition|declaration|typeDefinition|implementation|references|documentSymbol|formatting|rangeFormatting|documentHighlight|completion|signatureHelp|rename|prepareRename|codeAction)|workspace\/symbol)$/u;
+  /^(textDocument\/(hover|definition|declaration|typeDefinition|implementation|references|documentSymbol|formatting|rangeFormatting|documentHighlight|completion|signatureHelp|rename|prepareRename|codeAction|semanticTokens\/(?:full|range))|workspace\/symbol|codeAction\/resolve)$/u;
 
 class Session {
   readonly root: string;
@@ -28,6 +28,7 @@ class Session {
   private nextId = 1;
   private pending = new Map<number, Pending>();
   private diagnostics = new Map<string, unknown[]>();
+  private capabilities: any = {};
   private closed = false;
 
   constructor(root: string, compileCommands: string, clangdPath: string) {
@@ -56,7 +57,9 @@ class Session {
       },
       initializationOptions: { clangdFileStatus: true },
     })
-      .then(() => {
+      .then((result: any) => {
+        /* S398：留下 initialize 的 serverCapabilities —— 语义着色要 legend，代码动作要 resolveProvider。 */
+        this.capabilities = result && typeof result === "object" ? result.capabilities ?? {} : {};
         this.notify("initialized", {});
         this.ready = true;
       })
@@ -126,6 +129,10 @@ class Session {
       this.pending.set(id, { resolve, reject, timer });
       this.send({ jsonrpc: "2.0", id, method, params });
     });
+  }
+
+  getCapabilities(): any {
+    return this.capabilities;
   }
 
   listDiagnostics(): Array<{ uri: string; items: unknown[] }> {
@@ -247,4 +254,26 @@ export function lspDiagnostics(projectDir: string): Array<{ uri: string; items: 
 
 export function lspRunning(projectDir: string): boolean {
   return sessions.has(projectDir);
+}
+
+/** S398：把面板要用的服务端能力整理成稳定形状（没有会话/未初始化时返回空能力）。 */
+export function lspServerCapabilities(projectDir: string): {
+  semanticTokensLegend: { tokenTypes: string[]; tokenModifiers: string[] } | null;
+  codeActionResolve: boolean;
+} {
+  const session = sessions.get(projectDir);
+  const caps = session === undefined ? {} : session.getCapabilities();
+  const st = caps && typeof caps === "object" ? caps.semanticTokensProvider : undefined;
+  const legend =
+    st && typeof st === "object" && st.legend && Array.isArray(st.legend.tokenTypes)
+      ? {
+          tokenTypes: st.legend.tokenTypes.map((item: unknown) => String(item)),
+          tokenModifiers: Array.isArray(st.legend.tokenModifiers)
+            ? st.legend.tokenModifiers.map((item: unknown) => String(item))
+            : [],
+        }
+      : null;
+  const ca = caps && typeof caps === "object" ? caps.codeActionProvider : undefined;
+  const resolve = ca && typeof ca === "object" && ca.resolveProvider === true;
+  return { semanticTokensLegend: legend, codeActionResolve: resolve === true };
 }
