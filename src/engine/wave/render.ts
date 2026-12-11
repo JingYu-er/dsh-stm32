@@ -1,7 +1,7 @@
 import { deflateSync } from "node:zlib";
 
 import { readWaveRange, type WaveRangeResult } from "./range.js";
-import type { WaveSource } from "../wave-bridge.js";
+import { activeSourceOf, type WaveSource } from "../wave-bridge.js";
 
 /**
  * 极简光栅渲染器（S339）：只画「网格 + 坐标轴 + 折线 + ASCII 刻度」。
@@ -201,8 +201,9 @@ function fmt(value: number): string {
 export function renderWavePng(options: WaveRenderOptions = {}): WaveRenderResult {
   const width = Math.max(320, Math.min(2400, Math.round(Number(options.width) || 900)));
   const height = Math.max(200, Math.min(1600, Math.round(Number(options.height) || 520)));
+  const source = options.source ?? activeSourceOf();
   const range = readWaveRange({
-    source: options.source,
+    source,
     from: options.from,
     to: options.to,
     channels: options.channels,
