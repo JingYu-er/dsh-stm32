@@ -533,6 +533,32 @@ script.onload = () => {
   window.__HARNESS_ROOT__(mount).render(window.__HARNESS_REACT__.createElement(view.Component, props));
 
   /*
+   * settings.section 单独挂一个容器（S4xx）：真宿主把它摆在设置页的内容列，
+   * 装置里用顶部两个按钮切换，才能把「设置 → DSH-STM32 设置」也照出来。
+   */
+  const settingsEntry = viewRegistry.find((item) => item.definition.name === "settings.section");
+  const settingsMount = document.getElementById("mount-settings");
+  if (settingsEntry !== undefined && settingsMount !== null) {
+    window.__HARNESS_ROOT__(settingsMount).render(
+      window.__HARNESS_REACT__.createElement(settingsEntry.Component, {}),
+    );
+  }
+  const switchTo = (which) => {
+    const showSettings = which === "settings";
+    const debugButton = document.getElementById("sw-debug");
+    const settingsButton = document.getElementById("sw-settings");
+    if (debugButton !== null) debugButton.dataset.on = showSettings ? "0" : "1";
+    if (settingsButton !== null) settingsButton.dataset.on = showSettings ? "1" : "0";
+    mount.style.display = showSettings ? "none" : "";
+    if (settingsMount !== null) settingsMount.style.display = showSettings ? "" : "none";
+  };
+  const debugToggle = document.getElementById("sw-debug");
+  const settingsToggle = document.getElementById("sw-settings");
+  if (debugToggle !== null) debugToggle.onclick = () => switchTo("debug");
+  if (settingsToggle !== null) settingsToggle.onclick = () => switchTo("settings");
+  if (new URLSearchParams(window.location.search).get("view") === "settings") switchTo("settings");
+
+  /*
    * 图标：面板会按静态路由去取 codicon，file:// 下取不到，所以渲染完再补一份指向本地文件的
    * 字体与类名样式（后注入的生效，覆盖面板自己那条失败的 @font-face）。
    */

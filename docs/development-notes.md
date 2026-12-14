@@ -11496,3 +11496,29 @@ S420 把选区存成绝对 `quoteRange` 之后，还有三处状态没收干净�
 
 边界：没有 `.ioc` 且没有 `mcu=` 时仍按原逻辑退回 OpenOCD / 裸地址；会话里已加载的旧插件要重启 DSH 才会用新代码。
 
+## 三百七十一、固件包 ref 从分支冻成提交 SHA：哈希只该钉不会动的东西
+
+0.3.0 兼容验收收尾时装 F1 固件包失败，报 `hal.tgz` 的 sha256 对不上。一开始想的是"允许未知哈希、记条日志就算了"，实际一查是 **10 个** `master`/`main` 归档同时漂移（`stm32f1xx/4xx/7xx-hal-driver`、`cmsis-device-c0/f4/f7`、`cmsis_device_h7/wb/wba/u3`）——这说明错的不是校验太严，而是**钉了一个会移动的东西**。
+
+修法：把 `FIRMWARE_FAMILIES` 里 54 个仓库的 `ref`/`coreRef` 全换成当天解析到的提交 SHA（`git ls-remote --heads` 拿，不受 GitHub API 60 次/小时限制；`/commits/<ref>` 那套在 43 个仓库后就开始 403）。`archiveUrls()` 与 `scripts/firmware/pin-firmware.mjs` 的 URL 模板同步从 `tar.gz/refs/heads/<ref>` 改成 `tar.gz/<ref>`（后者同时吃分支、tag、SHA）。
+
+**踩到的坑**：同一个 commit，分支包和 SHA 包字节并不相同。实测 `cmsis-device-f1`：`refs/heads/master` → 1,086,613 B / `491ff97b…`；`tar.gz/<sha>` → 1,086,657 B / `a48369b6…`。差在归档顶层目录名（`<repo>-master` vs `<repo>-<sha>`），gzip 内容跟着变。所以换 URL 形式必须整份重钉，不能沿用旧哈希；解包那头是 `stripComponents: 1`（`src/engine/tar.ts:27`），顶层名变了不影响落盘。
+
+为什么不换成 tag：`stm32f1xx-hal-driver` 有 v1.1.10、`cmsis-device-f1` 有 v4.3.5，但要说清"FW_F1_V1.8.7 里装的是哪个 HAL 版本"需要一份官方版本对照表，现在没有。SHA 的语义是"就是这份内容，永远不会变"，这是当前能诚实承诺的最强约束；等有对照表再换 tag（改 `ref` + 重钉即可）。
+
+验证：不变量脚本核对 18 个家族 / 36 归档 / 91 内核头全部能在 pins 里解析且 ref 都是 40 位 SHA；`node test/run-units.mjs` 1422 pass / 0 fail（连跑两次）；`tsc --noEmit` 干净。（第一次跑出现过一次 `fail=1`，复跑两次都干净，未复现，按偶发记。）
+
+## 三百七十二、官方固件包按需取：只下 1/100 的内容，拿到的还是原版（S424）
+
+动机：官方 zip 体积悬殊（F1 54 MB / H7 1063 MB），插件只要 HAL Inc+Src、CMSIS 器件 Include/Source、5 个内核头，不到整包 1%；而 GitHub 拼装给的是"某天的 HAL 组合"，版本号和内容对不上。实测 sw-center 支持 HTTP Range（206），于是做了一条新的 L2 通道。
+
+实现：`src/engine/zip-http.ts`（HEAD 取总长 → 尾部 EOCD/zip64 → Range 读中央目录 → 按偏移取条目 → inflate → CRC32；`selectZipEntries` 按前缀/精确名挑并去掉公共顶层目录）；`src/engine/firmware-install.ts` 的 `tryOfficialRange()` 排在最前（只对自建落点 cubeMx/cache/custom 生效，失败只记 notes 并回退官网整包 / GitHub 拼装）。
+
+踩到的坑：
+- 官方 zip 有公共顶层目录 `STM32Cube_FW_F1_V1.8.0/`（按 release 命名，不是 PATCH 名），要按"所有条目的公共前缀"剥，不能写死。
+- 老版本官方包不带 `Drivers/CMSIS/Include`（只有 `Device/ST`），内核头仍从 GitHub 的 STM32CubeFx 仓库取 5 个（`plan.coreTargets`）。
+- HAL 目录整取会带上 `_htmresc/` 和 `.chm` 手册（几十 MB），"按需"会退化成下半个整包；只取 `Inc/`、`Src/`。
+- 服务端若回 200（不理 Range）要直接判失败，否则 1 GB 会整包进内存。
+- H7 条目数 68,267 > 65,535，必须走 zip64 EOCD；中央目录本身 12.8 MB，是 H7 按需取的固定开销。
+
+验证：`zip-http-units` 5 项（store/deflate、CRC 篡改、选择规则、404 不抛异常）；实装 F1 1.8.7 9.6 s、239 文件、16 MB 解压内容、`verify` 5 项全过、`source=official`；`run-units` 1427 pass / 0 fail（连跑两次）。

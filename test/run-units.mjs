@@ -106,6 +106,7 @@ const suites = [
   "engine-units.test.mjs",
   "export-units.test.mjs",
   "firmware-units.test.mjs",
+  "zip-http-units.test.mjs",
   "tar-units.test.mjs",
   "flash-units.test.mjs",
   "generate-cache-units.test.mjs",

@@ -1067,12 +1067,13 @@ test("downloadOfficialZip：Content-Length 对不上就删文件、判失败；�
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("installFirmware：source=official 但没进程服务时明确拒绝，不静默换源、一次网络都不发", async () => {
+test("installFirmware：source=official 且官网不可达时明确拒绝，不静默换源", async () => {
   const root = cubeMxRoot("official");
   let calls = 0;
-  const neverFetch = async () => {
+  // 官方 zip 按需取（L2）不需要进程服务、但会先探测官方 URL；这里让它全失败，验证"不回落 GitHub"。
+  const failing = async () => {
     calls += 1;
-    throw new Error("不该联网");
+    throw new Error("网络不可用");
   };
   const result = await installFirmware({
     family: "F1",
@@ -1080,12 +1081,13 @@ test("installFirmware：source=official 但没进程服务时明确拒绝，不�
     mode: "install",
     source: "official",
     env: { ...process.env, DSH_STM32_ASSETS: join(root, "assets") },
-    fetchImpl: neverFetch,
+    fetchImpl: failing,
   });
   assert.equal(result.ok, false);
   assert.equal(result.source, "official");
   assert.match(result.message, /官网直取没成功/u);
-  assert.equal(calls, 0);
+  // 至少探测过一次官方地址（L2 优先），且失败后没有继续去拼 GitHub 包。
+  assert.ok(calls >= 1);
   rmSync(root, { recursive: true, force: true });
 });
 

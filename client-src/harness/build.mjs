@@ -61,6 +61,12 @@ const html = `<!doctype html>
     overflow: hidden; }
   [data-conversation-content] { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #mount { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  #mount-settings { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+  #view-switch { flex: 0 0 auto; display: flex; gap: 2px; padding: 5px 8px; background: #14161a;
+    border-bottom: 1px solid #2a2e36; }
+  #view-switch button { font: inherit; font-size: 12px; padding: 2px 12px; color: #8b96a8; background: transparent;
+    border: 1px solid transparent; border-radius: 3px; cursor: pointer; }
+  #view-switch button[data-on="1"] { color: #e6e6e6; background: #21252c; border-color: #343a44; }
   [data-composer-seat] { flex: 0 0 64px; border-top: 1px solid #2a2e36; padding: 10px 12px; }
   [data-composer-input] { min-height: 28px; outline: none; color: #e6e6e6; }
 </style>
@@ -75,7 +81,14 @@ const html = `<!doctype html>
   </div>
   <div class="host-body">
     <div data-conversation-scroll data-conversation-session="session-harness">
-      <div data-conversation-content><div id="mount"></div></div>
+        <div data-conversation-content>
+          <div id="view-switch">
+            <button id="sw-debug" data-on="1">调试台</button>
+            <button id="sw-settings">设置节（settings.section）</button>
+          </div>
+          <div id="mount"></div>
+          <div id="mount-settings" style="display:none"></div>
+        </div>
       <div data-composer-seat><div data-composer-input contenteditable="true" role="textbox" aria-multiline="true"></div></div>
     </div>
   </div>

@@ -25,7 +25,8 @@ function saveCache() {
 }
 
 function archiveUrl(repo, ref) {
-  return "https://codeload.github.com/STMicroelectronics/" + repo + "/tar.gz/refs/heads/" + ref;
+  // ref 是提交 SHA 后不再走 refs/heads/：codeload 的 tar.gz/<ref> 同时接受分支、tag 与 SHA。
+  return "https://codeload.github.com/STMicroelectronics/" + repo + "/tar.gz/" + ref;
 }
 
 // 内核头用 jsDelivr 取：raw.githubusercontent 在批量并发下经常 ECONNRESET（实测一批几十个里七成失败），

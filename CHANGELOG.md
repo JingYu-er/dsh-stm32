@@ -1,5 +1,40 @@
 # 更新日志
 
+## 0.1.13 — 2026-12-14
+
+### 兼容
+
+- **官方固件包按需取（L2，新）**：从 ST 官方 zip 里按 HTTP Range 只取需要的目录（HAL 驱动 Inc/Src、CMSIS 器件 Include/Source、CMSIS 内核头、package.xml），不下载整包、不经过 CubeMX 安装器（不需要点许可）。实测 F1 1.8.7（54 MB 包）只下约 16 MB 解压内容、`installFirmware` 9.6 s 装好；H7 1.11.0（1063 MB / 68,267 条）打开索引 4.2 s，单条目按需取正常。失败自动回退官网整包 → GitHub 拼装。
+- 适配 DSH 0.3.0（实测 0.3.0-rc.1）：38 个工具、`stm32-workflow` 技能、Web 路由、4 个事件、6 个服务、客户端槽位全部可用；0.3.0 的破坏性变更（React 19 客户端运行时、ToolCallParent、exec-host 改名、sessionPanelActivities、tool-registry-roots）都没有命中本插件，无需改代码。
+- 新增 `engines.dsh`：`>=0.2.3 <0.4.0-0 || >=0.3.0-rc.1 <0.4.0`。前半段覆盖 0.2.3+ 的稳定版，后半段单独放行 0.3.0 的预发布版（semver 里预发布版必须由同号比较器放行，`^0.3.0-rc.1` 单写会拒掉 0.2.x）。
+
+### 修复
+
+- `stm32_serial action=list` 只要识别到串口就整条工具失败：端口对象带 `pnpId` 与 `settings`，但工具声明的 `PORT_SCHEMA` 没写这两项，宿主按 `additionalProperties: false` 判成无效输出。两项已补进 schema 与 `required`；`settings` 的子字段不设 required（无记忆时只有 9 个线参数键，默认值另由引擎补）。
+- 设置节（设置 → DSH-STM32 设置）的输入框、按钮、卡片没有边框和底色：`styles.input` 等用 `var(--d32-line)`，而 `--d32-*` 只在 `.d32-page` 作用域里定义，设置节的根节点偏偏没有这个 class。根节点现在带 `className: "d32-page"`。
+
+### 验证
+
+- 实机（DAPLink CMSIS-DAP + STM32F103C8T6，串口走 COM5/CH340）：烧录（probe-rs 8.7 s，写入=是 校验=是）、调试快照（停在 `main` main.c:529）、寄存器回读（`GPIOC.ODR=0x2000`、`RCC.CFGR=0x001d040a` → 72 MHz，Tcl 直读 77 ms）、串口收发（发 `M` 收 164 行）、RTT（控制块 `0x20000de0`，26 条记录，固件侧丢帧 0）。
+- HAL 全链路：`stm32_project_create`（STM32F303CBT6 + STM32Cube_FW_F3_V1.11.6）→ `stm32_generate`（CubeMX 70.5 s，6 个文件落位，cmake 源清单自动更新）→ `stm32_build`（1.7 s，0 错误 0 警告）。
+- `.ioc` 事务：`stm32_ioc_plan` → `stm32_ioc_apply`（12 键变更、写入前后 SHA-256、自动备份、给出回滚命令）。
+- `stm32_part_search`（C8734，58 条匹配）、`stm32_ds_fetch`（C8734 手册 2029 KB）、`stm32_project_export`（927 文件 / 68.8 MB，`build/` 未进包）。
+- 面板四个页签 + 设置节在真实渲染对照装置（`client-src/harness`，已加设置节挂载点）里全部通过。
+- `npm run typecheck` 干净。
+
+### 已知限制
+
+- `stm32_firmware_install` 装 F1 包现在只差许可协议：pins 已重钉（见下），FW.F1.1.8.7 的许可还要在 CubeMX 里点一次 I Agree（Help → Manage embedded software packages → STM32Cube_FW_F1 → Install）。
+- 单元测试需在 DSH 外跑：沙箱禁子进程管道，`node test/run-units.mjs` 全部套件拿不到退出码。
+- 桌面宿主加载新插件与客户端 bundle 仍要完全退出再启动，只刷新页面不够。
+
+### 维护
+
+- 固件包的 `ref` 从 `master`/`main` **冻成提交 SHA**（54 个仓库，`FIRMWARE_FAMILIES` 的 `ref`/`coreRef` 全部改为 40 位 SHA）：`archiveUrls` 与 `pin-firmware.mjs` 同步去掉 `refs/heads/` 前缀（codeload 的 `tar.gz/<ref>` 同时接受分支、tag 与 SHA）。分支会移动、SHA 不会，固件包的哈希从此不会因上游提交而失效。
+- 重跑 `scripts/firmware/pin-firmware.mjs` 重钉：36 个归档 + 91 个内核头全部实测；漂移的 10 个 `master`/`main` 归档（`stm32f1xx/4xx/7xx-hal-driver`、`cmsis-device-c0/f4/f7`、`cmsis_device_h7/wb/wba/u3`）已更新。
+- 注意：同一个 commit 的分支包与 SHA 包**字节不同**（实测 `cmsis-device-f1`：`refs/heads/master` 1,086,613 B / `491ff97b…`，`tar.gz/<sha>` 1,086,657 B / `a48369b6…`，顶层目录名从 `<repo>-master` 变成 `<repo>-<sha>`），所以钉 SHA 必须**重新钉一遍**，不能沿用分支包的哈希；解包靠 `stripComponents: 1`，顶层目录名变了也不影响。
+- 单元测试与 `tsc` 在放开权限后本地跑通：`node test/run-units.mjs` **1427 pass / 0 fail**（41 个套件，含新增 `zip-http-units` 5 项），`npm run typecheck` 干净，`lib/` 已重建。
+
 ## 0.1.12 — 2026-12-11
 
 ### 新增

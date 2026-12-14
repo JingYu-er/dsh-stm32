@@ -63,8 +63,14 @@ export interface FirmwareFamilySpec {
  * 字节哈希不一致——单个 sha256 不能同时校验三条链路。保留这类回退要么使「校验形同虚设」，
  * 要么使「第二条始终失败」。ghproxy 还为第三方中间人，固件包不应依赖该服务。
  */
+/**
+ * ref 现在是**提交 SHA**（不再是 master/main）：分支会移动，SHA 不会。
+ *
+ * codeload 的 `tar.gz/<ref>` 同时接受分支名、tag 与 40 位 SHA；早先写成
+ * `tar.gz/refs/heads/<ref>` 只认分支，钉到 SHA 就会 404，所以这里去掉 `refs/heads/` 前缀。
+ */
 function archiveUrls(repo: string, ref: string): string[] {
-  return ["https://codeload.github.com/STMicroelectronics/" + repo + "/tar.gz/refs/heads/" + ref];
+  return ["https://codeload.github.com/STMicroelectronics/" + repo + "/tar.gz/" + ref];
 }
 
 export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
@@ -75,7 +81,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32F1xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32F1xx",
     coreRepo: "STM32CubeF1",
-    coreRef: "master",
+    coreRef: "00d2a981b48948ac03d3fc7cd4940eeb5414cc5a",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["core_cm3.h", "cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv7.h"],
     archives: [
@@ -83,7 +89,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32f1xx-hal-driver）",
         repo: "stm32f1xx-hal-driver",
-        ref: "master",
+        ref: "a56ee24aeeff053494f33c4e8fc9598cf569f0d0",
         dirs: [
           { from: "Inc", to: "Drivers/STM32F1xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32F1xx_HAL_Driver/Src" },
@@ -94,7 +100,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis-device-f1）",
         repo: "cmsis-device-f1",
-        ref: "master",
+        ref: "c8e9a4a4f16b6d2cb2a2083cbe5161025280fb22",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32F1xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32F1xx/Source" },
@@ -110,7 +116,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32F2xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32F2xx",
     coreRepo: "STM32CubeF2",
-    coreRef: "master",
+    coreRef: "a5ead15c6c9e33d0e6449e239480ba95a0597eae",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv7.h", "core_cm3.h"],
     archives: [
@@ -118,7 +124,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32f2xx-hal-driver）",
         repo: "stm32f2xx-hal-driver",
-        ref: "master",
+        ref: "62db99bf090ebf7608d1197018461d12c5629947",
         dirs: [
           { from: "Inc", to: "Drivers/STM32F2xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32F2xx_HAL_Driver/Src" },
@@ -129,7 +135,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis-device-f2）",
         repo: "cmsis-device-f2",
-        ref: "master",
+        ref: "49321f1e4d2bd3e65687b37f2652a28ea7983674",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32F2xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32F2xx/Source" },
@@ -145,7 +151,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32F4xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32F4xx",
     coreRepo: "STM32CubeF4",
-    coreRef: "master",
+    coreRef: "94895b5f5f42522741f49d902ad9b8af32ded191",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv7.h", "core_cm4.h"],
     archives: [
@@ -153,7 +159,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32f4xx-hal-driver）",
         repo: "stm32f4xx-hal-driver",
-        ref: "master",
+        ref: "f40728d5960043501a368235439679e38e744477",
         dirs: [
           { from: "Inc", to: "Drivers/STM32F4xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32F4xx_HAL_Driver/Src" },
@@ -164,7 +170,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis-device-f4）",
         repo: "cmsis-device-f4",
-        ref: "master",
+        ref: "8c79dcf2f1d866d139a5d66240083ae6194b6dd1",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32F4xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32F4xx/Source" },
@@ -180,7 +186,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32F3xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32F3xx",
     coreRepo: "STM32CubeF3",
-    coreRef: "master",
+    coreRef: "928cd199ed63e79a26130fc5fb4c4bfc69bac9ba",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv7.h", "core_cm4.h"],
     archives: [
@@ -188,7 +194,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32f3xx-hal-driver）",
         repo: "stm32f3xx-hal-driver",
-        ref: "master",
+        ref: "664a3bd898dc001d253a47c3e058d4f053cc4da5",
         dirs: [
           { from: "Inc", to: "Drivers/STM32F3xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32F3xx_HAL_Driver/Src" },
@@ -199,7 +205,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis-device-f3）",
         repo: "cmsis-device-f3",
-        ref: "master",
+        ref: "402c039a0a6d73c31303a05e6a1d6b8b59474fa1",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32F3xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32F3xx/Source" },
@@ -215,7 +221,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32F7xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32F7xx",
     coreRepo: "STM32CubeF7",
-    coreRef: "master",
+    coreRef: "74d649d03110a90e3d3db3d7cdfeae5eaa2ca380",
     coreIncludeDir: "Drivers/CMSIS/Include",
     // F7 这份 CMSIS 的 core_cm7.h 只 include cmsis_version/cmsis_compiler/mpu_armv7；
     // 实测仓库里没有 cachel1_armv7.h（H7 才有），别照 H7 抄成六个头，否则安装必 404。
@@ -225,7 +231,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32f7xx-hal-driver）",
         repo: "stm32f7xx-hal-driver",
-        ref: "master",
+        ref: "e87904585ac637409e7697a1992d3ff7a7c13586",
         dirs: [
           { from: "Inc", to: "Drivers/STM32F7xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32F7xx_HAL_Driver/Src" },
@@ -236,7 +242,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis-device-f7）",
         repo: "cmsis-device-f7",
-        ref: "master",
+        ref: "52e4aad017cd5daa760cb5803f96dfa77a0d6d85",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32F7xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32F7xx/Source" },
@@ -252,7 +258,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32G0xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32G0xx",
     coreRepo: "STM32CubeG0",
-    coreRef: "master",
+    coreRef: "51075a5d4cb5147e46e3747ecaa3b699377c330f",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv7.h", "core_cm0plus.h"],
     archives: [
@@ -260,7 +266,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32g0xx-hal-driver）",
         repo: "stm32g0xx-hal-driver",
-        ref: "master",
+        ref: "289ef6c8ff0922878e99d253f29be76851f8f28e",
         dirs: [
           { from: "Inc", to: "Drivers/STM32G0xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32G0xx_HAL_Driver/Src" },
@@ -271,7 +277,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis-device-g0）",
         repo: "cmsis-device-g0",
-        ref: "master",
+        ref: "7c77b7cbcee497dfbb5cc08f9562a80515e78013",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32G0xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32G0xx/Source" },
@@ -287,7 +293,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32L1xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32L1xx",
     coreRepo: "STM32CubeL1",
-    coreRef: "master",
+    coreRef: "b1fc5f37491a45483dbd9223365b394a268ae618",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv7.h", "core_cm3.h"],
     archives: [
@@ -295,7 +301,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32l1xx-hal-driver）",
         repo: "stm32l1xx-hal-driver",
-        ref: "master",
+        ref: "dc52a58227a8b231d1c6c0b497b2144a32e217eb",
         dirs: [
           { from: "Inc", to: "Drivers/STM32L1xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32L1xx_HAL_Driver/Src" },
@@ -306,7 +312,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis-device-l1）",
         repo: "cmsis-device-l1",
-        ref: "master",
+        ref: "a23ade4ccf14012085fedf862e33a536ab7ed8be",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32L1xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32L1xx/Source" },
@@ -322,7 +328,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32L4xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32L4xx",
     coreRepo: "STM32CubeL4",
-    coreRef: "master",
+    coreRef: "ca7e0b3732d4d8dedecaf0d369623bc00b27cab5",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv7.h", "core_cm4.h"],
     archives: [
@@ -330,7 +336,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32l4xx-hal-driver）",
         repo: "stm32l4xx-hal-driver",
-        ref: "master",
+        ref: "a369bff07f72ffa7cc06e7ae53f5a1c6519d11de",
         dirs: [
           { from: "Inc", to: "Drivers/STM32L4xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32L4xx_HAL_Driver/Src" },
@@ -341,7 +347,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis-device-l4）",
         repo: "cmsis-device-l4",
-        ref: "master",
+        ref: "ca0bfa2b8b68dc2994b27fba0a10dfd28d086ee1",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32L4xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32L4xx/Source" },
@@ -357,7 +363,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32U0xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32U0xx",
     coreRepo: "STM32CubeU0",
-    coreRef: "main",
+    coreRef: "c87491e6bd00f64fbaca68471ec5cf4563c870d8",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv7.h", "core_cm0plus.h"],
     archives: [
@@ -365,7 +371,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32u0xx-hal-driver）",
         repo: "stm32u0xx-hal-driver",
-        ref: "main",
+        ref: "ebaa194ccaaf3668e1f95294affc62fcc1563ef2",
         dirs: [
           { from: "Inc", to: "Drivers/STM32U0xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32U0xx_HAL_Driver/Src" },
@@ -376,7 +382,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis-device-u0）",
         repo: "cmsis-device-u0",
-        ref: "main",
+        ref: "5fca202fc2c5c5273238cfd27943dd95759a44a6",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32U0xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32U0xx/Source" },
@@ -392,7 +398,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32C0xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32C0xx",
     coreRepo: "STM32CubeC0",
-    coreRef: "main",
+    coreRef: "c557eee2b7fcf036d50d7fb46c1770142ece8d9c",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv7.h", "core_cm0plus.h"],
     archives: [
@@ -400,7 +406,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32c0xx-hal-driver）",
         repo: "stm32c0xx-hal-driver",
-        ref: "main",
+        ref: "50844c44176373363c1a40196a1f03f80522e613",
         dirs: [
           { from: "Inc", to: "Drivers/STM32C0xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32C0xx_HAL_Driver/Src" },
@@ -411,7 +417,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis-device-c0）",
         repo: "cmsis-device-c0",
-        ref: "main",
+        ref: "7817aefb539dfe586d347bdf7785bbd0259e70b6",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32C0xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32C0xx/Source" },
@@ -427,7 +433,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32H5xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32H5xx",
     coreRepo: "STM32CubeH5",
-    coreRef: "main",
+    coreRef: "49b6483dbcea4d4af919226f91f67aa3bc9e9185",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv8.h", "core_cm33.h"],
     archives: [
@@ -435,7 +441,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32h5xx_hal_driver）",
         repo: "stm32h5xx_hal_driver",
-        ref: "main",
+        ref: "71eb0949f579629e8d203c249cdf3b18b89166c8",
         dirs: [
           { from: "Inc", to: "Drivers/STM32H5xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32H5xx_HAL_Driver/Src" },
@@ -446,7 +452,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis_device_h5）",
         repo: "cmsis_device_h5",
-        ref: "main",
+        ref: "884b8dc78e41cbfca008363342b17f4a9e8641f7",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32H5xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32H5xx/Source" },
@@ -462,7 +468,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32U5xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32U5xx",
     coreRepo: "STM32CubeU5",
-    coreRef: "main",
+    coreRef: "e1abcde6c9c0383bdd430d5b90e9fb6685d3e5e7",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv8.h", "core_cm33.h"],
     archives: [
@@ -470,7 +476,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32u5xx_hal_driver）",
         repo: "stm32u5xx_hal_driver",
-        ref: "main",
+        ref: "03fd3cd02bbe20db8a798af14d1818a9beb464bd",
         dirs: [
           { from: "Inc", to: "Drivers/STM32U5xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32U5xx_HAL_Driver/Src" },
@@ -481,7 +487,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis_device_u5）",
         repo: "cmsis_device_u5",
-        ref: "main",
+        ref: "624374fa1e21ca195d6f2102ac0caaa50d0ea4c8",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32U5xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32U5xx/Source" },
@@ -497,7 +503,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32WBAxx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32WBAxx",
     coreRepo: "STM32CubeWBA",
-    coreRef: "main",
+    coreRef: "da8c6fe9667bdff57c2adb8bf7a76757846f3cbd",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv8.h", "core_cm33.h"],
     archives: [
@@ -505,7 +511,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32wbaxx_hal_driver）",
         repo: "stm32wbaxx_hal_driver",
-        ref: "main",
+        ref: "7c414e90d3614bce606c3f7a8ba9ba4913e22475",
         dirs: [
           { from: "Inc", to: "Drivers/STM32WBAxx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32WBAxx_HAL_Driver/Src" },
@@ -516,7 +522,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis_device_wba）",
         repo: "cmsis_device_wba",
-        ref: "main",
+        ref: "dd23cde71fa3c6a104908922d5efe6bee770cc10",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32WBAxx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32WBAxx/Source" },
@@ -532,7 +538,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32L5xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32L5xx",
     coreRepo: "STM32CubeL5",
-    coreRef: "master",
+    coreRef: "588c177349efebca7f0375fb45042e290132e2af",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv8.h", "core_cm33.h"],
     archives: [
@@ -540,7 +546,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32l5xx_hal_driver）",
         repo: "stm32l5xx_hal_driver",
-        ref: "master",
+        ref: "8a45ae313e26ff92273fbaee75275b191c3bb81e",
         dirs: [
           { from: "Inc", to: "Drivers/STM32L5xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32L5xx_HAL_Driver/Src" },
@@ -551,7 +557,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis_device_l5）",
         repo: "cmsis_device_l5",
-        ref: "master",
+        ref: "e237398c0cbae890f4659f74fe6b64cae339b6a0",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32L5xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32L5xx/Source" },
@@ -567,7 +573,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32WBxx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32WBxx",
     coreRepo: "STM32CubeWB",
-    coreRef: "master",
+    coreRef: "30b9c8a589b231ea648c81d80fd0cf1ab92472b9",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv7.h", "core_cm4.h"],
     archives: [
@@ -575,7 +581,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32wbxx_hal_driver）",
         repo: "stm32wbxx_hal_driver",
-        ref: "master",
+        ref: "6d4bac1990af2325c2158cb87d3a639d3b7c4c07",
         dirs: [
           { from: "Inc", to: "Drivers/STM32WBxx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32WBxx_HAL_Driver/Src" },
@@ -586,7 +592,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis_device_wb）",
         repo: "cmsis_device_wb",
-        ref: "master",
+        ref: "05abd6a79e6529765bd10a08cc74553dae7f5da6",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32WBxx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32WBxx/Source" },
@@ -602,7 +608,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32WLxx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32WLxx",
     coreRepo: "STM32CubeWL",
-    coreRef: "main",
+    coreRef: "427a3d5b9c848f2bb519af361b585185398e69fc",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv7.h", "core_cm4.h"],
     archives: [
@@ -610,7 +616,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32wlxx_hal_driver）",
         repo: "stm32wlxx_hal_driver",
-        ref: "main",
+        ref: "e38884401956a04dde853ef71934ad3b549c2f63",
         dirs: [
           { from: "Inc", to: "Drivers/STM32WLxx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32WLxx_HAL_Driver/Src" },
@@ -621,7 +627,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis_device_wl）",
         repo: "cmsis_device_wl",
-        ref: "main",
+        ref: "71a0b7860e700f7ca11afe4c4afd6cef684ad9bb",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32WLxx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32WLxx/Source" },
@@ -637,7 +643,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32H7xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32H7xx",
     coreRepo: "STM32CubeH7",
-    coreRef: "master",
+    coreRef: "afaead09f394f29b4063571892ccd5c8d7da5daa",
     coreIncludeDir: "Drivers/CMSIS/Include",
     // CM7 的 core_cm7.h 会 include cachel1_armv7.h（L1 cache 维护）：缺失该文件将导致编译直接 fatal error。
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv7.h", "cachel1_armv7.h", "core_cm7.h"],
@@ -646,7 +652,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32h7xx_hal_driver）",
         repo: "stm32h7xx_hal_driver",
-        ref: "master",
+        ref: "983e052cab4ff085978aaa7c598911b97561970c",
         dirs: [
           { from: "Inc", to: "Drivers/STM32H7xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32H7xx_HAL_Driver/Src" },
@@ -657,7 +663,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis_device_h7）",
         repo: "cmsis_device_h7",
-        ref: "master",
+        ref: "693f8f0a37e7396b234e177f7570b818de0f45bd",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32H7xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32H7xx/Source" },
@@ -673,7 +679,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
     halDir: "Drivers/STM32U3xx_HAL_Driver",
     deviceDir: "Drivers/CMSIS/Device/ST/STM32U3xx",
     coreRepo: "STM32CubeU3",
-    coreRef: "main",
+    coreRef: "db8495bff0f96630d8abd33f3299e39e4a0c11fa",
     coreIncludeDir: "Drivers/CMSIS/Include",
     coreHeaders: ["cmsis_compiler.h", "cmsis_gcc.h", "cmsis_version.h", "mpu_armv8.h", "core_cm33.h"],
     archives: [
@@ -681,7 +687,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "hal",
         label: "HAL 驱动（stm32u3xx-hal-driver）",
         repo: "stm32u3xx-hal-driver",
-        ref: "main",
+        ref: "79cd327be48266ab1b418a6ffcc2b8cb448071ca",
         dirs: [
           { from: "Inc", to: "Drivers/STM32U3xx_HAL_Driver/Inc" },
           { from: "Src", to: "Drivers/STM32U3xx_HAL_Driver/Src" },
@@ -692,7 +698,7 @@ export const FIRMWARE_FAMILIES: Readonly<Record<string, FirmwareFamilySpec>> = {
         id: "device",
         label: "CMSIS 设备支持（cmsis-device-u3）",
         repo: "cmsis-device-u3",
-        ref: "main",
+        ref: "983005624324120b468c7302262c5b3a9a2583d2",
         dirs: [
           { from: "Include", to: "Drivers/CMSIS/Device/ST/STM32U3xx/Include" },
           { from: "Source", to: "Drivers/CMSIS/Device/ST/STM32U3xx/Source" },
