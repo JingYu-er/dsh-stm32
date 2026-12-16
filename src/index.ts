@@ -54,6 +54,7 @@ import { emitEvent } from "./engine/event-bus.js";
 import { startEventLog } from "./engine/event-log.js";
 import { instrumentContext } from "./engine/tool-events.js";
 import { stopChannelTaps } from "./engine/channel-tap.js";
+import { monitorService } from "./engine/monitor/service.js";
 import { watchRecorder } from "./engine/watch-record.js";
 import type { DshContext, WorkingDirectoryService } from "./types.js";
 
@@ -226,7 +227,7 @@ export function apply(ctx: DshContext): void {
       const owner = callerIdOf(event, session);
       void debugSessions.stop(
         "turn/end：本轮输出结束，交还探针",
-        owner === "" ? {} : { requireOwner: owner },
+        owner === "" ? { skipOwner: "monitor" } : { requireOwner: owner },
       );
       // 串口默认不跨 turn：turn 结束就把口放掉，别让一个 COM 口被忘在后台。
       // persist=true 的会话由 cleanupSerialOnTurnEnd 自己判断并保留（顺带扫死会话目录）。
@@ -236,6 +237,7 @@ export function apply(ctx: DshContext): void {
     ctx.on("session/disposed", () => {
       stopChannelTaps();
       watchRecorder.reset();
+      void monitorService.stop("session/disposed");
       void debugSessions.stop("session/disposed");
       // 会话已不存在，persist=true 的串口同样不保留（该串口没有下一个 turn 可复用）。
       void closeSerial({}).catch(() => undefined);
@@ -244,6 +246,7 @@ export function apply(ctx: DshContext): void {
       stopChannelTaps();
       watchRecorder.reset();
       stopLog();
+      void monitorService.stop("插件卸载");
       void debugSessions.stop("插件卸载");
       void closeSerial({}).catch(() => undefined);
     });

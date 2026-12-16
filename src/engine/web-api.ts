@@ -75,6 +75,7 @@ import { pickFolderNative } from "./folder-picker.js";
 import { revealInExplorer } from "./explorer.js";
 import { readProbeInfo } from "./probe-info.js";
 import { debugSessions } from "./debug-session.js";
+import { monitorService } from "./monitor/service.js";
 import { readSvdTree } from "./svd-tree.js";
 import { readClockTree } from "./clocks.js";
 import { readArtifacts } from "./artifacts.js";
@@ -559,6 +560,13 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/channels",
   WEB_API_PREFIX + "/channels/start",
   WEB_API_PREFIX + "/channels/stop",
+  WEB_API_PREFIX + "/monitor/symbols",
+  WEB_API_PREFIX + "/monitor/state",
+  WEB_API_PREFIX + "/monitor/start",
+  WEB_API_PREFIX + "/monitor/pause",
+  WEB_API_PREFIX + "/monitor/resume",
+  WEB_API_PREFIX + "/monitor/stop",
+  WEB_API_PREFIX + "/monitor/clear",
   WEB_API_PREFIX + "/watch-recording",
   WEB_API_PREFIX + "/watch-recording/start",
   WEB_API_PREFIX + "/watch-recording/stop",
@@ -828,6 +836,8 @@ export async function handleWebApi(input: {
     path !== WEB_API_PREFIX + "/status" &&
     path !== WEB_API_PREFIX + "/debug" &&
     path !== WEB_API_PREFIX + "/channels" &&
+    path !== WEB_API_PREFIX + "/monitor/symbols" &&
+    path !== WEB_API_PREFIX + "/monitor/state" &&
     path !== WEB_API_PREFIX + "/pinout" &&
     path !== WEB_API_PREFIX + "/clocks" &&
     path !== WEB_API_PREFIX + "/faults" &&
@@ -1266,7 +1276,8 @@ export async function handleWebApi(input: {
     const requestedBackend = parsed.value.backend === "openocd" || parsed.value.backend === "probe-rs" || parsed.value.backend === "auto"
       ? parsed.value.backend
       : preferredBackend;
-    /* 烧录要独占探针：正在调试就先自动收掉会话，不让 gdb/openocd 继续占着。 */
+    /* 烧录要独占探针：正在调试或 Monitor 就先自动收掉会话，不让 gdb/openocd 继续占着。 */
+    await monitorService.stop("面板烧录前自动关闭");
     await debugSessions.stop("面板烧录前自动关闭");
     const report = await flashFromPanel(
       { subprocess: input.deps.subprocess, env: envOf(input.deps) },
@@ -1764,6 +1775,57 @@ export async function handleWebApi(input: {
     }
     return ok({ channels: setChannelTaps(picked) });
   }
+  if (path === WEB_API_PREFIX + "/monitor/symbols") {
+    const requested = typeof query["projectDir"] === "string" ? query["projectDir"] : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
+    const result = await monitorService.listSymbols(projectDir, input.deps.signal);
+    if (!result.ok || result.image === null) return fail(409, result.error);
+    return ok({ monitor: { projectDir, ...result.image } });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/state") {
+    const sinceRaw = query["since"];
+    const since = sinceRaw === undefined || sinceRaw === "" ? undefined : Number(sinceRaw);
+    const state = monitorService.state(since === undefined || !Number.isFinite(since) ? undefined : since);
+    return ok({ monitor: state });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/start") {
+    const requested = typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"] : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    if (rttStatus().running || probeRsStatus().active) {
+      return fail(409, "RTT 正在占用探针：先到「通道」页把 RTT 关掉，再开始 Monitor");
+    }
+    monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
+    const variables = Array.isArray(parsed.value["variables"])
+      ? parsed.value["variables"].filter((item): item is string => typeof item === "string" && item.trim() !== "")
+      : [];
+    const intervalMs = typeof parsed.value["intervalMs"] === "number" && Number.isFinite(parsed.value["intervalMs"])
+      ? parsed.value["intervalMs"]
+      : 200;
+    const backend = typeof parsed.value["backend"] === "string" && parsed.value["backend"] !== "" ? parsed.value["backend"] : undefined;
+    const started = await monitorService.start({
+      projectDir,
+      variables,
+      intervalMs,
+      ...(backend === undefined ? {} : { backend }),
+    });
+    if (!started.ok) return fail(409, started.error);
+    return ok({ monitor: { status: started.status } });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/pause") {
+    return ok({ monitor: { status: monitorService.pause() } });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/resume") {
+    return ok({ monitor: { status: monitorService.resume() } });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/stop") {
+    return ok({ monitor: { status: await monitorService.stop("面板停止 Monitor") } });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/clear") {
+    return ok({ monitor: { status: monitorService.clear() } });
+  }
   if (path === WEB_API_PREFIX + "/debug/touch") {
     // 续租：只重置空闲计时，总时长上限不变（面板轮询不该无限延长一次调试）。
     if (!debugSessions.touch()) return fail(409, "当前没有调试会话（先开 stm32_debug_session）");
@@ -1785,6 +1847,7 @@ export async function handleWebApi(input: {
     if (rttStatus().running || probeRsStatus().active) {
       return fail(409, "RTT 正在占用探针：先到「通道」页把 RTT 关掉，再开调试会话");
     }
+    await monitorService.stop("切换到调试会话");
     /* S401：面板直接开会话时也要把 subprocess 服务交给会话管理器；以前只有工具层/命令层 configure，
      * 所以从面板点「调试」永远得到「没开会话：插件未就绪」。 */
     debugSessions.configure(input.deps.subprocess, configSnapshot(env).binDirs);

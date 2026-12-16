@@ -2228,3 +2228,17 @@ test("S366：SPP 走 serial 桶，BLE 有连接/断开按钮", () => {
   assert.ok(client.includes('onChange: (event) => patch({ bleAddress: String(event.target.value) })'), "选设备只记地址，不自动连接");
   assert.ok(client.includes("disabled: bleLink.ok === true || bleLink.busy === true"), "已连接或连接中禁用设备下拉");
 });
+
+test("S424：Monitor 是独立的左侧活动视图，变量表、采样控制与实时曲线齐备", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('{ key: "monitor", label: "Monitor"'), "左侧活动条有 Monitor 按钮");
+  assert.ok(client.includes("function MonitorSidebar(props)"), "有变量选择侧栏");
+  assert.ok(client.includes("function MonitorPage(props)"), "有 Monitor 工作区");
+  assert.ok(client.includes("function useMonitor(projectDir)"), "有独立轮询钩子");
+  assert.ok(client.includes('callApi("GET", "monitor/symbols?projectDir="'), "解析 ELF 变量表");
+  assert.ok(client.includes('callApi("GET", "monitor/state"'), "增量拉取采样");
+  assert.ok(client.includes('callApi("POST", "monitor/start"'), "开始采集走真实后端");
+  assert.ok(client.includes("function exportMonitorCsv("), "支持导出 CSV");
+  assert.ok(client.includes('className: "d32-monitor-chart"'), "折线图有独立样式钩子");
+  assert.ok(client.includes('activity === "monitor"'), "编辑器区域有 Monitor 分支");
+});

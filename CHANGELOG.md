@@ -1,5 +1,19 @@
 # 更新日志
 
+## 未发布
+
+### 新增
+
+- **Monitor 非侵入变量监视**：调试台左侧新增 `Monitor` 活动视图；从 ELF/DWARF 读取全局变量表，未暂停目标的情况下通过 OpenOCD Tcl 批量读 RAM，提供数值卡、实时折线图、采样间隔、暂停/继续/停止/清空与 CSV 导出。
+- **可扩展的监视层**：把符号提供器、内存后端、连接、解码与采样服务拆成独立契约；当前内置 `elf-dwarf` + `openocd-tcl`，后续芯片/调试器实现 `MonitorSymbolProvider` / `MonitorBackend` 并注册即可，页面无需改动。文档见 `docs/monitor.md`。
+- **Web API**：新增 `/monitor/symbols`、`/monitor/state`、`/monitor/start`、`/monitor/pause`、`/monitor/resume`、`/monitor/stop`、`/monitor/clear`。
+
+### 验证
+
+- `npm run build`、`node test/run-units.mjs` 通过（含新增 `monitor-units` 与 client S424）。
+- 真机（ST-Link + STM32F103C8T6）：变量表解析出 20 个全局变量（14 个可采样）；`g_work_loops`/`g_led_blink_count` 以 200 ms 周期持续递增，采样不暂停固件；暂停、继续、清空、停止与路由级 `handleWebApi` 调用均通过。
+- 文件操作与界面验证所用的临时脚本不入库；正式界面/后端改动已通过 harness 重建与包体护栏检查。
+
 ## 0.1.14 — 2026-12-16
 
 ### 新增

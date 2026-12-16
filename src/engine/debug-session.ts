@@ -1286,8 +1286,15 @@ export class DebugSessionManager {
    * 原来 turn/end 一到就无条件关，多 agent 并行时会把别人正在用的探针收走；
    * 现在监听方带上自己的 agent id，不属于自己的会话就不动。owner 未知（空串）时按老行为处理。
    */
-  async stop(reason: string, options: { requireOwner?: string } = {}): Promise<{ ok: boolean; stopped: boolean; message: string }> {
+  async stop(reason: string, options: { requireOwner?: string; skipOwner?: string } = {}): Promise<{ ok: boolean; stopped: boolean; message: string }> {
     const session = this.current;
+    if (session !== null && options.skipOwner !== undefined && session.owner === options.skipOwner) {
+      return {
+        ok: true,
+        stopped: false,
+        message: "未关闭：该会话由 " + options.skipOwner + " 持有（" + reason + "）",
+      };
+    }
     const required = options.requireOwner ?? "";
     if (session !== null && required !== "" && session.owner !== "" && session.owner !== required) {
       return {

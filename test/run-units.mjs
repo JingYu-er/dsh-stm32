@@ -141,6 +141,7 @@ const suites = [
   "toolchain-units.test.mjs",
   "vscode-units.test.mjs",
   "watch-units.test.mjs",
+  "monitor-units.test.mjs",
   "web-api-units.test.mjs",
   "xcube-units.test.mjs",
   "schema-guard.mjs",

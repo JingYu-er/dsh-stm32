@@ -1,0 +1,149 @@
+/**
+ * Monitor 层的公共契约。
+ *
+ * 监视页只依赖这里的接口，不直接绑定 STM32 或 OpenOCD：
+ * - `MonitorSymbolProvider` 负责把可执行文件变成变量表（当前实现 ELF/DWARF，后续可接 map/其它目标格式）；
+ * - `MonitorBackend` 负责打开一次目标连接并读写内存（当前实现 OpenOCD Tcl，后续可接 probe-rs 或其它调试器）；
+ * - 值解码只依赖符号里的标量类型与 ELF 字节序，因此换芯片时不需要改采样与界面层。
+ */
+
+import type { SubprocessService } from "../../types.js";
+
+export type MonitorScalarKind = "u8" | "i8" | "u16" | "i16" | "u32" | "i32" | "u64" | "i64" | "f32" | "f64" | "bool";
+
+export type MonitorSymbolKind = "scalar" | "pointer" | "array" | "struct" | "unknown";
+
+export interface MonitorSymbol {
+  /** 变量在 ELF 内的唯一展示 id；普通变量就是变量名，重名时追加 @地址。 */
+  id: string;
+  name: string;
+  address: number;
+  addressHex: string;
+  size: number;
+  typeName: string;
+  kind: MonitorSymbolKind;
+  scalarKind?: MonitorScalarKind;
+  /** 标量与指针可直接采样；数组/结构体先保留在变量表里，后续扩展成员与元素监视。 */
+  selectable: boolean;
+  declLine?: number;
+}
+
+export interface MonitorSymbolImage {
+  provider: string;
+  elfPath: string;
+  elfMtimeMs: number;
+  elfSize: number;
+  pointerSize: 4 | 8;
+  endian: "little" | "big";
+  symbols: MonitorSymbol[];
+}
+
+export interface MonitorSymbolContext {
+  subprocess: SubprocessService;
+  binDirs: readonly string[];
+  signal?: AbortSignal;
+}
+
+export interface MonitorSymbolProvider {
+  id: string;
+  label: string;
+  /** 可选：从工程解析符号文件路径。缺省按 ELF 构建目录约定查找；非 ELF 工具链可自行实现。 */
+  locate?(projectDir: string, context: MonitorSymbolContext): Promise<string | null>;
+  load(elfPath: string, context: MonitorSymbolContext): Promise<MonitorSymbolImage>;
+}
+
+export interface MonitorMemoryRegion {
+  name: string;
+  address: number;
+  size: number;
+}
+
+export interface MonitorConnection {
+  backend: string;
+  target: string;
+  readMemory(address: number, size: number, signal?: AbortSignal): Promise<Buffer>;
+  readRegions(regions: readonly MonitorMemoryRegion[], signal?: AbortSignal): Promise<Map<string, Buffer>>;
+  writeMemory?(address: number, data: Buffer, signal?: AbortSignal): Promise<void>;
+  isAlive(): boolean;
+  close(): Promise<void>;
+}
+
+export interface MonitorOpenContext {
+  projectDir: string;
+  elfPath: string;
+  subprocess: SubprocessService;
+  binDirs: readonly string[];
+  signal?: AbortSignal;
+}
+
+export interface MonitorBackend {
+  id: string;
+  label: string;
+  open(context: MonitorOpenContext): Promise<MonitorConnection>;
+}
+
+export interface MonitorSampleValue {
+  ok: boolean;
+  /** 供折线图使用的数值；64 位整数超过安全整数范围时可能损失精度，精确文本看 text。 */
+  value?: number;
+  text: string;
+  raw: string;
+  error?: string;
+}
+
+export interface MonitorSample {
+  seq: number;
+  /** 相对本次开始采集的毫秒数。 */
+  t: number;
+  /** 采样时刻的 Unix 毫秒时间戳。 */
+  at: number;
+  values: Record<string, MonitorSampleValue>;
+}
+
+export interface MonitorStatus {
+  active: boolean;
+  running: boolean;
+  paused: boolean;
+  state: "idle" | "running" | "paused";
+  provider: string;
+  backend: string;
+  target: string;
+  projectDir: string;
+  elfPath: string;
+  elfMtimeMs: number;
+  elfSize: number;
+  pointerSize: number;
+  endian: string;
+  selected: string[];
+  intervalMs: number;
+  startedAt: number;
+  seq: number;
+  sampleCount: number;
+  totalSamples: number;
+  dropped: number;
+  lastSampleAt: number;
+  lastReadMs: number;
+  actualIntervalMs: number;
+  lastError: string;
+  note: string;
+  capabilities: {
+    nonIntrusive: boolean;
+    write: boolean;
+    trigger: boolean;
+  };
+}
+
+export interface MonitorStartRequest {
+  projectDir: string;
+  variables: string[];
+  intervalMs?: number;
+  /** 可选：指定变量提供器/内存后端，缺省使用当前默认 ELF/DWARF 与 OpenOCD Tcl。 */
+  provider?: string;
+  backend?: string;
+}
+
+export interface MonitorStartResult {
+  ok: boolean;
+  status: MonitorStatus;
+  error: string;
+}
