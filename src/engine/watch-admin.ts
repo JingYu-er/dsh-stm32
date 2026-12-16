@@ -9,8 +9,6 @@
 import { debugSessions } from "./debug-session.js";
 import {
   registerWatch,
-  removeAllWatches,
-  removeWatchByIds,
   watchState,
   isWatchKind,
   WATCH_KIND_LABELS,

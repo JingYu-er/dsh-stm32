@@ -20,7 +20,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { ipModesPath, type CubemxDb, type CubemxMcuFacts } from "../engine/cubemx-db.js";
-import { F1_BAUD_LIST, F1_PERIPHERAL_CLOCKS, F1_USB_PRESCALER, type ClockFacts, type ClockSourceId, type DividerFact, type PllMulFact, type PllSourceFact, type VcoBand } from "./clock-f1.js";
+import { F1_BAUD_LIST, F1_PERIPHERAL_CLOCKS, type ClockFacts, type ClockSourceId, type DividerFact, type PllMulFact, type PllSourceFact, type VcoBand } from "./clock-f1.js";
 
 /** PLL 模型：决定「源 → SYSCLK」怎么算。 */
 export type ClockModel =

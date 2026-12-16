@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
@@ -44,4 +45,16 @@ test("每个来源一份桶：切走不清空，切回来数据与行都还在�
 
   setActiveSource("serial");
   assert.ok(waveSnapshotSince(0, 1000).series.length >= 9, "切回串口来源仍拿到原来的帧");
+});
+
+test("清空波形只丢已解析帧，不把读取偏移打回 0 重放历史（clear 后不复活）", () => {
+  const source = readFileSync(new URL("../src/engine/wave-bridge.ts", import.meta.url), "utf8");
+  const start = source.indexOf("export function resetWave(");
+  const end = source.indexOf("export function pushWaveText(", start);
+  assert.ok(start >= 0 && end > start, "要能找到 resetWave");
+  const body = source.slice(start, end);
+  assert.ok(!/target\.offset\s*=\s*0/u.test(body), "resetWave 不能把 offset 打回 0（会重放整段旧字节）");
+  assert.ok(/target\.hub\.reset\(\)/u.test(body), "仍要清掉环形缓冲里的帧");
+  assert.ok(/target\.pending\s*=\s*\[\]/u.test(body), "仍要丢掉待发帧");
+  assert.ok(/target\.lines\.length\s*=\s*0/u.test(body), "仍要清文本行");
 });

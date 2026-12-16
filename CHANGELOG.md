@@ -1,5 +1,42 @@
 # 更新日志
 
+## 0.1.14 — 2026-12-16
+
+### 新增
+
+- **调试台文件栏管理（S418）**：新建文件/文件夹、重命名、删除到回收站（`~/.dsh-stm32/trash`，带未保存草稿提示）、在文件资源管理器中显示；支持右键菜单、顶部工具栏、行内输入与 Esc 取消；文件/文件夹/工程根行都有悬停高亮与键盘聚焦反馈。
+- **工程文件夹选择器**：工程下拉增加「选择文件夹…」，使用 Windows 原生 `IFileDialog2` 文件夹对话框，按钮与标题为中文；取消不改工程，失败回退到内置目录选择弹窗。
+- **浏览器桥接文档**：新增 `docs/browser-bridge.md` 与 `scripts/bridge-login.cjs`，说明普通浏览器通过 dev bridge 连接真实 DSH 后端、注入认证 Cookie、带真实会话 id 打开调试台及排查方式；`scripts/dev-bridge.cjs` 同时改写 Origin / Referer，避免 POST 被宿主判 403。
+
+### 优化
+
+- **调试体验**：调试台改为单一继续/暂停按钮；GDB/MI 开启异步模式并串行化命令队列，轮询 `stopState` 捕获等待窗口之后才命中的断点；停止后切换到对应文件行，并按「局部变量/调用栈/寄存器 → 全局量与已展开外设」的优先级刷新；暂停命令走真正的 `-exec-interrupt`；补充 `backendNote` 字段输出契约。
+- **编译诊断**：CodeMirror lint 浮层适配调试台深色主题；clangd 诊断按 `compile_commands.json` 的源文件与头文件包含目录过滤，嵌套的旧 Keil 工程文件不再产生假报错，根工程诊断保持正常。
+- **工程文件浏览**：文件树支持浏览子文件夹、在资源管理器中定位、选择工程目录；文件操作路径校验拒绝越界与隐藏目录。
+
+### 修复
+
+- 修复 `stm32_wave` / `stm32_wave_action` 仅导入未注册的问题；`apply` 现在真正注册两个波形工具，工具总数 38 → 40，并新增 `wave-tools-register-units`。
+- 修复 GDB 批处理读取内存受 `inaccessible-by-default` 影响的问题；`normalizeHexAddress` 统一地址解析，移除了重复的 word-address 实现。
+
+### 维护
+
+- 清理无调用导出与重复实现：删除 `src/engine/datasheet/price.ts`、`src/engine/schematic/edit.ts` 及对应的旧路由/入口；抽出 `pin-name`、`user-paths`、`fd-io`、`hex-address`、`xml-entities`、`wave/bytes`、`wave/decoder` 等共享模块。
+- 新增 `lsp-coverage-units`、`wave-tools-register-units`，补充文件树、文件夹选择器、右键菜单与调试停止状态的 client/web-api 用例。
+
+### 验证
+
+- `npm run typecheck`、`npm run build` 通过；harness 重建成功。
+- `node test/run-units.mjs`：1449 pass / 0 fail（连续复跑通过）。
+- `node scripts/pack-size.mjs` 包体护栏通过。
+- 实机（ST-Link + STM32F103C8T6，`program/openocd.cfg` 使用 `interface/stlink-dap.cfg`）：编译 0 error，烧录并校验 3.3 s，调试快照停在 `main`，调试会话/断点/单步/变量/监视/寄存器读取（`GPIOC.IDR`、`RCC.CFGR`）通过。
+
+### 已知限制
+
+- 调试台 RTT 工具要求 `[4B 长度][1B 级别][8B 时间戳][UTF-8]` 帧格式；demo 固件 `rtt_write()` 目前输出纯文本，RTT dump 会报帧长度错误。该问题与 ST-Link 无关，需同步修改固件 RTT 输出。
+- 工程自带 `openocd.cfg` 时按文件里的 interface 为准；切换 DAPLink / ST-Link 后需同步修改该文件，或删除它让插件按实插探针自动选择。
+- 桌面版宿主需完全退出再启动才会加载新插件与客户端 bundle；只刷新页面不够。
+
 ## 0.1.13 — 2026-12-14
 
 ### 兼容

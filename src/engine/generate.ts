@@ -10,7 +10,7 @@
  * 这里不做工具注册、不做 job 管理，只接收 onProgress 回调，便于在终端直接跑。
  */
 
-import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
@@ -18,14 +18,12 @@ import {
   firmwareNeedFromIoc,
   firmwareSourceLabel,
   locateFirmwarePackage,
-  type FirmwareExtraDir,
   type FirmwarePackageSource,
 } from "../data/firmware-packages.js";
 import { describeSearchScope, resolveSearchConfig } from "../data/search-roots.js";
 import type { SubprocessService } from "../types.js";
 import { buildGenerateScript, parseGenerateLog } from "./generate-script.js";
 import type { GenerateLayout, GenerateVerdict } from "./generate-script.js";
-import { cacheRoot } from "./cache.js";
 import { firmwareExtraDirs } from "./firmware-install.js";
 import { describeRefresh, refreshCubemxCmakeLists } from "./cmake-sources.js";
 import { describeCubeMxGuiConflict, findRunningCubeMxGui } from "./cube-mx-guard.js";

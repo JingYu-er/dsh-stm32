@@ -97,15 +97,6 @@ export function assetsRoot(): string {
   return join(fileURLToPath(new URL("../../", import.meta.url)), "assets", "device");
 }
 
-export function svdPathFor(line: string): string {
-  const candidates: string[] = [];
-  for (const dir of readdirSync(join(assetsRoot()))) {
-    const file = join(assetsRoot(), dir, "svd", line + ".json");
-    if (existsSync(file)) candidates.push(file);
-  }
-  return candidates[0] ?? "";
-}
-
 /** 读整棵树；寄存器/位域按需裁剪（面板一次展开一个外设也够用）。 */
 export function readSvdTree(
   projectDir: string,

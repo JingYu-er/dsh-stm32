@@ -362,6 +362,33 @@ test("stm32_debug_session 找不到 openocd 时符合 output schema（不 spawn�
   assert.equal(value.session.active, false);
 });
 
+test("stm32_debug_session schema 接受 probe-rs 会话的 backend / backendNote", () => {
+  const value = {
+    message: "调试会话进行中",
+    session: {
+      ok: true,
+      active: true,
+      sessionId: "dbg-test",
+      port: 3333,
+      tclPort: 0,
+      projectDir: "D:/demo/program",
+      configFile: "",
+      elfPath: "D:/demo/program/build/Debug/demo.elf",
+      startedAt: 1,
+      idleTtlMs: 300000,
+      hardTtlMs: 600000,
+      remainingMs: 300000,
+      breakpoints: { used: 0, limit: 6, remaining: 6 },
+      watchpoints: { used: 0, limit: 4, remaining: 4 },
+      errors: [],
+      backend: "probe-rs",
+      backendNote: "自动选择：probe-rs（CMSIS-DAP/DAPLink）",
+      message: "调试会话进行中",
+    },
+  };
+  assert.deepEqual(check(debugSessionSchema, value), []);
+});
+
 test("stm32_debug_eval 没有会话时符合 output schema（不 spawn）", async () => {
   const defs = collectTools(registerDebugSession);
   const tool = defs.get("stm32_debug_eval");

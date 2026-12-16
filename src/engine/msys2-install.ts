@@ -812,10 +812,6 @@ function parseRegLine(text: string, name: string): { found: boolean; value: stri
   return { found: false, value: "" };
 }
 
-function parseRegValue(text: string, name: string): string {
-  return parseRegLine(text, name).value;
-}
-
 interface UserPathQuery {
   /** 解码后的输出（stdout 与 stderr 已经合进同一份）。 */
   text: string;

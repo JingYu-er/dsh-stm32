@@ -13,8 +13,8 @@
 
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, isAbsolute } from "node:path";
+import { envText as envValue, homeDir, toPosixPath as toPosix } from "./user-paths.js";
 
 export const TOOLCHAIN_CONFIG_VERSION = 1;
 
@@ -73,20 +73,6 @@ interface CacheEntry {
 
 let cache: CacheEntry | null = null;
 
-function envValue(env: Record<string, string | undefined>, key: string): string {
-  const value = env[key];
-  return value === undefined ? "" : value.trim();
-}
-
-/** 用户主目录：Windows 上 USERPROFILE 最准，其余退回 os.homedir()。 */
-function homeDir(env: Record<string, string | undefined>): string {
-  const userProfile = envValue(env, "USERPROFILE");
-  if (userProfile !== "") return userProfile;
-  const home = envValue(env, "HOME");
-  if (home !== "") return home;
-  return homedir();
-}
-
 /** 配置文件路径。DSH_STM32_CONFIG 优先（相对路径按当前工作目录解析）。 */
 export function toolchainConfigPath(env: Record<string, string | undefined> = process.env): string {
   const override = envValue(env, "DSH_STM32_CONFIG");
@@ -98,10 +84,6 @@ export function toolchainConfigPath(env: Record<string, string | undefined> = pr
 export function configReadingDisabled(env: Record<string, string | undefined> = process.env): boolean {
   const flag = envValue(env, "DSH_STM32_NO_CONFIG");
   return flag === "1" || flag === "true";
-}
-
-function toPosix(value: string): string {
-  return value.replace(/\\/gu, "/").replace(/\/+$/u, "");
 }
 
 function asString(value: unknown): string {

@@ -20,6 +20,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { expandHome } from "../data/user-paths.js";
 
 export const ASSETS_MANIFEST_FILE = "manifest.json";
 /** 老版本安装布局的标记文件（flat 内置资源不含该文件）。 */
@@ -54,14 +55,6 @@ export interface AssetsRootInfo {
 export function bundledAssetsRoot(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
   return path.resolve(here, "..", "..", "assets");
-}
-
-function expandHome(value: string, env: NodeJS.ProcessEnv): string {
-  if (value === "~" || value.startsWith("~/") || value.startsWith("~\\")) {
-    const home = (env.USERPROFILE ?? env.HOME ?? "").trim();
-    if (home !== "") return path.join(home, value.slice(1));
-  }
-  return value;
 }
 
 /** 资源根目录：DSH_STM32_ASSETS 覆盖，默认插件包内 assets/。 */

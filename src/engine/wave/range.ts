@@ -1,5 +1,3 @@
-import { deflateSync } from "node:zlib";
-
 import { activeSourceOf, waveSnapshot, waveStatus, type WaveSource } from "../wave-bridge.js";
 
 export interface WaveChannelStats {

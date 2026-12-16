@@ -55,6 +55,8 @@ export const sessionSchema: JsonSchema = {
     breakpoints: quotaSchema,
     watchpoints: quotaSchema,
     errors: { type: "array", items: { type: "string" } },
+    backend: { type: "string", enum: ["openocd", "probe-rs"] },
+    backendNote: { type: "string" },
     message: { type: "string" },
   },
   required: [

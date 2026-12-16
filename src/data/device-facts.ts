@@ -20,9 +20,6 @@ import path from "node:path";
 import { ASSETS_DEVICE_FACTS_FILE, ASSETS_REFRESH_HINT, errText, readLocalManifest } from "../engine/assets.js";
 import { familyIdOfPart, familyProfileOf } from "./family.js";
 
-/** chips.json 在内置资源里的相对路径（manifest 的 profiles.core 也按 device/** 收录该文件）。 */
-export const DEVICE_FACTS_REL = ASSETS_DEVICE_FACTS_FILE;
-
 /** 无缓存/无该芯片时提供给用户的可执行提示（所有结构化错误均携带该提示）。 */
 export const DEVICE_FACTS_HINT = ASSETS_REFRESH_HINT;
 

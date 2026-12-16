@@ -14,6 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { cmsisEntryAliases } from "../data/cmsis-sources.js";
+import { expandHome } from "../data/user-paths.js";
 
 export const CACHE_INDEX_VERSION = 1 as const;
 
@@ -86,14 +87,6 @@ export function cacheRootInfo(env: NodeJS.ProcessEnv = process.env): CacheRootIn
 
 export function cacheRoot(env: NodeJS.ProcessEnv = process.env): string {
   return cacheRootInfo(env).root;
-}
-
-function expandHome(value: string, env: NodeJS.ProcessEnv): string {
-  if (value === "~" || value.startsWith("~/") || value.startsWith("~\\")) {
-    const home = (env.USERPROFILE ?? env.HOME ?? "").trim();
-    if (home !== "") return path.join(home, value.slice(1));
-  }
-  return value;
 }
 
 export function emptyCacheIndex(): CacheIndex {

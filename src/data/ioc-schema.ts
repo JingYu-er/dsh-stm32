@@ -999,16 +999,6 @@ export function iocSchemaCoverage(keys: Iterable<string>): {
   return { covered, strong, weak, uncovered, specIds: [...specIds] };
 }
 
-/** 人读描述：命中哪条 spec、占位符取值是什么。 */
-export function describeIocKey(key: string): string {
-  const hit = matchIocKey(key);
-  if (hit === null) return key + " → 未登记";
-  const params = Object.entries(hit.params)
-    .map(([name, value]) => name + "=" + value)
-    .join(", ");
-  return key + " → " + hit.spec.id + (params === "" ? "" : " (" + params + ")");
-}
-
 /* ─────────────────────── namespace 级键的上下文审计 ───────────────────────
  *
  * 闸门第二道：光命中 {ip}.{name} 不算数，还要看占位符填进来的东西是不是真的存在。

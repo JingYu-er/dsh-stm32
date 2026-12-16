@@ -12,9 +12,6 @@
 /** 单次问答允许携带的源码上限，超出以选区为中心截断。 */
 export const ASSIST_MAX_SOURCE = 256 * 1024;
 
-/** 问题文本上限，防止一屏粘贴把上下文打满。 */
-export const ASSIST_MAX_INSTRUCTION = 16_000;
-
 /** 历史条数上限（一问一答算两条）。 */
 export const ASSIST_MAX_HISTORY = 40;
 
@@ -63,11 +60,6 @@ let runtime: AssistRuntime | null = null;
 /** 由插件入口注入宿主服务（测试里也用它换成替身）。 */
 export function setAssistRuntime(next: AssistRuntime | null): void {
   runtime = next;
-}
-
-/** 面板用它决定「问一下」按钮是否可点。 */
-export function assistReady(): boolean {
-  return runtime !== null;
 }
 
 /**

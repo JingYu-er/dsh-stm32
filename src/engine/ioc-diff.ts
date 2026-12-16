@@ -151,7 +151,6 @@ export type IocPinKeysResult = { ok: true; report: IocPinKeysReport } | { ok: fa
 export function readIocKeysForPin(
   projectDir: string,
   pin: string,
-  env: NodeJS.ProcessEnv = process.env,
 ): IocPinKeysResult {
   const dir = projectDir.trim();
   if (dir === "") return { ok: false, error: "projectDir 不能为空" };

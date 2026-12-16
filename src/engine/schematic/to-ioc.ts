@@ -107,7 +107,7 @@ function peripheralOf(signal: string): string {
 }
 
 /** 纯 GPIO 网络才给 input/output 建议；外设信号交给 peripherals 预设。 */
-function gpioSuggestion(name: string, net: string, signal: string): "input" | "output" | null {
+function gpioSuggestion(net: string, signal: string): "input" | "output" | null {
   if (signal !== "" && peripheralOf(signal) !== "" && !signal.startsWith("GPIO")) return null;
   const upper = net.toUpperCase();
   if (/BOOT0|NRST|SWDIO|SWCLK/u.test(upper)) return null;
@@ -184,7 +184,7 @@ export function draftIoc(
       : fromManual
         ? "信号来自厂商手册引脚表（器件库没有这个脚的信号），按手册确认"
         : "";
-    const gpio = gpioSuggestion(pin.name, net, matched ? best : "");
+    const gpio = gpioSuggestion(net, matched ? best : "");
     const dedicated = /BOOT0/u.test(net.toUpperCase());
     const resolvedBy = gpio !== null ? (gpio === "output" ? "GPIO 输出" : "GPIO 输入") : dedicated ? "BOOT0 专用脚" : "";
     if (resolvedBy !== "" && !matched) {

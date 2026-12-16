@@ -23,9 +23,6 @@ import {
   type DebugEvent,
 } from "./event-bus.js";
 
-/** 默认落盘间隔。一批之内的事件共用一个文件。 */
-export const EVENT_LOG_INTERVAL_MS = 30_000;
-
 /** 证据目录保留的会话数上限：超出时先删最老的会话目录。 */
 export const EVENT_EVIDENCE_KEEP_SESSIONS = 20;
 /** 证据目录保留天数上限：超过这个天数的日期目录整体删掉。 */
@@ -190,7 +187,6 @@ export async function flushEvicted(options: {
   if (events.length === 0 && dropped === 0) return { written: 0, file: null, dropped: 0 };
   const key = eventSessionKey() === "" ? "unbound" : eventSessionKey();
   const root = options.root ?? evidenceRoot(options.env);
-  const dir = sessionEvidenceDir(root, key, now);
   try {
     const result = await writeBatch(events, { root, now, key, dropped });
     return { written: result.written, file: result.file, dropped };

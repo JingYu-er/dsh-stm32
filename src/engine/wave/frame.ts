@@ -13,6 +13,7 @@
  */
 
 import type { WaveDecoderStats, WaveDecoderWithStats, WaveFrame } from "./types.js";
+import { concatBytes, decodeFloat32s } from "./bytes.js";
 
 const SYNC = 0x5a;
 const TYPE_FLOAT32 = 1;
@@ -36,14 +37,6 @@ export function crc16CcittFalse(data: Uint8Array, start = 0, end = data.length):
   return crc & 0xffff;
 }
 
-function concat(left: Uint8Array, right: Uint8Array): Uint8Array {
-  if (left.length === 0) return right.slice();
-  const out = new Uint8Array(left.length + right.length);
-  out.set(left, 0);
-  out.set(right, left.length);
-  return out;
-}
-
 /** 从 from 起找帧头 5A 5A；找不到时返回 -1。 */
 function indexOfSync(data: Uint8Array, from: number): number {
   const limit = data.length - 2;
@@ -51,13 +44,6 @@ function indexOfSync(data: Uint8Array, from: number): number {
     if (data[i] === SYNC && data[i + 1] === SYNC) return i;
   }
   return -1;
-}
-
-function decodeFloats(data: Uint8Array, start: number, length: number): number[] {
-  const view = new DataView(data.buffer, data.byteOffset + start, length);
-  const out: number[] = [];
-  for (let offset = 0; offset < length; offset += 4) out.push(view.getFloat32(offset, true));
-  return out;
 }
 
 export function createFrameDecoder(): WaveDecoderWithStats {
@@ -74,7 +60,7 @@ export function createFrameDecoder(): WaveDecoderWithStats {
 
     push(chunk: Uint8Array, atMs: number): WaveFrame[] {
       bytes += chunk.length;
-      const data = concat(carry, chunk);
+      const data = concatBytes(carry, chunk);
       const frames: WaveFrame[] = [];
       let pos = 0;
       for (;;) {
@@ -104,7 +90,7 @@ export function createFrameDecoder(): WaveDecoderWithStats {
           pos += 1;
           continue;
         }
-        frames.push({ t: atMs, ch: decodeFloats(data, pos + HEADER_BYTES, payloadLength) });
+      frames.push({ t: atMs, ch: decodeFloat32s(data, pos + HEADER_BYTES, payloadLength) });
         pos += total;
       }
       carry = data.slice(pos);

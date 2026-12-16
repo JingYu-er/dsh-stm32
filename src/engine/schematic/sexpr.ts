@@ -12,11 +12,6 @@
 /** S-expression 节点：原子（原始文本）或列表。 */
 export type SExprNode = string | SExprNode[];
 
-/** 列表判定，便于在 strict 模式下做类型收窄。 */
-export function isList(node: SExprNode | null | undefined): node is SExprNode[] {
-  return Array.isArray(node);
-}
-
 /**
  * 解析一个完整的 S-expression 文档。
  *

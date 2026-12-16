@@ -6,9 +6,11 @@
  */
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { statSync } from "node:fs";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { dirname, extname } from "node:path";
 import { lspStatus } from "./lsp.js";
+import { isCoveredByCompileDb, readCompileCoverage, type CompileCoverage } from "./lsp-coverage.js";
 
 type Pending = {
   resolve: (value: unknown) => void;
@@ -22,6 +24,9 @@ const METHOD_ALLOW =
 
 class Session {
   readonly root: string;
+  private readonly compileCommands: string;
+  private coverage: CompileCoverage | null = null;
+  private coverageStamp = "";
   ready = false;
   private process: ChildProcessWithoutNullStreams;
   private buffer: Buffer = Buffer.alloc(0);
@@ -33,6 +38,7 @@ class Session {
 
   constructor(root: string, compileCommands: string, clangdPath: string) {
     this.root = root;
+    this.compileCommands = compileCommands;
     const args = ["--background-index", "--log=error"];
     if (compileCommands !== "") args.unshift("--compile-commands-dir=" + dirname(compileCommands));
     this.process = spawn(clangdPath, args, { cwd: root, windowsHide: true });
@@ -136,7 +142,26 @@ class Session {
   }
 
   listDiagnostics(): Array<{ uri: string; items: unknown[] }> {
-    return Array.from(this.diagnostics.entries()).map(([uri, items]) => ({ uri, items }));
+    const coverage = this.coverageOf();
+    return Array.from(this.diagnostics.entries())
+      .filter(([uri]) => coverage === null || isCoveredByCompileDb(coverage, uriToPath(uri)))
+      .map(([uri, items]) => ({ uri, items }));
+  }
+
+  /** 编译数据库在构建后会更新：按 mtime+大小重读，避免一直用旧覆盖范围。 */
+  private coverageOf(): CompileCoverage | null {
+    if (this.compileCommands === "") return null;
+    try {
+      const stat = statSync(this.compileCommands);
+      const stamp = String(stat.mtimeMs) + ":" + String(stat.size);
+      if (stamp !== this.coverageStamp) {
+        this.coverage = readCompileCoverage(this.compileCommands);
+        this.coverageStamp = stamp;
+      }
+      return this.coverage;
+    } catch {
+      return this.coverage;
+    }
   }
 
   dispose(): void {
@@ -157,10 +182,6 @@ class Session {
 
 const sessions = new Map<string, Session>();
 const docs = new Map<string, number>();
-
-export function pathToUri(filePath: string): string {
-  return pathToFileURL(filePath).href;
-}
 
 export function uriToPath(uri: string): string {
   try {
@@ -198,14 +219,6 @@ function syncDocument(session: Session, uri: string, filePath: string, text: str
     session.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{ text }] });
   }
   docs.set(uri, version);
-}
-
-/** 打开（或同步）一个文档，供 hover/definition 之外的「整文档」能力（格式化、重命名）使用。 */
-export function openLspDocument(projectDir: string, filePath: string, text: string): { ok: boolean; error?: string } {
-  const ensured = ensureSession(projectDir);
-  if (ensured.session === undefined) return { ok: false, error: ensured.error ?? "clangd 未就绪" };
-  syncDocument(ensured.session, pathToUri(filePath), filePath, text);
-  return { ok: true };
 }
 
 export async function lspRequest(
@@ -250,10 +263,6 @@ export function stopLsp(projectDir: string): { ok: boolean } {
 export function lspDiagnostics(projectDir: string): Array<{ uri: string; items: unknown[] }> {
   const session = sessions.get(projectDir);
   return session === undefined ? [] : session.listDiagnostics();
-}
-
-export function lspRunning(projectDir: string): boolean {
-  return sessions.has(projectDir);
 }
 
 /** S398：把面板要用的服务端能力整理成稳定形状（没有会话/未初始化时返回空能力）。 */

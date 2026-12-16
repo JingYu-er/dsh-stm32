@@ -9,12 +9,8 @@
  * 环形缓冲只保留最近 capacity 帧；通道数随帧长大（后出现的通道，历史样本补 NaN）。
  */
 
-import { createBinaryDecoder } from "./binary.js";
-import { createFrameDecoder } from "./frame.js";
-import { createRawDecoder } from "./raw.js";
-import { createTextDecoder } from "./text.js";
+import { createDecoder } from "./decoder.js";
 import type {
-  WaveDecoderWithStats,
   WaveFrame,
   WaveProtocol,
   WaveRingSnapshot,
@@ -60,23 +56,6 @@ export interface WaveHub {
   /** 清空解码器状态、环形缓冲与待取队列（计数器归零）。 */
   reset(): void;
   stats(): WaveHubStats;
-}
-
-function createDecoder(protocol: WaveProtocol): WaveDecoderWithStats {
-  switch (protocol) {
-    case "text":
-      return createTextDecoder();
-    case "binary":
-      return createBinaryDecoder();
-    case "frame":
-      return createFrameDecoder();
-    case "raw":
-      return createRawDecoder();
-    default: {
-      const impossible: never = protocol;
-      throw new Error("不认识的波形协议：" + String(impossible));
-    }
-  }
 }
 
 function clampCapacity(capacity: number): number {

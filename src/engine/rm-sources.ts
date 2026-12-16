@@ -24,7 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { inflateSync } from "node:zlib";
 import { fetchOne } from "./fetch.js";
-import { factsRoot, partToFamilyLine } from "./facts.js";
+import { factsRoot } from "./facts.js";
 
 export interface RmCatalogEntry {
   url: string;

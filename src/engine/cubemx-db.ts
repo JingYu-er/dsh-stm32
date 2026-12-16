@@ -92,10 +92,8 @@ function readDbVersion(dbRoot: string): string | null {
 export function locateCubemxDb(roots: string[], wantedVersion = ""): CubemxDb | null {
   const candidates: string[] = [];
   for (const root of roots) candidates.push(join(root, "db"));
-  for (const root of roots) {
-    const home = process.env.USERPROFILE ?? process.env.HOME ?? "";
-    if (home !== "") candidates.push(join(home, ".stm32cubemx", "databases"));
-  }
+  const home = process.env.USERPROFILE ?? process.env.HOME ?? "";
+  if (home !== "") candidates.push(join(home, ".stm32cubemx", "databases"));
   for (const candidate of candidates) {
     if (!existsSync(candidate)) continue;
     if (candidate.endsWith("databases")) {
@@ -321,4 +319,3 @@ export function instancesWithPins(facts: CubemxMcuFacts): Set<string> {
 export function instanceFamilyName(instanceName: string): string {
   return instanceName.trim().toUpperCase().replace(/[0-9]+$/u, "");
 }
-

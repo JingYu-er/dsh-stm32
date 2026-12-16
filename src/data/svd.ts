@@ -651,11 +651,6 @@ interface DfpSvdCacheEntry {
 
 const dfpSvdCache = new Map<string, DfpSvdCacheEntry>();
 
-/** 清空 DFP SVD 缓存（单测或 DFP 重新下载后使用）。 */
-export function resetDfpSvdCache(): void {
-  dfpSvdCache.clear();
-}
-
 function normalizeSvdRelative(raw: string): string {
   return raw.replace(/\\/gu, "/").replace(/^\/+/, "");
 }

@@ -44,14 +44,13 @@ import { registerLayoutTools } from "./tools/layout.js";
 import { registerDatasheetTools } from "./tools/datasheet.js";
 import { registerRtt } from "./tools/rtt.js";
 import { registerSerial } from "./tools/serial.js";
-import { registerWave } from "./tools/wave.js";
 import { registerWatchTool } from "./tools/watch.js";
+import { registerWave } from "./tools/wave.js";
 import { setAssistRuntime, type AssistLlm, type AssistModelRoute } from "./engine/assist.js";
 import { registerWebRoutes } from "./engine/web-routes.js";
 import { setSessionWorkspaceResolver } from "./engine/web-api.js";
 import { agentIdOf, agentOfSession, noteSessionAgent, noteSessionDir, sessionDirOf } from "./engine/session-context.js";
 import { emitEvent } from "./engine/event-bus.js";
-import { resolveProjectLayout } from "./engine/project-layout.js";
 import { startEventLog } from "./engine/event-log.js";
 import { instrumentContext } from "./engine/tool-events.js";
 import { stopChannelTaps } from "./engine/channel-tap.js";
@@ -142,6 +141,7 @@ export function apply(ctx: DshContext): void {
   registerDfp(toolsCtx);
   registerDoctor(toolsCtx);
   registerSerial(toolsCtx);
+  registerWave(toolsCtx);
   // 设置面板的宿主 API（浏览器端 lib/client.js 用）。宿主没 webServer 服务时静默跳过。
   registerWebRoutes(toolsCtx);
   // 面板没传 projectDir 时按会话工作目录兜底（S84）：宿主没这个服务就留空，接口回 400 说明原因。
@@ -249,4 +249,3 @@ export function apply(ctx: DshContext): void {
     });
   }
 }
-

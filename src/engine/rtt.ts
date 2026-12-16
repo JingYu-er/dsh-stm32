@@ -20,7 +20,8 @@ import type { Socket } from "node:net";
 import { isPortBusy } from "./debug.js";
 import type { ProbeError, ProbeErrorKind } from "./probe-error.js";
 import { formatProbeError } from "./probe-error.js";
-import { normalizeWordAddress, parseMdwReply, sessionInfo, tclRoundTrip, touch } from "./probe-session.js";
+import { normalizeHexAddress } from "./hex-address.js";
+import { parseMdwReply, sessionInfo, tclRoundTrip, touch } from "./probe-session.js";
 
 /** RTT 通道的 TCP 端口缺省值（openocd 的 rtt server 监听这个端口）。 */
 export const DEFAULT_RTT_PORT = 9090;
@@ -234,7 +235,7 @@ function wordFromReply(reply: string, address: string): number | null {
   const parsed = parseMdwReply(reply);
   if (parsed === null) return null;
   if (parsed.address !== "") {
-    const expected = normalizeWordAddress(address);
+  const expected = normalizeHexAddress(address);
     if (expected !== null && parsed.address !== expected) return null;
   }
   const value = Number.parseInt(parsed.value.replace(/^0x/iu, ""), 16);
@@ -366,7 +367,7 @@ function describeWords(words: RttControlBlockWords): string {
  */
 export async function startRtt(request: RttStartRequest): Promise<RttStartResult> {
   const startedAt = Date.now();
-  const addr = normalizeWordAddress(typeof request.addr === "string" ? request.addr : "") ?? "";
+  const addr = normalizeHexAddress(typeof request.addr === "string" ? request.addr : "") ?? "";
   const size = Math.round(clampNumber(request.size ?? DEFAULT_RTT_SIZE, 16, 0x4000));
   const banner = typeof request.banner === "string" ? request.banner.trim() : "";
   const port = Math.round(clampNumber(request.port ?? DEFAULT_RTT_PORT, 1, 65_535));
@@ -833,7 +834,6 @@ export async function stopRtt(): Promise<RttStopResult> {
   const records = state.records;
   const bytes = state.bytes;
   const dropped = state.dropped;
-  const base: RttStopResult = { ok: false, stopped: false, port, records, bytes, dropped, durationMs: 0, error: null, probeError: null, message: "", notes: [] };
 
   if (state.socket !== null) {
     const socket = state.socket;
@@ -939,10 +939,6 @@ export function readRttRaw(options: { fromOffset: number }): { chunks: RttRawChu
     .filter((chunk) => chunk.offset + chunk.bytes.length > fromOffset)
     .map((chunk) => ({ offset: chunk.offset, bytes: chunk.bytes.subarray(Math.max(0, fromOffset - chunk.offset)) }));
   return { chunks, nextOffset: rawState.total, reset: false };
-}
-
-export function rttRawStatus(): { running: boolean; port: number; bytes: number; error: string } {
-  return { running: rawState.socket !== null, port: rawState.port, bytes: rawState.total, error: rawState.error };
 }
 
 /** 起 RTT 服务端并挂一条常驻 socket：字节原样进 ring，不做帧解析。 */

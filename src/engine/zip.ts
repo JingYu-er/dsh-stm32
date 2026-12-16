@@ -4,8 +4,7 @@
  * 为什么自己写而不用依赖：插件承诺零运行时依赖，为一个导出功能引 jszip/adm-zip 不值；
  * 固件工程以文本为主，store 体积可接受（源码包本来就不大）。CRC32 用查表法。
  */
-import { createWriteStream, existsSync, readFileSync, statSync } from "node:fs";
-import { basename } from "node:path";
+import { createWriteStream, readFileSync } from "node:fs";
 
 /** CRC32（IEEE 0xEDB88320，查表法）。 */
 const CRC_TABLE = (() => {

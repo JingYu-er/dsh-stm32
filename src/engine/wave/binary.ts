@@ -13,6 +13,7 @@
  */
 
 import type { WaveDecoderStats, WaveDecoderWithStats, WaveFrame } from "./types.js";
+import { concatBytes, decodeFloat32s } from "./bytes.js";
 
 /** 帧尾标记（小端 0x7F800000）。 */
 export const BINARY_TAIL = Uint8Array.of(0x00, 0x00, 0x80, 0x7f);
@@ -21,14 +22,6 @@ export const BINARY_TAIL = Uint8Array.of(0x00, 0x00, 0x80, 0x7f);
 const MAX_CHANNELS = 4096;
 /** 连续多少帧通道数不一致才重新锁定通道数。 */
 const RELOCK_AFTER = 3;
-
-function concat(left: Uint8Array, right: Uint8Array): Uint8Array {
-  if (left.length === 0) return right.slice();
-  const out = new Uint8Array(left.length + right.length);
-  out.set(left, 0);
-  out.set(right, left.length);
-  return out;
-}
 
 function indexOfTail(data: Uint8Array, from: number): number {
   const limit = data.length - BINARY_TAIL.length;
@@ -43,13 +36,6 @@ function indexOfTail(data: Uint8Array, from: number): number {
     }
   }
   return -1;
-}
-
-function decodeFloats(data: Uint8Array, start: number, length: number): number[] {
-  const view = new DataView(data.buffer, data.byteOffset + start, length);
-  const out: number[] = [];
-  for (let offset = 0; offset < length; offset += 4) out.push(view.getFloat32(offset, true));
-  return out;
 }
 
 export function createBinaryDecoder(): WaveDecoderWithStats {
@@ -70,7 +56,7 @@ export function createBinaryDecoder(): WaveDecoderWithStats {
 
     push(chunk: Uint8Array, atMs: number): WaveFrame[] {
       bytes += chunk.length;
-      const data = concat(carry, chunk);
+      const data = concatBytes(carry, chunk);
       const frames: WaveFrame[] = [];
       let start = 0;
       for (;;) {
@@ -84,17 +70,17 @@ export function createBinaryDecoder(): WaveDecoderWithStats {
         } else if (lockedChannels === 0) {
           lockedChannels = count;
           mismatch = 0;
-          frames.push({ t: atMs, ch: decodeFloats(data, start, length) });
+          frames.push({ t: atMs, ch: decodeFloat32s(data, start, length) });
         } else if (count === lockedChannels) {
           mismatch = 0;
-          frames.push({ t: atMs, ch: decodeFloats(data, start, length) });
+          frames.push({ t: atMs, ch: decodeFloat32s(data, start, length) });
         } else {
           dropped += 1;
           mismatch += 1;
           if (mismatch >= RELOCK_AFTER) {
             lockedChannels = count;
             mismatch = 0;
-            frames.push({ t: atMs, ch: decodeFloats(data, start, length) });
+            frames.push({ t: atMs, ch: decodeFloat32s(data, start, length) });
           }
         }
         start = tail + BINARY_TAIL.length;

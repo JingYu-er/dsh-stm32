@@ -9,6 +9,8 @@
  * 单元格内换行会变成两行文字落进同一列。两种情况都会写进 warnings。
  */
 
+import { decodeXml } from "../xml-entities.js";
+
 export interface PdfWord {
   text: string;
   x0: number;
@@ -38,15 +40,6 @@ export interface PdfTable {
 
 const WORD = /<word[^>]*xMin="([0-9.]+)"[^>]*yMin="([0-9.]+)"[^>]*xMax="([0-9.]+)"[^>]*yMax="([0-9.]+)"[^>]*>([^<]*)<\/word>/gu;
 const PAGE = /<page[^>]*width="([0-9.]+)"[^>]*height="([0-9.]+)"[^>]*>/gu;
-
-function decodeXml(text: string): string {
-  return text
-    .replace(/&lt;/gu, "<")
-    .replace(/&gt;/gu, ">")
-    .replace(/&quot;/gu, "\"")
-    .replace(/&apos;/gu, "'")
-    .replace(/&amp;/gu, "&");
-}
 
 /** 解析 -bbox 输出：每页的宽度、高度与词框。 */
 export function parseBboxXml(xml: string): PdfPageWords[] {

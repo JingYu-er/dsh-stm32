@@ -9,7 +9,8 @@ import { registerCodePatch } from "../lib/tools/code-patch.js";
 import { registerRegsRead } from "../lib/tools/regs.js";
 import { registerIocInspect } from "../lib/tools/ioc-inspect.js";
 import { resolveProjectDir, validateToolArgs } from "../lib/tools/project-dir.js";
-import { debugSessions, normalizeHexAddress, parseGdbPrintedHex } from "../lib/engine/debug-session.js";
+import { debugSessions, parseGdbPrintedHex } from "../lib/engine/debug-session.js";
+import { normalizeHexAddress } from "../lib/engine/hex-address.js";
 
 let pass = 0;
 let fail = 0;

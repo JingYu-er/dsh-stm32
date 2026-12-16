@@ -21,7 +21,7 @@ import {
   updateToolchainConfig,
   type ToolchainConfig,
 } from "../data/toolchain-config.js";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
@@ -42,7 +42,6 @@ import type { WorkspaceProject } from "./project-conf.js";
 import { resolveProjectLayout } from "./project-layout.js";
 import { applyIocPlan, planIocChanges } from "./ioc-plan.js";
 import { applyLayoutFix, planLayoutFix } from "./project-repair.js";
-import { runCapture } from "./subprocess-runner.js";
 import { abortAll, abortCall, listRunning } from "./progress.js";
 import { channelTapStatus, setChannelTaps } from "./channel-tap.js";
 import { watchRecorder } from "./watch-record.js";
@@ -56,7 +55,6 @@ import { agentOfSession } from "./session-context.js";
 import {
   closeSerial,
   listPorts,
-  openSerial,
   openSerialWith,
   sendSerial,
   serialCapabilities,
@@ -72,7 +70,9 @@ import { readIocSync } from "./ioc-sync.js";
 import { addWatches, clearWatches, listWatches, removeWatches } from "./watch-admin.js";
 import { buildFromPanel, flashFromPanel } from "./panel-actions.js";
 import { readSourceSlice } from "./source-slice.js";
-import { listProjectFiles, readExternalFile, readProjectFile, readProjectFileRaw, writeProjectFile } from "./file-tree.js";
+import { browseFolders, createProjectEntry, deleteProjectEntry, listProjectFiles, readExternalFile, readProjectFile, readProjectFileRaw, renameProjectEntry, resolveProjectReveal, writeProjectFile } from "./file-tree.js";
+import { pickFolderNative } from "./folder-picker.js";
+import { revealInExplorer } from "./explorer.js";
 import { readProbeInfo } from "./probe-info.js";
 import { debugSessions } from "./debug-session.js";
 import { readSvdTree } from "./svd-tree.js";
@@ -81,17 +81,11 @@ import { readArtifacts } from "./artifacts.js";
 import { decodeFault, groupFaults } from "./fault-hints.js";
 import { readIocDiff, readIocKeysForPin, restoreAllIocKeys, restoreIocKey, saveIocSnapshot } from "./ioc-diff.js";
 import { readFile, readdir, stat } from "node:fs/promises";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { readPinout } from "./pinout.js";
 import { findRootSchematic, readSchematic } from "./schematic/model.js";
 import { checkSchematic } from "./schematic/checks.js";
-import { editStorePath, readSchEdits, replaySchEditsTo, writeSchEdits } from "./schematic/edit.js";
-import { copyFileSync } from "node:fs";
-import { ensurePrices, priceCachePath, readPriceCache } from "./datasheet/price.js";
-import { searchParts, searchCachePath } from "./datasheet/search.js";
 import { runSchematicReview } from "./schematic/review.js";
-import { datasheetStatus, ensureProjectDatasheets } from "./datasheet/auto.js";
-import { cacheBytes, datasheetCacheDir } from "./datasheet/store.js";
 import { findIocFile } from "./generate.js";
 import type { SubprocessService } from "../types.js";
 import { handleChatApi, type ChatDeps } from "./chat-api.js";
@@ -595,6 +589,9 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/flash",
   WEB_API_PREFIX + "/source",
   WEB_API_PREFIX + "/files",
+  WEB_API_PREFIX + "/files/op",
+  WEB_API_PREFIX + "/folders",
+  WEB_API_PREFIX + "/folders/pick",
   CHAT_EVENTS_PATH,
   CHAT_SEND_PATH,
   WEB_API_PREFIX + "/file",
@@ -631,53 +628,6 @@ export const WEB_API_PATHS: readonly string[] = [
   // 器件搜索也要单独登记（S163）：GET /ecad/parts?q=… 直接查立创，不依赖工程。
   WEB_API_PREFIX + "/layout",
 ];
-
-/** 面板要看的库清单：封装按 .pretty 目录数封装，符号按 .kicad_sym 里的符号数。 */
-async function scanEcadLibs(libsDir: string): Promise<{ footprints: Array<{ lib: string; count: number }>; symbols: Array<{ lib: string; count: number }> }> {
-  const footprints: Array<{ lib: string; count: number }> = [];
-  const symbols: Array<{ lib: string; count: number }> = [];
-  try {
-    for (const name of await readdir(join(libsDir, "footprints"))) {
-      if (!name.endsWith(".pretty")) continue;
-      const files = await readdir(join(libsDir, "footprints", name));
-      footprints.push({ lib: name.slice(0, -".pretty".length), count: files.filter((file) => file.endsWith(".kicad_mod")).length });
-    }
-  } catch {
-    // 还没导出过库：空列表即正确状态。
-  }
-  try {
-    for (const name of await readdir(join(libsDir, "symbols"))) {
-      if (!name.endsWith(".kicad_sym")) continue;
-      const text = await readFile(join(libsDir, "symbols", name), "utf8");
-      const count = (text.match(/\(symbol\s+"/gu) ?? []).length;
-      symbols.push({ lib: name.slice(0, -".kicad_sym".length), count: count });
-    }
-  } catch {
-    // 同上。
-  }
-  return { footprints: footprints, symbols: symbols };
-}
-
-/** 面板要看的导出产物：out 根目录下的文件 + gerbers 目录里的文件数。 */
-async function scanEcadArtifacts(outDir: string): Promise<Array<{ name: string; bytes: number }>> {
-  const artifacts: Array<{ name: string; bytes: number }> = [];
-  try {
-    for (const name of await readdir(outDir)) {
-      const info = await stat(join(outDir, name));
-      if (!info.isFile()) continue;
-      artifacts.push({ name: name, bytes: info.size });
-    }
-  } catch {
-    // 还没导出过：空列表即正确状态。
-  }
-  try {
-    const gerbers = await readdir(join(outDir, "gerbers"));
-    artifacts.push({ name: "gerbers/（" + String(gerbers.length) + " 个文件）", bytes: 0 });
-  } catch {
-    // 没有 gerbers 目录时不列。
-  }
-  return artifacts;
-}
 
 /** 证据文件最多列这么多条，面板只用来挑一个回放。 */
 const EVIDENCE_FILE_LIMIT = 200;
@@ -891,6 +841,7 @@ export async function handleWebApi(input: {
     path !== WEB_API_PREFIX + "/ioc-sync" &&
     path !== WEB_API_PREFIX + "/source" &&
     path !== WEB_API_PREFIX + "/files" &&
+    path !== WEB_API_PREFIX + "/folders" &&
     path !== WEB_API_PREFIX + "/probe-info" &&
     path !== WEB_API_PREFIX + "/serial" &&
     path !== WEB_API_PREFIX + "/serial/ports" &&
@@ -925,8 +876,6 @@ export async function handleWebApi(input: {
     path === WEB_API_PREFIX + "/ecad/brief" ||
     path === WEB_API_PREFIX + "/ecad/mech" ||
     path === WEB_API_PREFIX + "/ecad/impedance" ||
-    path === WEB_API_PREFIX + "/schematic/edit" ||
-    path === WEB_API_PREFIX + "/schematic/sync" ||
   path === WEB_API_PREFIX + "/lsp/status" ||
   /* 只读，但按 needsBody 走会被通用动词门挡成 405（S391）：面板一直用 GET 拉诊断。 */
   path === WEB_API_PREFIX + "/lsp/diagnostics" ||
@@ -998,6 +947,7 @@ export async function handleWebApi(input: {
           hits: [],
           outputs: [],
           foreign: true,
+          stop: { seq: 0, running: false, stop: null },
           message: "调试会话由另一条会话启动，这条会话看不到它的工程与输出",
         },
       });
@@ -1017,6 +967,7 @@ export async function handleWebApi(input: {
         watchpoints: report.watchpoints,
         hits: debugSessions.hitHistory(),
         outputs: debugSessions.recentTraces(),
+        stop: debugSessions.stopState(),
         message: report.message,
       },
     });
@@ -1065,6 +1016,52 @@ export async function handleWebApi(input: {
     const read = external ? readExternalFile(file) : readProjectFile(projectDir, file);
     if (!read.ok) return fail(400, read.error);
     return ok({ file: read.file });
+  }
+  if (path === WEB_API_PREFIX + "/files/op") {
+    // 文件栏的新建/重命名/删除（S418）：和编辑器保存一样，只允许工程内、文件栏可见的路径。
+    const projectDir = firmwareProject(typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"] : "");
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    const action = typeof parsed.value["action"] === "string" ? parsed.value["action"] : "";
+    if (action === "createFile" || action === "createDir") {
+      const result = createProjectEntry(
+        projectDir,
+        parsed.value["parent"],
+        parsed.value["name"],
+        action === "createDir" ? "dir" : "file",
+      );
+      if (!result.ok) return fail(400, result.error);
+      return ok({ op: result.op });
+    }
+    if (action === "rename") {
+      const result = renameProjectEntry(projectDir, parsed.value["path"], parsed.value["name"]);
+      if (!result.ok) return fail(400, result.error);
+      return ok({ op: result.op });
+    }
+    if (action === "delete") {
+      const result = deleteProjectEntry(projectDir, parsed.value["path"]);
+      if (!result.ok) return fail(400, result.error);
+      return ok({ op: result.op });
+    }
+    if (action === "reveal") {
+      const target = resolveProjectReveal(projectDir, parsed.value["path"]);
+      if (!target.ok) return fail(400, target.error);
+      const opened = revealInExplorer(target.reveal.abs, target.reveal.kind);
+      if (!opened.ok) return fail(500, opened.error);
+      return ok({ reveal: { path: target.reveal.path, kind: target.reveal.kind } });
+    }
+    return fail(400, "action 必须是 createFile / createDir / rename / delete / reveal");
+  }
+  if (path === WEB_API_PREFIX + "/folders") {
+    const result = browseFolders(query["path"]);
+    if (!result.ok) return fail(400, result.error);
+    return ok({ browse: result.browse });
+  }
+  if (path === WEB_API_PREFIX + "/folders/pick") {
+    // 弹系统文件管理器选文件夹（S420）：这是阻塞等待用户关闭对话框的 POST。
+    const initialPath = typeof parsed.value["initialPath"] === "string" ? parsed.value["initialPath"] : "";
+    const picked = await pickFolderNative(initialPath, { signal: input.deps.signal });
+    if (!picked.ok) return fail(500, picked.error);
+    return ok({ pick: { path: picked.path, canceled: picked.canceled } });
   }
   if (path === WEB_API_PREFIX + "/assist") {
     // 选区直答（S279）：源码由服务端按工程内路径自己读，客户端只给偏移与问题。
@@ -1577,7 +1574,7 @@ export async function handleWebApi(input: {
     if (pin.trim() === "") return fail(400, "pin 不能为空");
     const dir = firmwareProject(requested);
     if (dir === "") return fail(400, PROJECT_DIR_REQUIRED);
-    const keys = readIocKeysForPin(dir, pin, env);
+    const keys = readIocKeysForPin(dir, pin);
     if (!keys.ok) return fail(409, keys.error);
     return ok({ iocKeys: keys.report });
   }
@@ -1779,8 +1776,12 @@ export async function handleWebApi(input: {
   }
   if (path === WEB_API_PREFIX + "/debug/session") {
     // 面板上的「调试」按钮：开一个页面会话；页面每分钟续租，空闲 5 分钟或总时长 12 小时才关。
-    const projectDir = typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "";
-    if (projectDir === "") return fail(400, "缺少 projectDir");
+    const requestedProjectDir = typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "";
+    if (requestedProjectDir === "") return fail(400, "缺少 projectDir");
+    /* 选中工程根时固件可能在 program/ 或 firmware/ 下：调试会话的 .ioc、ELF 与 probe-rs
+     * 预检都要落到程序目录，否则会找不到符号/芯片而退回 OpenOCD。 */
+    const projectDir = firmwareProject(requestedProjectDir);
+    if (projectDir === "") return fail(400, "找不到工程程序目录：" + requestedProjectDir);
     if (rttStatus().running || probeRsStatus().active) {
       return fail(409, "RTT 正在占用探针：先到「通道」页把 RTT 关掉，再开调试会话");
     }
@@ -1808,6 +1809,7 @@ export async function handleWebApi(input: {
         message: report.message,
         errors: Array.isArray(report.errors) ? report.errors : [],
         remainingMs: report.remainingMs,
+        stopState: debugSessions.stopState(),
       },
     });
   }

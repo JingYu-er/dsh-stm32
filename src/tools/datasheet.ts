@@ -8,7 +8,6 @@
  * 而手册是外部资源，必须「下一份、校验、记住出处」，而不是每次现查。
  */
 
-import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import {

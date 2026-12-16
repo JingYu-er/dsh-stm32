@@ -17,9 +17,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-
-/** STM32 的 GPIO 引脚名：PA0..PK15。F1 只用到 A..E，这里按族上界放到 K。 */
-const PIN_NAME = /^P([A-K])(\d{1,2})$/u;
+import { normalizePinName } from "./pin-name.js";
 
 /** 每个端口最多 16 根（0..15）；再大的一定是写错了。 */
 const MAX_PIN_NUMBER = 15;
@@ -35,19 +33,12 @@ export function isKnownPin(pin: string): boolean {
   if (raw === "") return true;
   if (raw.startsWith("VP_")) return true;
   // .ioc 里同一根脚会带功能后缀（PA0-WKUP / PC13-TAMPER-RTC），比较时只看引脚名本身。
-  const name = (raw.split(/[-/]/u)[0] ?? "").trim();
-  const matched = PIN_NAME.exec(name);
-  if (matched === null) return false;
-  return Number.parseInt(matched[2] ?? "", 10) <= MAX_PIN_NUMBER;
+  const name = normalizePinName(raw);
+  if (name === "") return false;
+  return Number.parseInt(name.slice(2), 10) <= MAX_PIN_NUMBER;
 }
 
 // ── 本机 CubeMX db/mcu 派生 ─────────────────────────────────────────────────
-
-/** db 里 Pin 的 Name 形如 `PA0-WKUP` / `PC13-TAMPER-RTC` / `PD0-OSC_IN` / `PA13` / `VDD_1`。 */
-function normalizeDbPinName(raw: string): string {
-  const head = (raw.split(/[-/]/u)[0] ?? "").trim().toUpperCase();
-  return /^P[A-K]\d{1,2}$/u.test(head) ? head : "";
-}
 
 function pinOrder(pin: string): [string, number] {
   const matched = /^P([A-K])(\d{1,2})$/u.exec(pin);
@@ -68,7 +59,7 @@ export function parseMcuDbXmlPins(xml: string): string[] {
     const positionText = /\bPosition\s*=\s*"([^"]*)"/u.exec(tag)?.[1] ?? "";
     const position = Number.parseInt(positionText.trim(), 10);
     if (!Number.isFinite(position) || position <= 0) continue;
-    const pin = normalizeDbPinName(name);
+    const pin = normalizePinName(name);
     if (pin === "" || seen.has(pin)) continue;
     seen.add(pin);
     pins.push(pin);

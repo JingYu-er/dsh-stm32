@@ -677,7 +677,7 @@ test("外观照 VS Code 2026 的 Dark/Light Modern：语义色、语法色、尺
   assert.equal(CLIENT.includes('icon: "files"'), true, "活动条文件图标");
   assert.equal(CLIENT.includes('icon: "pulse"'), true, "活动条通道图标（波形工作台，S292）");
   assert.equal(CLIENT.includes('icon("close")'), true, "页签关闭图标");
-  assert.equal(CLIENT.includes('icon(folded[group.dir] === true ? "chevron-right" : "chevron-down")'), true, "目录展开图标");
+  assert.equal(CLIENT.includes('icon(open ? "chevron-down" : "chevron-right"'), true, "目录展开图标");
   assert.equal(CLIENT.includes('"data-scheme": scheme'), true, "页面挂 data-scheme");
 });
 
@@ -1456,7 +1456,7 @@ test("调试页三按钮，状态页不再兼职构建（S374）", () => {
   assert.ok(client.includes('{ key: "debug", label: "调试", title: "构建、调试、烧录", icon: "debug" }'), "活动条要有调试项");
   assert.ok(client.includes("function DebugPage(props)"), "要有独立调试页");
   assert.ok(client.includes('activity === "debug"'), "侧栏要能切到调试页");
-  assert.ok(client.includes('button("debug", "调试", () => run("debug/session"'), "调试按钮打 debug/session");
+  assert.ok(client.includes('detail: { cmd: "start" }'), "调试按钮交给 DebugPage 的 start 流程");
   assert.ok(client.includes('id: "build"'), "构建卡收进调试页底部");
   assert.ok(!client.includes("去通道页"), "去通道页按钮已删");
 });
@@ -1799,7 +1799,7 @@ test("S400：断点行号槽/当前行/状态栏接线", () => {
   assert.ok(client.includes("status: status"), "状态从 DebugPage 传入会话头");
   assert.ok(client.includes("d32-bp-edit"), "断点行要能就地改条件和命中次数");
   assert.ok(client.includes("saveBreakpoint(row.num, bpEdit.condition"), "保存走 condition/hitcount API");
-  assert.ok(client.includes('window.dispatchEvent(new CustomEvent("d32-debug-event", { detail: { cmd: "refresh", text: "调试会话已开启" } }))'), "开会话后自动刷新面板");
+  assert.ok(client.includes('window.dispatchEvent(new CustomEvent("d32-debug-event", { detail: { cmd: "start" } }))'), "调试按钮开会话后自动跑到 main 并刷新");
 
   const grab = (name) => {
     const start = client.indexOf("function " + name + "(");
@@ -1984,8 +1984,177 @@ test("S410：没有断点时，开始调试默认复位跑到 main", () => {
   assert.ok(client.includes("const runToMain = async () => {"), "要有从 main 开始的逻辑");
   assert.ok(client.includes('gdb(["monitor reset halt", "tbreak main", "continue"])'), "复位后用临时断点停在 main");
   assert.ok(client.includes("const hadPending = pendingRef.current.length > 0;"), "先看有没有待应用断点");
-  assert.ok(client.includes("if (!hadPending && gdbBpsRef.current.length === 0) void runToMain();"), "没有断点才自动跑到 main");
+  assert.ok(client.includes('window.dispatchEvent(new CustomEvent("d32-debug-event", { detail: { cmd: "start" } }))'), "构建卡片里的调试按钮必须走 start 事件");
+  const startIndex = client.indexOf('if (cmd === "start")');
+  const stopIndex = client.indexOf('if (cmd === "stop")', startIndex);
+  const startBlock = client.slice(startIndex, stopIndex);
+  assert.ok(/if \(!hadPending && gdbBpsRef\.current\.length === 0\) \{\s*void runToMain\(\);\s*return;/.test(startBlock), "没有断点才自动跑到 main");
+  assert.ok(
+    startBlock.indexOf("void runToMain();") < startBlock.indexOf("void refreshScopes();"),
+    "要先跑到 main 再刷新全局量；刷新 80 个 print 排在前面会把停在 Reset_Handler 的时间拖长",
+  );
   assert.ok(client.includes('"已停在 main · "'), "状态行要说明停在 main");
+});
+
+test("工程根下的固件目录：调试页按 /files 解析出的 rootDir 取相对路径", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('const [rootDir, setRootDir] = useState("");'), "useFiles 要保存解析后的程序目录");
+  assert.ok(client.includes('setRootDir(res.value.projectDir)'), "从 /files 的 projectDir 字段取程序目录");
+  assert.ok(client.includes("rootDir: rootDir,"), "useFiles 要把 rootDir 暴露出去");
+  assert.ok(
+    client.includes('e(DebugPage, { key: "debug-page", projectDir: (typeof files.rootDir === "string" && files.rootDir !== "" ? files.rootDir : projectDir) })'),
+    "调试页用程序目录，停止位置才能相对 Core/Src/main.c 而不是 program/Core/Src/main.c",
+  );
+});
+
+test("S416：断点异步命中轮询、执行行跟随、外设寄存器批量读取（VS Code 调试体验）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  const session = readFileSync(new URL("../src/engine/debug-session.ts", import.meta.url), "utf8");
+  assert.ok(client.includes("setInterval(poll, 500)"), "调试会话 500 ms 轮询停止状态，不能只靠 5 s 的对齐");
+  assert.ok(client.includes("const stop = value.stop;"), "读取服务端 stop 快照");
+  assert.ok(client.includes("stopHandlerRef.current(stop.stop)"), "异步命中断点要交给统一定位逻辑");
+  assert.ok(client.includes("if (answer && answer.stopState && answer.stopState.running === true) return null;"), "目标在跑时不能把回答当停住（否则会补发 bt 把目标打断）");
+  assert.ok(client.includes("let fresh = stopped !== null;"), "继续运行没有停住结果时不能刷新面板（refresh 会让服务端先 interrupt）");
+  assert.ok(client.includes("if (targetRunningRef.current === true) return;"), "refreshStopViews 在目标运行中要直接跳过");
+  assert.ok(client.includes("if (/目标已继续运行|未命中断点|运行中/u.test(String(text ?? \"\"))) return null;"), "运行提示文本不能再补 bt");
+  assert.ok(client.includes("const handleStop = React.useCallback((stop) => {"), "停止处理要发 d32-debug-location 并刷新面板");
+  assert.ok(client.includes("d32-debug-location"), "停住位置仍推给编辑器");
+  assert.ok(client.includes("const gdbSections = React.useCallback(async (parts) => {"), "核心数据合成一次 eval");
+  assert.ok(client.includes("python exec("), "全局量优先一次 Python 求值");
+  assert.ok(client.includes("parseGdbMemoryWords(result.text)"), "外设寄存器一次读整段内存");
+  assert.ok(client.includes("x/\" + String(count) + \"xw 0x\""), "批量 x/Nxw 读法");
+  assert.ok(api.includes("stop: debugSessions.stopState()"), "/debug 返回异步停止快照");
+  assert.ok(api.includes("stopState: debugSessions.stopState()"), "/debug/eval 返回停止快照");
+  assert.ok(session.includes("stopState(): MiStopState"), "DebugSessionManager 暴露停止快照");
+  assert.ok(session.includes('if (/^(?:interrupt|pause)$/iu.test(normalized))'), "F6 暂停走 ensureHalted 而不是把 interrupt 当 console 命令");
+  assert.ok(client.includes('window.addEventListener("d32-debug-running", onRunning)'), "工具条要监听运行/停止状态");
+  assert.ok(client.includes('running === true\n            ? btn("暂停", "pause", "debug-pause", "F6", false)\n            : btn("继续", "continue", "debug-continue", "F5", false)'), "继续/暂停合成一个按状态切换的按钮（VS Code 工具栏）");
+  assert.ok(client.includes('runningRef.current ? ["pause", "暂停"] : ["continue", "继续"]'), "F5 随运行状态切换继续/暂停");
+
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 必须在 client.js 里");
+    const end = client.indexOf("\n  }\n", start);
+    assert.ok(end > start, name + " 结束位置");
+    return client.slice(start, end + 4);
+  };
+  const wordsApi = new Function(grab("parseGdbMemoryWords") + "; return parseGdbMemoryWords;")();
+  const words = wordsApi("0x40007000:\t0x00002000\t0x00000000\n0x40007008:\t0xdeadbeef\nCannot access memory at address 0x40007000");
+  assert.equal(words.get(0x40007000), "0x00002000");
+  assert.equal(words.get(0x40007004), "0x00000000");
+  assert.equal(words.get(0x40007008), "0xdeadbeef");
+  assert.equal(words.size, 3, "错误行不能把地址当成寄存器值");
+});
+
+test("S417：文件栏是 VS Code 式工程目录树（工程根 + 子目录层级 + 文件夹先于文件）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = client.indexOf("function buildProjectTree(");
+  const marker = "\n    }\n";
+  const end = client.indexOf(marker, start);
+  assert.ok(start >= 0 && end > start, "buildProjectTree 必须在 client.js 里");
+  const buildProjectTree = new Function(client.slice(start, end + marker.length) + "; return buildProjectTree;")();
+  const tree = buildProjectTree([
+    { path: "Core/Src/main.c" },
+    { path: "CMakeLists.txt" },
+    { path: "cmake/stm32cubemx/CMakeLists.txt" },
+    { path: "Core/Inc/main.h" },
+    { path: "Core/Src/stm32f1xx_it.c" },
+  ]);
+  assert.deepEqual(tree.files.map((item) => item.path), ["CMakeLists.txt"], "根目录文件不能散落成第二个根分组");
+  assert.deepEqual(tree.dirs.map((dir) => dir.name), ["cmake", "Core"], "子目录按名称排序，目录在前");
+  assert.deepEqual(tree.dirs[0].dirs.map((dir) => dir.name), ["stm32cubemx"]);
+  assert.deepEqual(tree.dirs[1].dirs.map((dir) => dir.name), ["Inc", "Src"]);
+  assert.deepEqual(tree.dirs[1].dirs[1].files.map((item) => item.path), ["Core/Src/main.c", "Core/Src/stm32f1xx_it.c"]);
+  assert.ok(client.includes('icon(open ? "folder-opened" : "folder",'), "目录用文件夹图标");
+  assert.ok(client.includes('renderDir(tree, 0, "root", rootName, rootPath)'), "工程根作为一个可折叠的根节点");
+  assert.ok(client.includes('rootDir: files.rootDir'), "标题要显示服务端解析出的工程目录名");
+  assert.ok(!client.includes('"（工程根目录）"'), "根文件不再单独塞进（工程根目录）分组");
+});
+
+test("S418：文件栏支持资源管理器式新建/重命名/删除文件与文件夹，空文件夹也显示", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = client.indexOf("function buildProjectTree(");
+  const marker = "\n    }\n";
+  const end = client.indexOf(marker, start);
+  assert.ok(start >= 0 && end > start, "buildProjectTree 必须在 client.js 里");
+  const buildProjectTree = new Function(client.slice(start, end + marker.length) + "; return buildProjectTree;")();
+  const tree = buildProjectTree([], ["Empty", "Core/Generated"]);
+  assert.deepEqual(tree.dirs.map((dir) => dir.name), ["Core", "Empty"], "空文件夹也要进树");
+  assert.equal(tree.dirs[0].dirs[0].name, "Generated");
+  assert.equal(tree.dirs[1].files.length, 0);
+  assert.ok(client.includes("buildProjectTree(files, dirs)"), "目录清单也要并入树");
+  assert.ok(client.includes('className: "d32-pane-actions"'), "资源管理器标题栏放新建与刷新按钮");
+  assert.ok(client.includes('fileTreeActions.current.newFile()'), "标题栏新建文件按钮");
+  assert.ok(client.includes('fileTreeActions.current.newFolder()'), "标题栏新建文件夹按钮");
+  assert.ok(client.includes('fileTreeActions.current.refresh()'), "标题栏刷新按钮");
+  assert.ok(client.includes('className: "d32-tree-actions"'), "每个文件夹行有悬停操作");
+  assert.ok(client.includes('rowAction("新建文件", "new-file", "file")'), "文件夹行悬停新建文件");
+  assert.ok(client.includes('rowAction("新建文件夹", "new-folder", "dir")'), "文件夹行悬停新建文件夹");
+  assert.ok(client.includes(".d32-tree-folder:hover .d32-tree-actions, .d32-tree-folder:focus-within .d32-tree-actions { visibility: visible; }"), "悬停或聚焦时显示操作按钮");
+  assert.ok(client.includes('className: "d32-tree-menu"'), "右键菜单");
+  assert.ok(client.includes('onContextMenu: (event) => openMenu'), "文件和目录都要能右键");
+  assert.ok(client.includes('menuItem("重命名", "edit"'), "重命名菜单项");
+  assert.ok(client.includes('menuItem("删除", "trash"'), "删除菜单项");
+  assert.ok(client.includes('className: "d32-tree-input"'), "行内名称输入框");
+  assert.ok(client.includes('"files/op?projectDir="'), "写操作走 /files/op");
+  assert.ok(client.includes('action: kind === "dir" ? "createDir" : "createFile"'), "新建文件与文件夹分别提交");
+  assert.ok(client.includes('action: "rename"'), "重命名提交");
+  assert.ok(client.includes('action: "delete"'), "删除提交");
+  assert.ok(client.includes('window.confirm(lines.join("\\n"))'), "删除前确认并提示未保存改动");
+  assert.ok(client.includes("const affected = (oldPath) => oldPath === op.path || (op.kind === \"dir\" && oldPath.startsWith(op.path + \"/\"));"), "删除目录时要清掉其下所有页签");
+  assert.ok(client.includes("window.__d32DebugOpened.forEach((oldPath) => next.add(mapOne(oldPath)));"), "重命名同步调试打开集合");
+});
+
+test("S419：工程下拉可以选择本机文件夹（弹窗浏览 /folders + 自定义当前工程项）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function DirectoryPickerModal("), "文件夹选择弹窗组件");
+  assert.ok(client.includes('callApi("GET", "folders"'), "弹窗通过 /folders 浏览子目录");
+  assert.ok(client.includes('"选择文件夹…"'), "工程下拉末尾有选择文件夹入口");
+  assert.ok(client.includes("setDirPickerOpen(true)"), "选中选择项后打开弹窗，不直接改工程");
+  assert.ok(client.includes('"选择当前文件夹"'), "确认选择当前文件夹");
+  assert.ok(client.includes("const customProject ="), "选中的非工作区工程也要在下拉里显示");
+  assert.ok(client.includes("dir: currentProject,"), "自定义选项的值就是选中的目录");
+});
+
+test("S420：选择文件夹直接弹系统原生选择框，失败时才退回面板目录浏览", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('callApi("POST", "folders/pick"'), "直接请求系统文件夹选择器");
+  assert.ok(client.includes("void pickProjectFolder();"), "选中选择项后直接弹原生对话框");
+  assert.ok(client.includes('title: folderPickBusy'), "等待对话框时禁用工程下拉并提示");
+  assert.ok(client.includes("pick.canceled === true"), "取消选择不改当前工程");
+  assert.ok(client.includes('folderPickBusy ? "选择文件夹…（等待系统对话框）" : "选择文件夹…"'), "等待状态文案");
+  assert.ok(client.includes("setDirPickerOpen(true);"), "原生对话框不可用时保留回退");
+});
+
+test("S421：文件栏右键菜单在文件资源管理器中显示文件/文件夹", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('menuItem("在文件资源管理器中显示", "link-external"'), "右键菜单入口");
+  assert.ok(client.includes("onReveal: files.revealEntry"), "文件树接到 useFiles 的 revealEntry");
+  assert.ok(client.includes("const revealEntry = useCallback("), "useFiles 提供 revealEntry");
+  assert.ok(client.includes('action: "reveal"'), "提交 reveal 动作");
+  assert.ok(client.includes('"已在文件资源管理器中打开工程目录"'), "工程根定位提示");
+  assert.ok(client.includes('"已在文件资源管理器中显示 " + reveal.path'), "文件/文件夹定位提示");
+});
+
+test("S422：诊断浮层使用调试台深色主题，不再吃 CM6 的浅色默认样式", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("div.cm-tooltip > ul.cm-tooltip-lint"), "诊断列表背景走 DSH 变量");
+  assert.ok(client.includes("ul.cm-tooltip-lint .cm-diagnostic-error"), "错误级别左边框颜色");
+  assert.ok(client.includes("ul.cm-tooltip-lint .cm-diagnosticText"), "诊断文字颜色");
+  assert.ok(client.includes("background: var(--d32-panel)"), "深色/浅色两套主题都适配");
+});
+
+test("S423：文件栏行悬停高亮不被行内透明背景覆盖", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = client.indexOf("const rowStyle = (depth) => ({");
+  const end = client.indexOf("});", start);
+  assert.ok(start >= 0 && end > start, "rowStyle 定义存在");
+  const rowStyle = client.slice(start, end);
+  assert.equal(rowStyle.includes('background: "transparent"'), false, "行内背景会覆盖 hover 样式");
+  assert.equal(rowStyle.includes('color: "var(--d32-text)"'), false, "行内颜色会覆盖选中文字颜色");
+  assert.ok(client.includes(".d32-file:hover, .d32-group:hover, .d32-tree-folder:hover"), "文件、目录与工程根行都能悬停高亮");
+  assert.ok(client.includes(".d32-file:focus-visible, .d32-tree-folder:focus-visible"), "键盘聚焦也有可见反馈");
 });
 
 test("S411：SVD 寄存器读取后按位域解码，不再只显示原始地址行", () => {
@@ -2059,4 +2228,3 @@ test("S366：SPP 走 serial 桶，BLE 有连接/断开按钮", () => {
   assert.ok(client.includes('onChange: (event) => patch({ bleAddress: String(event.target.value) })'), "选设备只记地址，不自动连接");
   assert.ok(client.includes("disabled: bleLink.ok === true || bleLink.busy === true"), "已连接或连接中禁用设备下拉");
 });
-

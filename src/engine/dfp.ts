@@ -22,7 +22,9 @@ import os from "node:os";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 
+import { expandHome } from "../data/user-paths.js";
 import { fetchOne } from "./fetch.js";
+import { decodeXml } from "./xml-entities.js";
 
 export const DFP_SCHEMA = 1 as const;
 export const DFP_BASE_URL = "https://www.keil.com/pack/";
@@ -32,15 +34,6 @@ export const DFP_BASE_URL = "https://www.keil.com/pack/";
 export interface DfpRootInfo {
   root: string;
   origin: string;
-}
-
-function expandHome(value: string, env: NodeJS.ProcessEnv): string {
-  const trimmed = value.trim();
-  if (trimmed === "~" || trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
-    const home = (env.USERPROFILE ?? env.HOME ?? "").trim();
-    if (home !== "") return path.join(home, trimmed.slice(1).replace(/^[\\/]/u, ""));
-  }
-  return trimmed;
 }
 
 /** 缓存根：DSH_STM32_DFP > LOCALAPPDATA > USERPROFILE > 临时目录。 */
@@ -201,15 +194,6 @@ export interface DfpDevice {
   algorithms: DfpAlgorithm[];
   books: DfpBook[];
   features: DfpFeature[];
-}
-
-function decodeXml(value: string): string {
-  return value
-    .replace(/&amp;/gu, "&")
-    .replace(/&lt;/gu, "<")
-    .replace(/&gt;/gu, ">")
-    .replace(/&quot;/gu, '"')
-    .replace(/&apos;/gu, "'");
 }
 
 function attrs(text: string): Record<string, string> {

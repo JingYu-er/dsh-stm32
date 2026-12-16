@@ -213,8 +213,3 @@ export function applyLayoutFix(input: string): LayoutFixReport {
     notes: [...plan.notes, ...(after.actions.length === 0 ? ["归位后结构符合约定"] : ["仍有未归位项，请查看 actions"])],
   };
 }
-
-/** 是否需要归位（doctor / 面板提示用）。 */
-export function layoutNeedsFix(input: string): boolean {
-  return planLayoutFix(input).actions.length > 0;
-}

@@ -51,11 +51,11 @@ interface TapRuntime {
   lineCarry: string;
 }
 
-function blank(name: ChannelTapName): TapRuntime {
+function blank(): TapRuntime {
   return { active: false, lines: 0, lastAt: "", lastError: "", timer: null, offset: 0, carry: "", sourceId: "", tail: "", lineCarry: "" };
 }
 
-const taps: Record<ChannelTapName, TapRuntime> = { serial: blank("serial"), rtt: blank("rtt") };
+const taps: Record<ChannelTapName, TapRuntime> = { serial: blank(), rtt: blank() };
 
 function stamp(): string {
   return new Date().toISOString();
@@ -241,6 +241,6 @@ export function stopChannelTaps(): void {
 /** 单测用：停掉并清空计数与偏移。 */
 export function resetChannelTaps(): void {
   stopChannelTaps();
-  taps.serial = blank("serial");
-  taps.rtt = blank("rtt");
+  taps.serial = blank();
+  taps.rtt = blank();
 }

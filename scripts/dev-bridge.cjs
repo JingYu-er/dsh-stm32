@@ -34,13 +34,21 @@ const types = {
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   if (url.pathname.startsWith("/dsh-stm32/")) {
+    const headers = Object.assign({}, req.headers, { host: target.host });
+    // DSH 的写请求会校验 Origin/Referer 与 Host 同源；桥页的源是桥端口，
+    // 不改成目标源会被 403 forbidden。只改写确实来自桥自身的源，保留跨站请求。
+    const bridgeOrigin = "http://" + (req.headers.host || ("127.0.0.1:" + port));
+    if (headers.origin === bridgeOrigin) headers.origin = target.origin;
+    if (typeof headers.referer === "string" && headers.referer.startsWith(bridgeOrigin)) {
+      headers.referer = target.origin + headers.referer.slice(bridgeOrigin.length);
+    }
     const upstream = http.request(
       {
         host: target.hostname,
         port: target.port,
         method: req.method,
         path: req.url,
-        headers: Object.assign({}, req.headers, { host: target.host }),
+        headers,
       },
       (answer) => {
         res.writeHead(answer.statusCode || 502, answer.headers);

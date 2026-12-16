@@ -31,7 +31,6 @@ import {
   renderCmakeLists,
   renderLinkerScript,
   renderOpenocdTarget,
-  renderStartupAndDefine,
   resolveHalChip,
   type HalChipFacts,
 } from "./hal-chip.js";

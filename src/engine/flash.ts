@@ -7,10 +7,9 @@
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, resolve } from "node:path";
 
 import { chooseOpenocdTarget, readProjectFamily } from "../data/family.js";
-import type { Stm32FamilyProfile } from "../data/family.js";
 import { describeSearchScope, resolveSearchConfig } from "../data/search-roots.js";
 import type { SearchConfig } from "../data/search-roots.js";
 import type { SubprocessService } from "../types.js";
@@ -192,19 +191,6 @@ export function buildProgramCommand(elfPath: string, options: { verify?: boolean
 export function quoteForDisplay(item: string): string {
   if (!item.includes(" ")) return item;
   return item.includes('"') ? "'" + item + "'" : '"' + item + '"';
-}
-
-/**
- * 内置回退配置：探针仅 CMSIS-DAP（规格 §13），target 按芯片族选择。
- *
- * family 省略/null 时保持历史行为回退 stm32f1x。真正的"按族选 target + 选不出来就拒绝"
- * 走 chooseOpenocdTarget（data/family.ts）——这里只负责拼相对路径。
- */
-export function defaultConfigs(
-  family?: Pick<Stm32FamilyProfile, "openocdTarget"> | null,
-): { interfaceConfig: string; targetConfig: string } {
-  const target = family === undefined || family === null ? "stm32f1x" : (family.openocdTarget ?? "stm32f1x");
-  return { interfaceConfig: "interface/cmsis-dap.cfg", targetConfig: "target/" + target + ".cfg" };
 }
 
 export function findProjectConfig(projectDir: string, explicit?: string): string | null {
@@ -478,7 +464,7 @@ async function runOpenocdFlash(subprocess: SubprocessService, request: FlashRequ
     cwd: projectDir,
     timeoutMs: request.timeoutMs ?? 120_000,
     ...(request.signal === undefined ? {} : { signal: request.signal }),
-    onOutput: (stream, text) => {
+    onOutput: (_stream, text) => {
       for (const line of text.split(/\r?\n/u)) {
         if (line.trim() !== "") request.onProgress?.(line.trim());
       }
@@ -565,7 +551,7 @@ async function runProbeRsFlash(
     cwd: projectDir,
     timeoutMs: request.timeoutMs ?? 120_000,
     ...(request.signal === undefined ? {} : { signal: request.signal }),
-    onOutput: (stream, text) => {
+    onOutput: (_stream, text) => {
       for (const line of text.split(/\r?\n/u)) {
         if (line.trim() !== "") request.onProgress?.(line.trim());
       }

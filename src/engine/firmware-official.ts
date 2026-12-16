@@ -24,6 +24,7 @@ import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 
 import type { SubprocessService } from "../types.js";
+import { readFdAt } from "./fd-io.js";
 import { runStreaming } from "./subprocess-runner.js";
 
 const DEFAULT_BASE = "https://sw-center.st.com/packs/resource/firmware/";
@@ -167,18 +168,6 @@ const ZIP_LOCAL_SIG = 0x04034b50;
 /** 单条目解压上限：官方包里最大的 C 源远小于此，超过只可能是坏 zip / 压缩炸弹。 */
 const ZIP_MAX_ENTRY_BYTES = 256 * 1024 * 1024;
 
-/** 从 fd 的指定位置读满 len 字节；短读返回实际读到的（调用方判错）。 */
-function readAt(fd: number, position: number, len: number): Buffer {
-  const out = Buffer.allocUnsafe(len);
-  let done = 0;
-  while (done < len) {
-    const n = readSync(fd, out, done, len - done, position + done);
-    if (n <= 0) break;
-    done += n;
-  }
-  return done === len ? out : out.subarray(0, done);
-}
-
 /**
  * 校验 zip：读中央目录 → 逐条解压 → 比 CRC-32。
  *
@@ -208,7 +197,7 @@ export function verifyZipCrc(file: string, onProgress?: (checked: number, total:
   try {
     // EOCD 在文件尾部，后面最多跟 65535 字节注释。
     const tailStart = Math.max(0, size - 65558);
-    const tail = readAt(fd, tailStart, size - tailStart);
+  const tail = readFdAt(fd, tailStart, size - tailStart);
     let eocd = -1;
     for (let i = tail.length - 22; i >= 0; i -= 1) {
       if (tail.readUInt32LE(i) === ZIP_EOCD_SIG) {
@@ -225,7 +214,7 @@ export function verifyZipCrc(file: string, onProgress?: (checked: number, total:
     const cdSize = tail.readUInt32LE(eocd + 12);
     const cdOffset = tail.readUInt32LE(eocd + 16);
     if (cdOffset + cdSize > size) return { ...base, entries: total, error: "中央目录越界：offset " + String(cdOffset) + " + " + String(cdSize) + " > " + String(size) };
-    const cd = readAt(fd, cdOffset, cdSize);
+  const cd = readFdAt(fd, cdOffset, cdSize);
     if (cd.length !== cdSize) return { ...base, entries: total, error: "中央目录读不全：" + String(cd.length) + "/" + String(cdSize) + " B" };
 
     const mismatches: { name: string; expected: string; actual: string }[] = [];
@@ -252,7 +241,7 @@ export function verifyZipCrc(file: string, onProgress?: (checked: number, total:
         continue;
       }
       if (localOffset + 30 > size) return { ...base, entries: total, checked, mismatches, error: "条目 " + name + " 的本地头越界" };
-      const localHeader = readAt(fd, localOffset, 30);
+  const localHeader = readFdAt(fd, localOffset, 30);
       if (localHeader.length !== 30 || localHeader.readUInt32LE(0) !== ZIP_LOCAL_SIG) {
         return { ...base, entries: total, checked, mismatches, error: "条目 " + name + " 的本地头签名不对" };
       }
@@ -264,7 +253,7 @@ export function verifyZipCrc(file: string, onProgress?: (checked: number, total:
       }
 
       // 先按 central 里的压缩长度读；解压上限再兜一层压缩炸弹。
-      const raw = readAt(fd, dataStart, compressedSize);
+  const raw = readFdAt(fd, dataStart, compressedSize);
       if (raw.length !== compressedSize) {
         return { ...base, entries: total, checked, mismatches, error: "条目 " + name + " 的数据读不全：" + String(raw.length) + "/" + String(compressedSize) + " B" };
       }

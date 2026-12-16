@@ -18,6 +18,8 @@ import { beginToolCall, resetRunning } from "../lib/engine/progress.js";
 import { removeAllWatches, watchState } from "../lib/engine/watch.js";
 import { resetChannelTaps } from "../lib/engine/channel-tap.js";
 import { watchRecorder } from "../lib/engine/watch-record.js";
+import { explorerInvocation } from "../lib/engine/explorer.js";
+import { resolveProjectReveal } from "../lib/engine/file-tree.js";
 
 /** 假的宿主 subprocess：本套件里没有任何路径会真的起进程。 */
 const fakeSubprocess = {
@@ -241,9 +243,9 @@ test("handleWebApi：探测与安装计划的入参校验在动手之前", async
   assert.match(String(badPkg.body.error), /不能以 - 开头/u);
 });
 
-test("WEB_API_PATHS：八十八条路由都在前缀下，且没有重复", () => {
-  assert.equal(WEB_API_PATHS.length, 88);
-  assert.equal(new Set(WEB_API_PATHS).size, 88);
+test("WEB_API_PATHS：九十一条路由都在前缀下，且没有重复", () => {
+  assert.equal(WEB_API_PATHS.length, 91);
+  assert.equal(new Set(WEB_API_PATHS).size, 91);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/schematic/review"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/debug/session"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/debug/eval"), true);
@@ -590,6 +592,152 @@ test("GET /files 与 /file：文件树剪掉构建产物，代码区只读工程
   assert.equal(externalWrite.status, 400);
   assert.match(externalWrite.body.error, /只读/u);
   fs.rmSync(outsideDir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("POST /files/op：像资源管理器一样新建/重命名/删除文件与文件夹，路径越界与覆盖一律拒绝（S418）", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-web-fsop-"));
+  fs.mkdirSync(path.join(dir, "Core", "Src"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "Core", "Src", "main.c"), "int main(void) { return 0; }\n", "utf8");
+  const deps = { subprocess: fakeSubprocess, env: {} };
+  const post = (body) =>
+    handleWebApi({
+      method: "POST",
+      path: WEB_API_PREFIX + "/files/op",
+      query: {},
+      body: JSON.stringify(Object.assign({ projectDir: dir }, body)),
+      deps,
+    });
+
+  const createdFile = await post({ action: "createFile", parent: "Core/Src", name: "new.c" });
+  assert.equal(createdFile.status, 200);
+  assert.equal(fs.existsSync(path.join(dir, "Core", "Src", "new.c")), true);
+  assert.equal(fs.readFileSync(path.join(dir, "Core", "Src", "new.c"), "utf8"), "");
+
+  const createdDir = await post({ action: "createDir", parent: "", name: "empty" });
+  assert.equal(createdDir.status, 200);
+  assert.equal(fs.statSync(path.join(dir, "empty")).isDirectory(), true);
+
+  const listed = await handleWebApi({ method: "GET", path: WEB_API_PREFIX + "/files", query: { projectDir: dir }, deps });
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.list.dirs.includes("empty"), true, "空文件夹要出现在文件清单里");
+  assert.equal(listed.body.list.dirs.includes("Core/Src"), true);
+  assert.equal(listed.body.list.files.some((item) => item.path === "Core/Src/new.c"), true, "新建的非源码扩展名文件也要出现");
+
+  const duplicate = await post({ action: "createFile", parent: "Core/Src", name: "new.c" });
+  assert.equal(duplicate.status, 400, "同名不覆盖");
+  const badName = await post({ action: "createFile", parent: "Core/Src", name: "../x.c" });
+  assert.equal(badName.status, 400);
+  const hidden = await post({ action: "createDir", parent: "", name: ".git" });
+  assert.equal(hidden.status, 400, "隐藏目录不能建");
+  const escaped = await post({ action: "delete", path: "../outside.c" });
+  assert.equal(escaped.status, 400);
+
+  const renamed = await post({ action: "rename", path: "Core/Src/new.c", name: "renamed.c" });
+  assert.equal(renamed.status, 200);
+  assert.equal(fs.existsSync(path.join(dir, "Core", "Src", "new.c")), false);
+  assert.equal(fs.existsSync(path.join(dir, "Core", "Src", "renamed.c")), true);
+  const renamedDir = await post({ action: "rename", path: "Core/Src", name: "Source" });
+  assert.equal(renamedDir.status, 200);
+  assert.equal(fs.existsSync(path.join(dir, "Core", "Source", "main.c")), true);
+
+  const deleted = await post({ action: "delete", path: "Core/Source" });
+  assert.equal(deleted.status, 200);
+  assert.equal(fs.existsSync(path.join(dir, "Core", "Source")), false);
+  assert.equal(fs.existsSync(deleted.body.op.trash), true, "删除是移到回收站而不是永久删除");
+  fs.rmSync(deleted.body.op.trash, { recursive: true, force: true });
+  const deletedEmpty = await post({ action: "delete", path: "empty" });
+  assert.equal(deletedEmpty.status, 200);
+  fs.rmSync(deletedEmpty.body.op.trash, { recursive: true, force: true });
+  const unknown = await post({ action: "chmod" });
+  assert.equal(unknown.status, 400);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("POST /files/op reveal：右键定位文件/文件夹/工程根，拒绝越界与隐藏路径（S421）", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-web-reveal-"));
+  fs.mkdirSync(path.join(dir, "Core", "Src"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "Core", "Src", "main.c"), "int main(void) { return 0; }\n", "utf8");
+  fs.mkdirSync(path.join(dir, ".dsh-stm32"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".dsh-stm32", "secret.txt"), "x", "utf8");
+
+  const fileTarget = resolveProjectReveal(dir, "Core/Src/main.c");
+  assert.equal(fileTarget.ok, true);
+  if (fileTarget.ok) {
+    assert.equal(fileTarget.reveal.kind, "file");
+    assert.equal(fileTarget.reveal.abs, path.join(dir, "Core", "Src", "main.c"));
+  }
+  const dirTarget = resolveProjectReveal(dir, "Core");
+  assert.equal(dirTarget.ok, true);
+  if (dirTarget.ok) {
+    assert.equal(dirTarget.reveal.kind, "dir");
+    assert.equal(dirTarget.reveal.path, "Core");
+  }
+  const rootTarget = resolveProjectReveal(dir, "");
+  assert.equal(rootTarget.ok, true);
+  if (rootTarget.ok) {
+    assert.equal(rootTarget.reveal.kind, "root");
+    assert.equal(rootTarget.reveal.path, "");
+  }
+  assert.equal(resolveProjectReveal(dir, "../outside.c").ok, false, "拒绝越界");
+  assert.equal(resolveProjectReveal(dir, ".dsh-stm32/secret.txt").ok, false, "拒绝隐藏目录");
+
+  const winFile = explorerInvocation("C:\\demo\\Core\\Src\\main.c", "file", "win32");
+  assert.deepEqual(winFile, { command: "explorer.exe", args: ["/select,", "C:\\demo\\Core\\Src\\main.c"] });
+  const winRoot = explorerInvocation("C:\\demo", "root", "win32");
+  assert.deepEqual(winRoot, { command: "explorer.exe", args: ["C:\\demo"] });
+  assert.equal(explorerInvocation("C:\\demo", "file", "linux"), null, "非 Windows 返回不可用");
+
+  const deps = { subprocess: fakeSubprocess, env: {} };
+  const escaped = await handleWebApi({
+    method: "POST",
+    path: WEB_API_PREFIX + "/files/op",
+    query: {},
+    body: JSON.stringify({ projectDir: dir, action: "reveal", path: "../outside.c" }),
+    deps,
+  });
+  assert.equal(escaped.status, 400);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("GET /folders：工程选择器可浏览本机文件夹，只列子目录并返回上级与根（S419）", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-web-folders-"));
+  fs.mkdirSync(path.join(dir, "beta"));
+  fs.mkdirSync(path.join(dir, "alpha"));
+  fs.writeFileSync(path.join(dir, "a.txt"), "x", "utf8");
+  const deps = { subprocess: fakeSubprocess, env: {} };
+  const browsed = await handleWebApi({
+    method: "GET",
+    path: WEB_API_PREFIX + "/folders",
+    query: { path: dir },
+    deps,
+  });
+  assert.equal(browsed.status, 200);
+  assert.equal(browsed.body.browse.path, path.resolve(dir));
+  assert.equal(browsed.body.browse.parent, path.dirname(path.resolve(dir)));
+  assert.deepEqual(browsed.body.browse.dirs.map((item) => item.name), ["alpha", "beta"], "只列子文件夹且按名排序");
+  assert.equal(browsed.body.browse.roots.length > 0, true, "要给出主目录与盘符");
+  const notDir = await handleWebApi({
+    method: "GET",
+    path: WEB_API_PREFIX + "/folders",
+    query: { path: path.join(dir, "a.txt") },
+    deps,
+  });
+  assert.equal(notDir.status, 400);
+  const relative = await handleWebApi({
+    method: "GET",
+    path: WEB_API_PREFIX + "/folders",
+    query: { path: "relative/path" },
+    deps,
+  });
+  assert.equal(relative.status, 400);
+  const pickGet = await handleWebApi({
+    method: "GET",
+    path: WEB_API_PREFIX + "/folders/pick",
+    query: {},
+    deps,
+  });
+  assert.equal(pickGet.status, 405, "系统文件夹选择器只接受 POST");
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -1560,6 +1708,16 @@ test("POST /debug/stop：没有会话时幂等返回 200，有会话时关掉并
   assert.equal(idle.body.debug.active, false);
   assert.equal(idle.body.debug.stopped, false);
   assert.match(String(idle.body.debug.message), /本来就没有会话/u);
+});
+
+test("POST /debug/session：工程根下的固件目录先映射到 program/ 再起会话", () => {
+  const source = fs.readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  const start = source.indexOf('if (path === WEB_API_PREFIX + "/debug/session")');
+  const end = source.indexOf("if (path === WEB_API_PREFIX + \"/debug/eval\")", start);
+  assert.ok(start >= 0 && end > start, "要能找到 debug/session 路由");
+  const block = source.slice(start, end);
+  assert.ok(block.includes("const projectDir = firmwareProject(requestedProjectDir);"), "要调用 firmwareProject 解析程序目录");
+  assert.ok(block.includes("debugSessions.start({ projectDir: projectDir,"), "debugSessions.start 要拿到解析后的程序目录");
 });
 
 test("没有会话目录时不再退到「最近用过的工程」（S91 撤掉跨工作区兜底）", async () => {

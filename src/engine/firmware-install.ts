@@ -905,7 +905,6 @@ function nextStepFor(kind: FirmwareTargetKind, dir: string, packageName: string)
 async function tryOfficial(
   request: FirmwareInstallRequest,
   plan: FirmwarePackagePlan,
-  decision: TargetDecision,
   steps: FirmwareInstallStep[],
   notes: string[],
   progress: (line: string) => void,
@@ -1112,7 +1111,7 @@ export async function installFirmware(request: FirmwareInstallRequest): Promise<
     if (ranged !== null) return finish(ranged);
     // 官网整包那条（swmgr 装进 CubeMX Repository）只适用于没显式指定 targetDir 的情况。
     if (request.targetDir === undefined) {
-      const official = await tryOfficial(request, plan, decision, steps, notes, progress);
+      const official = await tryOfficial(request, plan, steps, notes, progress);
       if (official !== null) return finish(official);
       if (source === "official") {
         return finish({

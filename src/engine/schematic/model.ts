@@ -195,13 +195,6 @@ function inferMcu(components: readonly SchComponent[]): SchComponent | null {
   return candidates[0] ?? null;
 }
 
-const PASSIVE_LIB = /^Device:(R|C|L|FB|Ferrite|Crystal|D_TVS|Polyfuse)/u;
-
-function humanLabel(component: { ref: string; value: string }): string {
-  const value = component.value === "" ? component.ref : component.value;
-  return value.length > 26 ? `${value.slice(0, 25)}…` : value;
-}
-
 /**
  * 读原理图并合成报告。
  *
@@ -344,16 +337,6 @@ function unreferencedSheets(projectDir: string, sheets: readonly SchFile[]): str
     .map((name) => join(projectDir, name))
     .filter((file) => !used.has(resolve(file)) && statSync(file).isFile())
     .map((file) => basename(file));
-}
-
-/** 按网络名判断总线类型；认不出来时返回 null，由调用方回落到网络名。 */
-function busOf(nets: readonly string[]): string | null {
-  const names = nets.map((name) => name.toUpperCase());
-  const has = (pattern: RegExp): boolean => names.some((name) => pattern.test(name));
-  if (has(/SCL/u) && has(/SDA/u)) return "I2C";
-  if (has(/MOSI/u) || has(/MISO/u) || has(/SCK/u)) return "SPI";
-  if (has(/TXD?\b/u) && has(/RXD?\b/u)) return "UART";
-  return null;
 }
 
 /** 把一串网络名归纳成读者先要的信息：总线类型与信号用途，而不是逐个引脚名。 */

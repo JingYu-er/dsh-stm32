@@ -9,8 +9,6 @@
  * 只读：不改原理图、不写 `.ioc`。要改配置走 `stm32_ioc_plan` 的事务。
  */
 
-import { readFileSync } from "node:fs";
-
 import { locateCubemxDb, readMcuFacts, resolveDbPinName } from "../engine/cubemx-db.js";
 import { resolveSearchConfig } from "../data/search-roots.js";
 import { checkSchematic } from "../engine/schematic/checks.js";

@@ -189,7 +189,6 @@ test("openocd 起不来：明确报错，不留下 active 会话", async () => {
 });
 
 test("parseMarkedWords：中间地址读失败时后面的值不能往前串（审计 A7）", () => {
-  const addresses = ["0x4001100c", "0x40010004", "0xe000ed04"];
   const output = [
     "===DSH:PC===",
     "$1 = 0x8001178",
@@ -200,7 +199,7 @@ test("parseMarkedWords：中间地址读失败时后面的值不能往前串（�
     "===DSH:0xe000ed04===",
     "$3 = 0x00000000",
   ].join("\n");
-  const parsed = parseMarkedWords(output, addresses);
+  const parsed = parseMarkedWords(output);
   assert.equal(parsed.pc, "0x8001178");
   assert.equal(parsed.values.get("0x4001100c"), "0x00000020");
   assert.equal(parsed.values.has("0x40010004"), false, "读不到的地址不能拿到别人的值");
@@ -236,7 +235,7 @@ test("stop：没记 owner 的会话在带 requireOwner 时照旧关掉（老行�
 });
 
 test("parseMarkedWords：没有标记时返回空（调用方才知道要回退老解析）", () => {
-  const parsed = parseMarkedWords("$1 = 0x1\n$2 = 0x2\n", ["0x1"]);
+  const parsed = parseMarkedWords("$1 = 0x1\n$2 = 0x2\n");
   assert.equal(parsed.pc, "");
   assert.equal(parsed.values.size, 0);
 });

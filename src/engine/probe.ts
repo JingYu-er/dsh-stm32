@@ -251,7 +251,6 @@ export function buildTargets(config: SearchConfig): ProbeTarget[] {
   const pacman = pacmanHint(config);
   const cubeMxLaunchers = config.cubeMxRoots.map((dir) => dir + "/STM32CubeMX.exe");
   const cubeMxJavas = config.cubeMxRoots.map((dir) => dir + "/jre/bin/java.exe");
-  const cubeMxDefaultRoot = "C:/Program Files/STMicroelectronics/STM32Cube/STM32CubeMX";
   return [
     {
       id: "gcc",

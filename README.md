@@ -496,6 +496,7 @@ docs/               开发笔记、精读指南、规格书、图表
 - [规格书](docs/dsh-stm32-plugin-规格.md)：工具契约、状态机、验收判定标准
 - [开发笔记](docs/development-notes.md)：里程碑、宿主契约问题、各工具实现细节与实测数据
 - [源码精读指南](docs/reading-guide.md)：分层阅读顺序、文件职责与关键导出、流程图与不变量
+- [浏览器桥接调试台](docs/browser-bridge.md)：普通浏览器接真实 DSH 后端的步骤、Cookie 注入、会话参数与排查
 - 发布说明：按版本随发布页提供，历史见 git 历史与开发笔记
 - 可视化：[架构总览](docs/diagrams/dsh-stm32-architecture.html) / [主线旅程](docs/diagrams/dsh-stm32-journey.html)（单文件 HTML，离线可开）
 

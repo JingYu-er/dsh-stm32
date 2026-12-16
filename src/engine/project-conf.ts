@@ -9,7 +9,7 @@
  * 不用 JSON——这个文件会被人手工改，多一行缩进就多一种改坏的方式。
  */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
 /** 两个位置用同一个文件名。 */

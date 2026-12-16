@@ -418,7 +418,7 @@ export function elfSelectionNote(buildDir: string): string {
 }
 
 /** 解析 cmake 可执行文件：优先显式 binDirs（msys64），否则交给 PATH。 */
-function resolveCmake(subprocess: SubprocessService, binDirs: string[]): string {
+function resolveCmake(binDirs: string[]): string {
   for (const dir of binDirs) {
     for (const name of ["cmake.exe", "cmake"]) {
       const abs = join(dir, name);
@@ -455,7 +455,7 @@ export async function runBuild(subprocess: SubprocessService, request: BuildRequ
   const projectDir = resolve(request.projectDir);
   if (!existsSync(projectDir)) return fail(request, "工程目录不存在：" + projectDir);
   const config = resolveSearchConfig(process.env, request.binDirs === undefined ? {} : { binDirs: request.binDirs });
-  const cmake = resolveCmake(subprocess, config.binDirs);
+  const cmake = resolveCmake(config.binDirs);
   // 子进程带上 binDirs 组成的 PATH：cmake 会再去调 arm-none-eabi-gcc / ninja / objcopy，
   // 只把这些目录用于"找 cmake 本身"是不够的（宿主进程的 PATH 可能还是安装前的旧值）。
   const childEnv = envWithBinDirs(config.binDirs);

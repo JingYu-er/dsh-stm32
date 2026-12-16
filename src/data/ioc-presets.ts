@@ -163,13 +163,6 @@ function spi(
  */
 const I2C_LEGACY_FAMILIES = new Set(["F1", "F2", "F4", "L1"]);
 
-/** 从 `Mcu.Name`（例如 STM32F303C(B-C)Tx）里取家族代号：F3 / F1 / L4 … */
-export function chipFamily(iocText: string): string {
-  const name = /^Mcu\.Name=(.+)$/mu.exec(iocText)?.[1] ?? "";
-  const family = /^STM32([A-Z]\d)/u.exec(name.trim());
-  return family === null ? "" : family[1]!;
-}
-
 export function i2cParameters(family: string, speed: number): { name: string; value: string }[] {
   if (I2C_LEGACY_FAMILIES.has(family)) {
     return [

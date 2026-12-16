@@ -13,8 +13,9 @@
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, statSync, unlinkSync } from "node:fs";
 import { open } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { expandHome } from "../data/user-paths.js";
 
 export type DownloadComponent = "jlink" | "cubemx" | "cubeprogrammer";
 
@@ -101,14 +102,6 @@ export function downloadRootInfo(env: NodeJS.ProcessEnv = process.env): Download
     return { root: path.join(userProfile, "AppData", "Local", "dsh-stm32", "downloads"), origin: "USERPROFILE" };
   }
   return { root: path.join(tmpdir(), "dsh-stm32-downloads"), origin: "临时目录（没有 LOCALAPPDATA/USERPROFILE）" };
-}
-
-function expandHome(value: string, env: NodeJS.ProcessEnv): string {
-  if (value === "~" || value.startsWith("~/") || value.startsWith("~\\")) {
-    const home = (env.USERPROFILE ?? env.HOME ?? homedir()).trim();
-    if (home !== "") return path.join(home, value.slice(1));
-  }
-  return value;
 }
 
 export function planDownload(

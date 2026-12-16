@@ -43,6 +43,28 @@ test("parseMiLine：结果记录带 token 与嵌套 tuple", () => {
   assert.equal(stopped.data.frame.line, "84");
 });
 
+test("parseMiLine：signal *stopped 的 frame.args 是元组列表，不能吞掉 frame.file/line（F6 暂停定位）", () => {
+  const line = '*stopped,reason="signal-received",signal-name="SIGINT",signal-meaning="Interrupt",'
+    + 'frame={addr="0x080034e6",func="UART_WaitOnFlagUntilTimeout",'
+    + 'args=[{name="huart",value="0x20000254 <huart1>"},{name="Flag",value="128"},{name="Status",value="RESET"}],'
+    + 'file="D:/demo/program/Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_uart.c",'
+    + 'fullname="D:/demo/program/Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_uart.c",line="3200",arch="armv7"},'
+    + 'thread-id="1",stopped-threads="all"';
+  const record = parseMiLine(line);
+  assert.ok(record !== null);
+  const frame = record.data["frame"];
+  assert.equal(typeof frame, "object");
+  const value = frame;
+  assert.equal(value["line"], "3200");
+  assert.ok(String(value["file"]).endsWith("stm32f1xx_hal_uart.c"));
+  const args = value["args"];
+  assert.ok(Array.isArray(args) && args.length === 3);
+  assert.equal(args[0]["name"], "huart");
+  assert.equal(args[0]["value"], "0x20000254 <huart1>");
+  assert.equal(args[1]["name"], "Flag");
+  assert.equal(record.data["thread-id"], "1");
+});
+
 test("parseMiLine：控制台/目标/日志流与提示符", () => {
   assert.deepEqual(parseMiLine('~"$1 = 0x20004fd0\\n"'), { token: null, kind: "console", class: "", data: {}, text: "$1 = 0x20004fd0\n" });
   assert.equal(parseMiLine('@"abc"').kind, "target");
@@ -101,6 +123,11 @@ class FakeChild {
         this.emit(token + "^running");
         return;
       }
+      if (command === "-exec-interrupt") {
+        this.emit(token + "^done");
+        setTimeout(() => this.emit('*stopped,reason="signal-received",signal-name="SIGINT",frame={func="interrupt_stop",line="1"}'), 5);
+        return;
+      }
       if (command === "-exec-next") {
         this.emit(token + "^running");
         setTimeout(() => this.emit('*stopped,reason="end-stepping-range",frame={func="main",line="242"}'), 5);
@@ -131,6 +158,9 @@ test("MiSession：start → 命令排队 → 控制台输出归属当前请求 �
   assert.equal(child.written.some((line) => line.includes("-file-exec-and-symbols D:/proj/x.elf")), true, child.written.join(" | "));
   assert.equal(child.written.some((line) => line.includes("-target-select extended-remote 127.0.0.1:3333")), true);
   assert.equal(child.written.some((line) => line.includes("-gdb-set confirm off")), true, "握手命令要先发出去");
+  const asyncAt = child.written.findIndex((line) => line.includes("-gdb-set mi-async on"));
+  const targetAt = child.written.findIndex((line) => line.includes("-target-select extended-remote"));
+  assert.ok(asyncAt >= 0 && asyncAt < targetAt, "异步 MI 要在连 target 之前打开，否则 -exec-interrupt 会卡住");
 
   const evaluated = await session.evaluate("$sp");
   assert.equal(evaluated, "0x20004fd0");
@@ -199,6 +229,7 @@ test("MiSession：目标在跑时 ensureHalted 用 -exec-interrupt 停下（cons
   assert.equal(await session.ensureHalted(), true);
   assert.equal(child.written.some((line) => line.includes("-exec-interrupt")), true, child.written.join(" | "));
   assert.equal(session.targetRunning, false);
+  assert.equal(session.stopped, null, "ensureHalted 要等并消费对应的 *stopped");
 
   // monitor resume / monitor halt 不会产生 ^running / *stopped，运行态只能从命令本身记。
   await session.console("monitor resume");
@@ -226,6 +257,45 @@ test("MiSession：gdb 不回命令就超时失败（不挂死）", async () => {
     MiSession.start({ gdb: "fake-gdb", port: 3333, spawner: () => child, timeoutMs: 50 }),
     /命令超时/u,
   );
+});
+
+test("MiSession：stopSnapshot 递增序号；waitStopped 取走记录后仍保留最近停止（面板轮询用）", async () => {
+  const child = new FakeChild();
+  const started = MiSession.start({ gdb: "fake-gdb", port: 3333, spawner: () => child, timeoutMs: 2000 });
+  const session = await started;
+  assert.equal(child.written.some((line) => line.includes("set mem inaccessible-by-default off")), true, "外设地址读取前要关掉 GDB 的不可访问内存保护");
+  const memAt = child.written.findIndex((line) => line.includes("set mem inaccessible-by-default off"));
+  const targetAt = child.written.findIndex((line) => line.includes("-target-select extended-remote"));
+  assert.ok(memAt >= 0 && memAt < targetAt, "内存保护要在连 target 之前关掉");
+  child.emit('*stopped,reason="breakpoint-hit",frame={func="main",file="Core/Src/main.c",line="196",addr="0x08001234"}');
+  const snap = session.stopSnapshot();
+  assert.equal(snap.running, false);
+  assert.equal(snap.stop?.seq, 1);
+  assert.equal(snap.stop?.file, "Core/Src/main.c");
+  assert.equal(snap.stop?.line, 196);
+  await session.waitStopped(1000);
+  const afterWait = session.stopSnapshot();
+  assert.equal(afterWait.stop?.seq, 1, "waitStopped 消费后快照仍保留最近一次停止，否则 3 s 后才命中的断点无法被面板看到");
+  await session.continueTarget();
+  assert.equal(session.stopSnapshot().running, true);
+  await session.stop();
+});
+
+test("MiSession：并发 send 走队列，不覆盖 pending", async () => {
+  const child = new FakeChild();
+  const session = await MiSession.start({ gdb: "fake-gdb", port: 3333, spawner: () => child, timeoutMs: 2000 });
+  const before = child.written.length;
+  const [first, second] = await Promise.all([
+    session.evaluate("a"),
+    session.console("monitor halt"),
+  ]);
+  assert.equal(first, "0x20004fd0");
+  assert.equal(second.record.class, "done");
+  const added = child.written.slice(before);
+  assert.equal(added.length, 2, "两条命令各写一次：" + added.join(" | "));
+  assert.ok(added[0].includes("-data-evaluate-expression"), "先入队的先发");
+  assert.ok(added[1].includes("-interpreter-exec console"), "后入队的等前一条回复后再发");
+  await session.stop();
 });
 
 let failed = 0;

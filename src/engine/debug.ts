@@ -336,6 +336,7 @@ export async function runDebugRun(subprocess: SubprocessService, request: DebugR
     };
     ex("set confirm off");
     ex("set pagination off");
+    ex("set mem inaccessible-by-default off");
     ex("set print pretty off");
     ex("file " + toOpenOcdPath(elfPath));
     ex("target extended-remote 127.0.0.1:" + String(port));
@@ -356,7 +357,7 @@ export async function runDebugRun(subprocess: SubprocessService, request: DebugR
       cwd: projectDir,
       timeoutMs: request.timeoutMs ?? 45_000,
       ...(request.signal === undefined ? {} : { signal: request.signal }),
-      onOutput: (stream, text) => {
+      onOutput: (_stream, text) => {
         for (const line of text.split(/\r?\n/u)) if (line.trim() !== "") request.onProgress?.(line.trim());
       },
     });

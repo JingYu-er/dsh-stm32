@@ -13,6 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { deriveChipPinTable, findMcuDbDir } from "../data/chips.js";
 import type { ChipPinSource } from "../data/chips.js";
 import { familyProfileOf, chooseOpenocdTarget, type OpenocdTargetChoice } from "../data/family.js";
+import { normalizePinName } from "../data/pin-name.js";
 import { describeSearchScope, discoverInstalls, discoveryDisabled, resolveSearchConfig } from "../data/search-roots.js";
 import { resolveF1Chip } from "../data/stm32f1.js";
 import type { F1Chip } from "../data/stm32f1.js";
@@ -67,8 +68,6 @@ export interface DetectedProbe {
 
 /** ST-LINK 全系 VID_0483 的这些 PID（openocd interface/stlink.cfg 的 hla_vid_pid 实测同一张表）。 */
 const STLINK_PIDS = new Set(["3744", "3748", "374b", "374d", "374e", "374f", "3752", "3753", "3754"]);
-/** DAPLink 系（板载探针常以 CMSIS-DAP 名义枚举，openocd 却走 cmsis-dap.cfg）。 */
-const DAPLINK_PIDS = new Set(["f111"]);
 /**
  * SEGGER 的 USB VID（J-Link / J-Trace 全系共用，PID 随型号变：靠 VID 认，不列举 PID）。
  * openocd 的 interface/jlink.cfg 只有 `adapter driver jlink`——没有 vid_pid 表、也不选 transport，
@@ -512,12 +511,6 @@ export function elfFlashBytes(elfPath: string): number | null {
   return seen ? total : null;
 }
 
-/** .ioc 里的引脚名（可能带功能后缀：PC13-TAMPER-RTC、PD0-OSC_IN）归一化成 PA13/PC13/PD0。 */
-function normalizeIocPin(pin: string): string {
-  const head = (pin.split(/[-/]/u)[0] ?? "").trim().toUpperCase();
-  return /^P[A-K]\d{1,2}$/u.test(head) ? head : "";
-}
-
 /** 工程根下的 *_FLASH.ld 文件名（按名字排序）。 */
 export function linkerScriptNames(projectDir: string): string[] {
   if (!existsSync(projectDir)) return [];
@@ -703,7 +696,7 @@ export function checkChipConsistency(input: ChipConsistencyInput): ChipConsisten
   }
 
   // 引脚表 ↔ .ioc 用到的引脚（只有真拿到本机 db 时才比：没有内置表可退，没 db 就不判引脚存在性）
-  const iocPins = [...new Set((input.iocPins ?? []).map((pin) => normalizeIocPin(pin)).filter((pin) => pin !== ""))];
+  const iocPins = [...new Set((input.iocPins ?? []).map((pin) => normalizePinName(pin)).filter((pin) => pin !== ""))];
   if (pins.kind === "db" && iocPins.length > 0) {
     const unknown = iocPins.filter((pin) => !pins.pins.includes(pin));
     if (unknown.length > 0) {

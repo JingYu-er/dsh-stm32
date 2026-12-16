@@ -21,6 +21,7 @@ import { createConnection } from "node:net";
 import { debugSessions } from "./debug-session.js";
 import type { SessionReport } from "./debug-session.js";
 import { isPortBusy } from "./debug.js";
+import { normalizeHexAddress } from "./hex-address.js";
 import { classifyProbeFailure, formatProbeError, makeProbeError } from "./probe-error.js";
 import type { ProbeError } from "./probe-error.js";
 import type { SubprocessService } from "../types.js";
@@ -277,13 +278,6 @@ export async function withSession<T>(
   }
 }
 
-/** 把 "0x4001100c" / "4001100C" 统一成 8 位小写 0x 形式；解析不了返回 null。 */
-export function normalizeWordAddress(text: string): string | null {
-  const body = text.trim().replace(/^0x/iu, "");
-  if (!/^[0-9a-f]{1,8}$/iu.test(body)) return null;
-  return "0x" + body.toLowerCase().padStart(8, "0");
-}
-
 /**
  * 解析 `mdw <addr>` 的响应：openocd 回 `0x4001100c: 00000020`（值可能不带 0x）。
  * 少数构建只回一个裸值，那就把地址留空、由调用方按序号对齐。
@@ -291,7 +285,7 @@ export function normalizeWordAddress(text: string): string | null {
 export function parseMdwReply(reply: string): { address: string; value: string } | null {
   const framed = /(?:0x)?([0-9a-f]{1,16})\s*:\s*(?:0x)?([0-9a-f]{1,8})/iu.exec(reply);
   if (framed !== null) {
-    const address = normalizeWordAddress(framed[1] ?? "");
+    const address = normalizeHexAddress(framed[1] ?? "");
     const value = "0x" + (framed[2] ?? "").toLowerCase().padStart(8, "0");
     if (address === null) return null;
     return { address, value };
@@ -385,7 +379,7 @@ export async function readWordsViaSession(request: { addresses: string[]; timeou
 
   const wanted: string[] = [];
   for (const address of request.addresses) {
-    const normalized = normalizeWordAddress(address);
+    const normalized = normalizeHexAddress(address);
     if (normalized !== null) wanted.push(normalized);
   }
   const commands = ["halt", "reg pc", ...wanted.map((address) => "mdw " + address), "resume"];

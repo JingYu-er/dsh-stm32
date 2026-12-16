@@ -21,7 +21,9 @@ import { F1_BREAKPOINT_BUDGET, collectBreakpointRequests, planBreakpoints, quota
 import type { BreakpointQuota } from "./breakpoints.js";
 import { HitHistory, type BreakpointHit } from "./breakpoint-hits.js";
 import { isPortBusy, pickPort, resolveElfPath } from "./debug.js";
+import { normalizeHexAddress } from "./hex-address.js";
 import { MiSession, formatStopLocation, steppingCommandFor } from "./gdb-mi.js";
+import type { MiStopState } from "./gdb-mi.js";
 import type { MiRecord } from "./gdb-mi.js";
 import {
   WATCH_KIND_LABELS,
@@ -280,7 +282,6 @@ const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(do
 /** 等 probe-rs 的 gdb server 监听 TCP；不依赖 openocd 的日志格式。 */
 async function waitForProbeRsGdb(
   handle: ProcessHandle,
-  port: number,
   timeoutMs: number,
   onText?: (text: string) => void,
 ): Promise<{ ok: boolean; text: string }> {
@@ -315,13 +316,6 @@ async function waitForProbeRsGdb(
 }
 
 
-/** 把 "0x4001100c" / "4001100C" 统一成 8 位小写 0x 形式；解析不了返回 null。 */
-export function normalizeHexAddress(text: string): string | null {
-  const body = text.trim().replace(/^0x/iu, "");
-  if (!/^[0-9a-f]{1,8}$/iu.test(body)) return null;
-  return "0x" + body.toLowerCase().padStart(8, "0");
-}
-
 /**
  * 从 gdb 输出里按出现顺序取 print/x 打印的十六进制值（形如 $1 = 0x4001100c）。
  *
@@ -345,7 +339,7 @@ export function parseGdbPrintedHex(output: string): string[] {
  * 后面所有值就整体前移、张冠李戴，报告里还标着 ok=true。
  * 现在每个地址前面先 echo 一个 ===DSH:<address>=== 标记，值只在对应标记段内查找。
  */
-export function parseMarkedWords(output: string, addresses: readonly string[]): { pc: string; values: Map<string, string> } {
+export function parseMarkedWords(output: string): { pc: string; values: Map<string, string> } {
   const values = new Map<string, string>();
   let pc = "";
   const marks: { tag: string; start: number; end: number }[] = [];
@@ -482,6 +476,18 @@ export class DebugSessionManager {
       backend: session.backend, backendNote: session.backendNote, errors: [],
       message: "调试会话进行中（" + session.backend + "，端口 " + String(session.port) + "，剩余 " + String(Math.ceil(this.remainingMs(session) / 1000)) + " s）",
     };
+  }
+
+  /**
+   * 异步停止通知：continue/next 的 eval 最多等 3 s，之后命中的断点属于异步事件。
+   * 面板轮询 /debug 时用 stop.seq 判断有没有新的停止，再取 file/line 切到执行行。
+   */
+  stopState(): MiStopState {
+    const session = this.current;
+    if (session === null || session.mi === null || !session.mi.alive) {
+      return { seq: 0, running: false, stop: null };
+    }
+    return session.mi.stopSnapshot();
   }
 
   private remainingMs(session: InternalSession): number {
@@ -740,7 +746,7 @@ export class DebugSessionManager {
       logText: "", binDirs, owner: request.owner ?? "",
       breakpoints, watchpoints, mi: null,
     };
-    const listening = await waitForProbeRsGdb(handle, port, 15_000, (text) => {
+    const listening = await waitForProbeRsGdb(handle, 15_000, (text) => {
       session.logText += text + "\n";
       request.onProgress?.(text);
     });
@@ -849,6 +855,16 @@ export class DebugSessionManager {
             const interrupted = await mi.ensureHalted(request.timeoutMs ?? 30_000);
             if (interrupted) lines.push("（目标在跑，已用 -exec-interrupt 停下）");
           }
+          /* F6 暂停：ensureHalted 已经处理完 -exec-interrupt + *stopped。
+           * 把 interrupt 当普通 console 命令发给 gdb 会报 Unknown command。 */
+          if (/^(?:interrupt|pause)$/iu.test(normalized)) {
+            const info = mi.stopSnapshot().stop;
+            lines.push(normalized + "：已停下 —— " + (info === null
+              ? "目标处于停止状态"
+              : (info.func !== "" ? info.func + " " : "") + (info.file !== "" ? info.file + (info.line > 0 ? ":" + String(info.line) : "") : "位置未知")
+                + (info.addr !== "" ? " @" + info.addr : "") + (info.reason !== "" ? " (" + info.reason + ")" : "")));
+            continue;
+          }
           // continue / next / step / si / ni：MI 的 -exec-* 在 ^running 就返回，真正"停在哪"要等 *stopped。
           const isContinue = /^(?:c|cont|continue)$/u.test(normalized);
           const stepCommand = steppingCommandFor(normalized);
@@ -904,7 +920,7 @@ export class DebugSessionManager {
       };
     }
 
-    const argv: string[] = [gdb, "-q", "-batch", "-nx", "-ex", "set confirm off", "-ex", "set pagination off"];
+    const argv: string[] = [gdb, "-q", "-batch", "-nx", "-ex", "set confirm off", "-ex", "set pagination off", "-ex", "set mem inaccessible-by-default off"];
     if (session.elfPath !== "" && existsSync(session.elfPath)) argv.push("-ex", "file " + toOpenOcdPath(session.elfPath));
     argv.push("-ex", "target extended-remote 127.0.0.1:" + String(session.port));
     if (session.backend === "probe-rs") argv.push("-ex", "interrupt");
@@ -1011,7 +1027,7 @@ export class DebugSessionManager {
       ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
       ...(request.signal === undefined ? {} : { signal: request.signal }),
     });
-    const marked = parseMarkedWords(evaluated.output, addresses);
+    const marked = parseMarkedWords(evaluated.output);
     const values = new Map<string, string>(marked.values);
     let pc = marked.pc;
     if (marked.pc === "" && marked.values.size === 0) {

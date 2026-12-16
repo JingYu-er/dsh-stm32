@@ -473,10 +473,6 @@ function mergeIpParameters(existing: string | undefined, draft: Map<string, stri
   return [...names].sort().join(",");
 }
 
-interface ChainWithSource {
-  chain: ClockChainInfo;
-}
-
 /**
  * 规划时钟。request 为 undefined 时进入 snapshot 模式：只读 .ioc 现状，产出同样的频率表，
  * entries/unset 为空（一个字节都不改）。

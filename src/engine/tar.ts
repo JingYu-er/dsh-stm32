@@ -17,6 +17,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createGunzip, gunzipSync } from "node:zlib";
 
+import { readFdAt } from "./fd-io.js";
+
 const BLOCK = 512;
 const DEFAULT_MAX_BYTES = 512 * 1024 * 1024;
 /** decompress 阶段允许的 tar 头/填充开销；真正的文件字节数仍由 maxBytes 卡。 */
@@ -323,17 +325,6 @@ interface TarPlan {
   error: string;
 }
 
-function readFd(fd: number, position: number, length: number): Buffer {
-  const out = Buffer.allocUnsafe(length);
-  let done = 0;
-  while (done < length) {
-    const n = readSync(fd, out, done, length - done, position + done);
-    if (n <= 0) break;
-    done += n;
-  }
-  return done === length ? out : out.subarray(0, done);
-}
-
 /**
  * 第一遍：只读 tar 头和扩展头，校验路径/截断/总量，记下每个文件的数据偏移。
  * 不把文件内容读进内存；第二遍再按 1 MiB 分块从 fd 搬到目标文件。
@@ -351,7 +342,7 @@ function planTarFile(fd: number, size: number, options: TarExtractOptions): TarP
   let offset = 0;
 
   while (offset + BLOCK <= size) {
-    const header = readFd(fd, offset, BLOCK);
+    const header = readFdAt(fd, offset, BLOCK);
     if (header.length !== BLOCK) break;
     if (isZeroBlock(header)) break;
 
@@ -363,7 +354,7 @@ function planTarFile(fd: number, size: number, options: TarExtractOptions): TarP
     const padded = dataStart + Math.ceil(sizeField / BLOCK) * BLOCK;
     const readMeta = (): Buffer => {
       if (sizeField > 4 * 1024 * 1024) throw new Error("tar 扩展头异常大（" + String(sizeField) + " B）");
-      return readFd(fd, dataStart, sizeField);
+    return readFdAt(fd, dataStart, sizeField);
     };
 
     if (typeflag === "x") {
@@ -474,7 +465,7 @@ export async function extractTarGzFile(archivePath: string, destRoot: string, op
   const magic = openSync(archivePath, "r");
   let head: Buffer;
   try {
-    head = readFd(magic, 0, 2);
+    head = readFdAt(magic, 0, 2);
   } finally {
     closeSync(magic);
   }

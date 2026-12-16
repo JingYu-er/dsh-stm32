@@ -40,7 +40,6 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -62,6 +61,7 @@ import {
   rememberPort,
   serialConfigPath,
 } from "../data/serial-config.js";
+import { envText as envValue, homeDir, toPosixPath as toPosix } from "../data/user-paths.js";
 import type {
   SerialEncoding,
   SerialFlow,
@@ -301,23 +301,6 @@ export const SERIAL_ERROR_SCHEMA: JsonSchema = {
 
 type Env = Record<string, string | undefined>;
 
-function envValue(env: Env, key: string): string {
-  const value = env[key];
-  return value === undefined ? "" : value.trim();
-}
-
-function homeDir(env: Env): string {
-  const userProfile = envValue(env, "USERPROFILE");
-  if (userProfile !== "") return userProfile;
-  const home = envValue(env, "HOME");
-  if (home !== "") return home;
-  return homedir();
-}
-
-function toPosix(value: string): string {
-  return value.replace(/\\/gu, "/").replace(/\/+$/u, "");
-}
-
 /** IPC 根目录：%USERPROFILE%/.dsh-stm32/serial（DSH_STM32_SERIAL_HOME 可整体改指）。 */
 export function serialSessionsRoot(env: Env = process.env): string {
   const override = envValue(env, "DSH_STM32_SERIAL_HOME");
@@ -444,12 +427,6 @@ export async function resolvePowerShell(env: Env = process.env): Promise<PowerSh
   }
   powershellCache = { key, exe: candidates[0] ?? "powershell.exe", ok: false, version: "" };
   return { ok: false, exe: candidates[0] ?? "powershell.exe", version: "", errors };
-}
-
-/** 单测用：清掉 powershell 探测缓存（同一个进程里换 DSH_STM32_SERIAL_POWERSHELL 时）。 */
-export function resetSerialCaches(): void {
-  powershellCache = null;
-  portCache = null;
 }
 
 // ── 平台能力自检 ─────────────────────────────────────────────────────────────
@@ -1564,7 +1541,6 @@ function readNdjsonTail(path: string, maxBytes: number, maxLines: number): TailR
 }
 
 export async function readSerial(request: ReadSerialRequest = {}): Promise<ReadSerialResult> {
-  const env = request.env ?? process.env;
   const session = liveSession();
   if (session === null) {
     const error = makeSerialError("no-session");
@@ -1660,7 +1636,6 @@ function writeCommandFile(ipcDir: string, id: string, command: Record<string, un
 
 export async function sendSerial(request: SendSerialRequest): Promise<SendSerialResult> {
   const started = Date.now();
-  const env = request.env ?? process.env;
   const empty: SendSerialResult = { ok: false, id: "", bytes: 0, ackMs: 0, session: null, serialError: null, message: "" };
   const session = liveSession();
   if (session === null) {
@@ -2038,7 +2013,6 @@ export interface CloseSerialResult {
 
 export async function closeSerial(request: CloseSerialRequest = {}): Promise<CloseSerialResult> {
   const started = Date.now();
-  const env = request.env ?? process.env;
   const notes: string[] = [];
   const session = liveSession();
   if (session === null) {

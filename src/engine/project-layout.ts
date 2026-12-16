@@ -213,8 +213,3 @@ export function resolveProjectLayout(projectDir: string): ProjectLayout {
     notes,
   };
 }
-
-/** 原理图目录：没有硬件目录时返回空串，调用方据此给「把 KiCad 工程放 hardware/ 下」的提示。 */
-export function hardwareDirOf(layout: ProjectLayout): string {
-  return layout.hardwareDir;
-}

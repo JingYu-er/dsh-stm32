@@ -55,14 +55,6 @@ export function registerBackend(backend: ProbeBackend): void {
   REGISTRY.set(backend.id, backend);
 }
 
-export function getBackend(id: ProbeBackendId): ProbeBackend | null {
-  return REGISTRY.get(id) ?? null;
-}
-
-export function listBackends(): ProbeBackend[] {
-  return Array.from(REGISTRY.values());
-}
-
 /** 有实现才算「可启动」；只有能力描述的后端（P0 的 probe-rs/esp）不在此列。 */
 export function isRunnable(id: ProbeBackendId): boolean {
   return REGISTRY.has(id);

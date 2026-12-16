@@ -230,7 +230,7 @@ export async function runRegsRead(subprocess: SubprocessService, request: RegsRe
       cwd: projectDir,
       timeoutMs: request.timeoutMs ?? 30_000,
       ...(request.signal === undefined ? {} : { signal: request.signal }),
-      onOutput: (stream, text) => {
+      onOutput: (_stream, text) => {
         for (const line of text.split(/\r?\n/u)) if (line.trim() !== "") progress(line.trim());
       },
     });

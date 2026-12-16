@@ -112,7 +112,6 @@ export function resolveHalChip(input?: string): HalChipResolution {
         " 只给了容量档，定不了 .ioc 里的封装与型号名",
     };
   }
-  const code = parts[1] ?? "";
   const packageLetter = parts[2] ?? "";
   const suffixLetter = (parts[4] ?? "").length > 0 ? (parts[4] ?? "") : "T";
   if (suffixLetter !== "T" && suffixLetter !== "U" && suffixLetter !== "Y") {

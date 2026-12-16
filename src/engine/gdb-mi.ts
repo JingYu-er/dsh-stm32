@@ -29,6 +29,39 @@ export interface MiRecord {
   text: string;
 }
 
+/** 最近一次 *stopped 的稳定快照：序号每次停止递增，给前端轮询异步命中断点用。 */
+export interface MiStopInfo {
+  seq: number;
+  reason: string;
+  file: string;
+  line: number;
+  func: string;
+  addr: string;
+}
+
+export interface MiStopState {
+  seq: number;
+  running: boolean;
+  stop: MiStopInfo | null;
+}
+
+function stopInfoOf(record: MiRecord, seq: number): MiStopInfo {
+  const reason = typeof record.data["reason"] === "string" ? record.data["reason"] : "";
+  const frame = record.data["frame"];
+  const item = typeof frame === "object" && frame !== null ? frame as Record<string, unknown> : {};
+  const file = typeof item["file"] === "string" ? item["file"] : "";
+  const lineRaw = typeof item["line"] === "string" ? item["line"] : typeof item["line"] === "number" ? String(item["line"]) : "";
+  const line = Number.parseInt(lineRaw, 10);
+  return {
+    seq,
+    reason,
+    file,
+    line: Number.isFinite(line) ? line : 0,
+    func: typeof item["func"] === "string" ? item["func"] : "",
+    addr: typeof item["addr"] === "string" ? item["addr"] : "",
+  };
+}
+
 /**
  * 步进命令映射到 MI 的 -exec-*：n/next、s/step 走整行（-exec-next / -exec-step），
  * ni/nexti、si/stepi 走单指令（-exec-next-instruction / -exec-step-instruction）。
@@ -116,20 +149,25 @@ export function parseMiValue(text: string, start = 0): { value: unknown; next: n
     return { value: parsed.data, next: parsed.next };
   }
   if (first === "[") {
-    // MI 的列表元素是「结果」不是「值」：stack=[frame={…},frame={…}] 的每一项都是 key=value。
+    // MI 列表里既可能是结果（stack=[frame={…},frame={…}]），也可能是值：
+    // args=[{name="huart",value="…"},…] 的每一项是元组本身，不能去找 name= 当键；
+    // 否则会把 `{name` 当成键名，并把后面的 file=/line= 一起吞进 args，停住位置就丢了。
     const items: unknown[] = [];
     let pos = index + 1;
     while (pos < text.length) {
       while (pos < text.length && (text[pos] === " " || text[pos] === ",")) pos += 1;
       if (text[pos] === "]") return { value: items, next: pos + 1 };
-      const eq = text.indexOf("=", pos);
-      const closing = text.indexOf("]", pos);
-      if (eq >= 0 && (closing < 0 || eq < closing)) {
-        const key = text.slice(pos, eq).trim();
-        const parsed = parseMiValue(text, eq + 1);
-        items.push({ [key]: parsed.value });
-        pos = parsed.next;
-        continue;
+      const ch = text[pos] ?? "";
+      if (ch !== "{" && ch !== "[" && ch !== "\"") {
+        const eq = text.indexOf("=", pos);
+        const closing = text.indexOf("]", pos);
+        if (eq >= 0 && (closing < 0 || eq < closing)) {
+          const key = text.slice(pos, eq).trim();
+          const parsed = parseMiValue(text, eq + 1);
+          items.push({ [key]: parsed.value });
+          pos = parsed.next;
+          continue;
+        }
       }
       const parsed = parseMiValue(text, pos);
       items.push(parsed.value);
@@ -224,6 +262,9 @@ export class MiSession {
   private token = 0;
   private pending: Pending | null = null;
   private lastStopped: MiRecord | null = null;
+  private stopSeq = 0;
+  private lastStopInfo: MiStopInfo | null = null;
+  private sendTail: Promise<void> = Promise.resolve();
   /** 目标是否处于运行态。运行态下 gdb 不响应任何命令（含 console 的 break），因此操作前先检查该状态。 */
   private runningState = false;
   private stopWaiters: Array<(record: MiRecord) => void> = [];
@@ -243,6 +284,13 @@ export class MiSession {
     // 因此握手改为「发一条必须返回 ^done 的命令」：收到该回复即视为连接成功。
     await session.send("-gdb-set confirm off", options.timeoutMs ?? 20_000);
     await session.send("-gdb-set pagination off", options.timeoutMs ?? 20_000);
+    /* probe-rs 的 GDB stub 只声明 Flash/RAM，GDB 默认把未声明区域判成不可访问，
+     * 外设寄存器（0x4000_0000 起）会被 GDB 自己拦成 Cannot access memory。
+     * 关掉这个保护后读写交给目标决定，外设树、寄存器读取在两种后端上都可用。 */
+    await session.console("set mem inaccessible-by-default off", options.timeoutMs ?? 20_000);
+    /* GDB/MI 默认是同步模式：目标运行后命令（包括 -exec-interrupt）不会被处理，
+     * 面板的 F6「暂停」会卡到 20 s 超时。必须在连上 target 之前打开异步模式。 */
+    await session.send("-gdb-set mi-async on", options.timeoutMs ?? 20_000);
     if (options.elfPath !== undefined && options.elfPath !== "") {
       await session.send("-file-exec-and-symbols " + toGdbPath(options.elfPath), options.timeoutMs ?? 20_000);
     }
@@ -268,6 +316,11 @@ export class MiSession {
   /** 会话日志（调试用：记录所有收到的记录类别）。 */
   get log(): readonly string[] {
     return this.miLog;
+  }
+
+  /** 当前停止状态快照：running 为 false 表示已停；stop.seq 每次 *stopped 递增一次。 */
+  stopSnapshot(): MiStopState {
+    return { seq: this.stopSeq, running: this.runningState, stop: this.lastStopInfo };
   }
 
   private attach(): void {
@@ -330,6 +383,8 @@ export class MiSession {
     if (record.kind === "exec") {
       if (record.class === "stopped") {
         this.runningState = false;
+        this.stopSeq += 1;
+        this.lastStopInfo = stopInfoOf(record, this.stopSeq);
         this.lastStopped = record;
         const waiters = this.stopWaiters;
         this.stopWaiters = [];
@@ -355,28 +410,16 @@ export class MiSession {
     }
   }
 
-  private waitPrompt(timeoutMs: number): Promise<void> {
-    if (this.exited) return Promise.reject(new Error("gdb 没起来"));
-    return new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.lastPromptResolve = null;
-        reject(new Error("等 gdb 提示符超时（" + String(timeoutMs) + " ms）"));
-      }, timeoutMs);
-      this.lastPromptResolve = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-    });
-  }
-
   /** 发送一条 MI 命令，等待该命令自身的 ^done/^error/^running。 */
   send(command: string, timeoutMs = 20_000): Promise<{ record: MiRecord; text: string }> {
     const child = this.child;
     if (child === null || this.exited) return Promise.reject(new Error("gdb 会话已结束"));
-    this.token += 1;
-    const token = this.token;
-    const line = String(token) + command + "\n";
-    return new Promise((resolve, reject) => {
+    /* 同一时间只允许一条待回复命令：eval 与 watch/面板刷新可能并发进来，
+     * 直接覆盖 pending 会让前一条请求永远挂起，输出也会串到别的命令上。 */
+    const run = (): Promise<{ record: MiRecord; text: string }> => new Promise((resolve, reject) => {
+      this.token += 1;
+      const token = this.token;
+      const line = String(token) + command + "\n";
       const timer = setTimeout(() => {
         if (this.pending !== null && this.pending.token === token) this.pending = null;
         reject(new Error("gdb 命令超时（" + String(timeoutMs) + " ms）：" + command));
@@ -384,6 +427,9 @@ export class MiSession {
       this.pending = { token, resolve, reject, text: "", timer };
       writeTo(child, line);
     });
+    const task = this.sendTail.then(run, run);
+    this.sendTail = task.then(() => undefined, () => undefined);
+    return task;
   }
 
   /** 用 gdb 控制台语法执行（等价于 -interpreter-exec console），返回控制台输出文本。 */
@@ -404,10 +450,24 @@ export class MiSession {
   async ensureHalted(timeoutMs = 10_000): Promise<boolean> {
     if (!this.runningState) return false;
     this.runningState = false;
-    const result = await this.send("-exec-interrupt", timeoutMs);
+    let result: { record: MiRecord; text: string };
+    try {
+      result = await this.send("-exec-interrupt", timeoutMs);
+    } catch (error) {
+      this.runningState = true;
+      throw error;
+    }
     if (result.record.class === "error") {
       this.runningState = true;
       throw new Error("打断运行中的目标失败：" + String(result.record.data["msg"] ?? "未知原因"));
+    }
+    /* 异步 MI 下 -exec-interrupt 先回 ^done，*stopped 稍后才到；不等停止事件就发
+     * 下一条命令，gdb 会报 Selected thread is running。 */
+    try {
+      await this.waitStopped(timeoutMs);
+    } catch (error) {
+      this.runningState = true;
+      throw new Error("打断运行中的目标失败：" + (error instanceof Error ? error.message : String(error)));
     }
     return true;
   }

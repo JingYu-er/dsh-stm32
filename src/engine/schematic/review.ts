@@ -9,7 +9,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { SubprocessService } from "../../types.js";
 import { locateCubemxDb, readMcuFacts } from "../cubemx-db.js";
 import { mcuFromIoc } from "../facts.js";
 import { resolveProjectLayout } from "../project-layout.js";
@@ -82,7 +81,6 @@ function dbMcuNameOf(firmwareDir: string): string {
 /** 读图、对账、出草案，汇总成一份可读的评审结果。 */
 export function runSchematicReview(
   request: ReviewRequest,
-  tools: { subprocess?: SubprocessService } = {},
 ): ReviewResult {
   const steps: ReviewStep[] = [];
   const notes: string[] = [];

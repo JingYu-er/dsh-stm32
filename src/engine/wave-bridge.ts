@@ -175,12 +175,6 @@ export function stopWavePump(): void {
   }
 }
 
-/** 兜底入口：老代码里按订阅计数调用，这里退化成幂等启动。 */
-export function startWavePump(env: Record<string, string | undefined> = process.env): () => void {
-  ensureWavePump(env);
-  return () => {};
-}
-
 /** 从某个来源的环形缓冲里取一段，返回「一行一帧」：`[t, ch0, ch1, …]`。 */
 export function waveSnapshotSince(
   since: number,
@@ -239,7 +233,8 @@ export function resetWave(source: WaveSource = activeSource): void {
   const target = bucketOf(source);
   target.hub.reset();
   target.pending = [];
-  target.offset = 0;
+  /* 偏移不动（S336）：清空波形只丢已解析的帧；回退到 0 会把整段旧字节重新喂一遍，
+     画出一份重复的历史。串口文件被截断时由 nextOffset 的 reset 分支自己回退。 */
   target.lines.length = 0;
   target.textCarry = "";
 }

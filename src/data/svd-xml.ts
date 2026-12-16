@@ -11,6 +11,8 @@
  * 注意：SVD 文本可能带注释与命名空间前缀，这里按标签名匹配，不依赖前缀。
  */
 
+import { decodeXml } from "../engine/xml-entities.js";
+
 export interface XmlSvdField {
   readonly name: string;
   readonly bitOffset: number;
@@ -57,28 +59,6 @@ interface RawPeripheral {
 interface XmlBlock {
   readonly attrs: string;
   readonly body: string;
-}
-
-const NAMED_ENTITIES: Readonly<Record<string, string>> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-};
-
-function decodeXml(text: string): string {
-  return text.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/gu, (whole, body: string) => {
-    if (body.startsWith("#x") || body.startsWith("#X")) {
-      const code = Number.parseInt(body.slice(2), 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
-    }
-    if (body.startsWith("#")) {
-      const code = Number.parseInt(body.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
-    }
-    return NAMED_ENTITIES[body.toLowerCase()] ?? whole;
-  });
 }
 
 function textOfTag(body: string, tag: string): string {
