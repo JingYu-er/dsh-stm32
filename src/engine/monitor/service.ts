@@ -20,6 +20,11 @@ import { decodeMonitorValue } from "./decode.js";
 import { elfDwarfProvider } from "./elf-dwarf.js";
 import { classifyMonitorError } from "./errors.js";
 import { MONITOR_OWNER, openOcdTclBackend } from "./openocd.js";
+import {
+  createMonitorRecorder,
+  listMonitorRecordings,
+  readMonitorRecording,
+} from "./recording.js";
 import { getMonitorBackend, getMonitorSymbolProvider, registerMonitorBackend, registerMonitorSymbolProvider } from "./registry.js";
 import { encodeMonitorValue, writeRangeProblem } from "./write.js";
 import type {
@@ -39,6 +44,12 @@ import type {
   MonitorWriteResult,
 } from "./types.js";
 import type { MonitorErrorCode } from "./errors.js";
+import type {
+  MonitorRecordingData,
+  MonitorRecordingFileInfo,
+  MonitorRecordingHeader,
+  MonitorRecordingStatus,
+} from "./recording.js";
 
 const MAX_BUFFER_SAMPLES = 1200;
 const MAX_RETURN_SAMPLES = 600;
@@ -185,6 +196,7 @@ export class MonitorService {
   private tickBusy = false;
   private writeBusy = false;
   private writeLog: MonitorWriteRecord[] = [];
+  private recorder = createMonitorRecorder();
   private consecutiveErrors = 0;
   private starting: Promise<MonitorStartResult> | null = null;
 
@@ -568,6 +580,67 @@ export class MonitorService {
     return this.writeLog.map((record) => ({ ...record }));
   }
 
+  startRecording(): { ok: boolean; message: string; recording: MonitorRecordingStatus } {
+    const runtime = this.runtime;
+    if (runtime.state === "idle" || runtime.connection === null) {
+      return { ok: false, message: "Monitor 未运行：先运行流程再开始记录", recording: this.recorder.status() };
+    }
+    if (this.recorder.status().active) {
+      return { ok: true, message: "Monitor 已在记录", recording: this.recorder.status() };
+    }
+    const header: MonitorRecordingHeader = {
+      kind: "header",
+      version: 1,
+      startedAt: Date.now(),
+      projectDir: runtime.projectDir,
+      elfPath: runtime.image.elfPath,
+      elfMtimeMs: runtime.image.elfMtimeMs,
+      elfSize: runtime.image.elfSize,
+      pointerSize: runtime.image.pointerSize,
+      endian: runtime.image.endian,
+      provider: runtime.image.provider,
+      backend: runtime.backend,
+      target: runtime.target,
+      intervalMs: runtime.intervalMs,
+      symbols: runtime.symbols.map((symbol) => ({
+        id: symbol.id,
+        name: symbol.name,
+        address: symbol.address,
+        addressHex: symbol.addressHex,
+        size: symbol.size,
+        typeName: symbol.typeName,
+        kind: symbol.kind,
+        ...(symbol.scalarKind === undefined ? {} : { scalarKind: symbol.scalarKind }),
+        selectable: symbol.selectable,
+      })),
+    };
+    const recording = this.recorder.start(runtime.projectDir, header);
+    return {
+      ok: recording.active,
+      message: recording.active ? "开始记录 Monitor 采样" : ("开始记录失败：" + recording.error),
+      recording,
+    };
+  }
+
+  stopRecording(): MonitorRecordingStatus {
+    return this.recorder.stop();
+  }
+
+  recordingStatus(): MonitorRecordingStatus {
+    return this.recorder.status();
+  }
+
+  listRecordings(projectDir: string): MonitorRecordingFileInfo[] {
+    const dir = resolveMonitorProjectDir(projectDir);
+    return dir === "" ? [] : listMonitorRecordings(dir);
+  }
+
+  readRecording(projectDir: string, name: string): { ok: boolean; data: MonitorRecordingData | null; error: string } {
+    const dir = resolveMonitorProjectDir(projectDir);
+    if (dir === "") return { ok: false, data: null, error: "缺少工程目录" };
+    return readMonitorRecording(dir, name);
+  }
+
   async writeVariable(request: MonitorWriteRequest): Promise<MonitorWriteResult> {
     const runtime = this.runtime;
     const variable = typeof request?.variable === "string" ? request.variable.trim() : "";
@@ -657,6 +730,7 @@ export class MonitorService {
     runtime.reopen = null;
     runtime.reconnecting = false;
     runtime.reconnectAttempts = 0;
+    this.recorder.stop();
     runtime.note = reason;
     if (connection !== null) {
       await connection.close().catch(() => undefined);
@@ -687,6 +761,7 @@ export class MonitorService {
     runtime.reopen = null;
     runtime.reconnecting = false;
     runtime.reconnectAttempts = 0;
+    this.recorder.stop();
     runtime.note = reason;
     if (connection !== null) void connection.close().catch(() => undefined);
   }
@@ -774,6 +849,7 @@ export class MonitorService {
           runtime.note = info.label + "：当前变量地址可能已失效；请刷新变量并重新运行流程";
           const connection = runtime.connection;
           runtime.connection = null;
+          this.recorder.stop();
           if (connection !== null) await connection.close().catch(() => undefined);
           return;
         }
@@ -861,6 +937,7 @@ export class MonitorService {
             runtime.state = "idle";
             runtime.note = "触发超时（" + String(timeoutMs) + " ms 内未命中）：等待 " + trigger.variable + " "
               + triggerModeLabel(mode) + " " + String(threshold) + "，当前 " + String(current);
+            this.recorder.stop();
             if (connection !== null) await connection.close().catch(() => undefined);
             return;
           }
@@ -893,11 +970,15 @@ export class MonitorService {
           runtime.actualIntervalMs = 0;
           runtime.intervalMinMs = 0;
           runtime.intervalMaxMs = 0;
+          const recordedPre: MonitorSample[] = [];
           for (const pre of preSamples) {
             runtime.seq += 1;
-            runtime.samples.push({ seq: runtime.seq, t: pre.at - triggerAt, at: pre.at, values: pre.values });
+            const item: MonitorSample = { seq: runtime.seq, t: pre.at - triggerAt, at: pre.at, values: pre.values };
+            runtime.samples.push(item);
+            recordedPre.push(item);
             runtime.totalSamples += 1;
           }
+          if (recordedPre.length > 0) this.recorder.record(recordedPre);
           const lastPre = preSamples[preSamples.length - 1];
           if (lastPre !== undefined) runtime.lastSampleAt = lastPre.at;
           this.consecutiveErrors = 0;
@@ -906,6 +987,7 @@ export class MonitorService {
       runtime.seq += 1;
       const sample: MonitorSample = { seq: runtime.seq, t: at - runtime.startedAt, at, values };
       runtime.samples.push(sample);
+      this.recorder.record([sample]);
       runtime.totalSamples += 1;
       while (runtime.samples.length > MAX_BUFFER_SAMPLES) {
         runtime.samples.shift();
@@ -986,6 +1068,7 @@ export class MonitorService {
         runtime.state = "idle";
         runtime.armed = false;
         runtime.note = "连续读取失败，Monitor 已停止：" + finalInfo.label + "；" + runtime.lastError + "；建议：" + finalInfo.advice;
+        this.recorder.stop();
         if (connection !== null) await connection.close().catch(() => undefined);
       } else {
         runtime.note = "读取失败（" + String(this.consecutiveErrors) + "/" + String(MAX_CONSECUTIVE_ERRORS) + "）：" + info.label + "；" + runtime.lastError;

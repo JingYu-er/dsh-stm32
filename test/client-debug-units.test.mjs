@@ -2328,3 +2328,19 @@ test("S430：Monitor 变量检查器支持写入变量与确认提示", () => {
   assert.ok(client.includes("Flash/系统存储拒绝写入"), "写地址限制说明");
   assert.ok(client.includes("只允许写标量变量与 RAM 地址"), "标量/RAM 提示");
 });
+
+test("S431：Monitor 自动记录、历史回放与 CSV/JSON 导出界面", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function useMonitorRecording(projectDir, monitor)"), "记录状态 hook");
+  assert.ok(client.includes('"monitor/record/start"'), "开始记录 API");
+  assert.ok(client.includes('"monitor/record/stop"'), "停止记录 API");
+  assert.ok(client.includes("monitor/recordings?projectDir="), "读取记录列表");
+  assert.ok(client.includes("monitor/recording?projectDir="), "读取单条记录");
+  assert.ok(client.includes('"记录与回放"'), "记录与回放区域");
+  assert.ok(client.includes("开始记录"), "开始记录按钮");
+  assert.ok(client.includes("停止回放"), "停止回放按钮");
+  assert.ok(client.includes("导出 JSON"), "JSON 导出按钮");
+  assert.ok(client.includes("monitorRecordingCsvText"), "CSV 导出实现");
+  assert.ok(client.includes("monitorRecordingJsonText"), "JSON 导出实现");
+  assert.ok(client.includes("useMonitorRecording(projectDir, monitor)"), "App 创建共享记录状态");
+});

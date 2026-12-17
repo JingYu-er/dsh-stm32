@@ -10199,6 +10199,7 @@ function waveRobustRange(rows, channelCount) {
       const flow = useFlow(projectDir);
       const flowConfig = flowMonitorConfig(flow.flow);
       const monitor = useMonitor(projectDir, flowConfig);
+      const monitorRecording = useMonitorRecording(projectDir, monitor);
       const toggleWaveChannel = (index) => {
         setWaveView((previous) => {
           const hidden = Object.assign({}, previous.hidden ?? {});
@@ -10522,7 +10523,7 @@ function waveRobustRange(rows, channelCount) {
               }),
             })
           : activity === "monitor"
-          ? e(FlowSidebar, { key: "monitor-side", monitor: monitor, flow: flow })
+            ? e(FlowSidebar, { key: "monitor-side", monitor: monitor, flow: flow, recording: monitorRecording })
           : activity === "debug"
           ? e(DebugPage, { key: "debug-page", projectDir: (typeof files.rootDir === "string" && files.rootDir !== "" ? files.rootDir : projectDir) })
           : activity === "files"
@@ -10711,7 +10712,7 @@ function waveRobustRange(rows, channelCount) {
             },
             [
             activity === "monitor"
-              ? e(MonitorPage, { key: "monitor-page", monitor: monitor, flow: flow })
+            ? e(MonitorPage, { key: "monitor-page", monitor: monitor, flow: flow, recording: monitorRecording })
               : activity === "channels"
               ? e(WaveCanvas, { viewKey: waveViewKey,
                   key: "wave",
@@ -17237,7 +17238,8 @@ const FLOW_HEADER_H = 28;
       const nodes = flow.nodes ?? [];
       const edges = flow.edges ?? [];
       const nodeById = new Map(nodes.map((node) => [node.id, node]));
-      const symbolById = new Map((image?.symbols ?? []).map((symbol) => [symbol.id, symbol]));
+      const displayImage = replay !== null && replayImage !== null ? replayImage : image;
+      const symbolById = new Map((displayImage?.symbols ?? []).map((symbol) => [symbol.id, symbol]));
       const incoming = new Map();
       for (const edge of edges) incoming.set(edge.to.nodeId + ":" + edge.to.port, edge);
       const topo = flowTopo(flow);
@@ -17653,8 +17655,9 @@ const FLOW_HEADER_H = 28;
         setPollKick((value) => value + 1);
         return true;
       }, []);
-      return {
-        image: image,
+    return {
+      projectDir: projectDir,
+      image: image,
         status: status,
         samples: samples,
         error: error,
@@ -17800,6 +17803,108 @@ const FLOW_HEADER_H = 28;
       };
     }
 
+    function useMonitorRecording(projectDir, monitor) {
+      const [recordStatus, setRecordStatus] = useState(null);
+      const [recordings, setRecordings] = useState([]);
+      const [recordingError, setRecordingError] = useState("");
+      const [replay, setReplay] = useState(null);
+      const refreshRecording = React.useCallback(async () => {
+        if (typeof projectDir !== "string" || projectDir === "") return;
+        const [statusResult, listResult] = await Promise.all([
+          callApi("GET", "monitor/record"),
+          callApi("GET", "monitor/recordings?projectDir=" + encodeURIComponent(projectDir)),
+        ]);
+        if (statusResult.ok) setRecordStatus(statusResult.value?.recording ?? null);
+        if (listResult.ok) setRecordings(Array.isArray(listResult.value?.recordings) ? listResult.value.recordings : []);
+        if (!statusResult.ok || !listResult.ok) {
+          setRecordingError(!statusResult.ok ? statusResult.error : listResult.error);
+        }
+      }, [projectDir]);
+      const monitorActive = monitor !== null && monitor !== undefined && monitor.status !== null && monitor.status?.active === true;
+      const monitorState = monitor !== null && monitor !== undefined && monitor.status !== null && typeof monitor.status?.state === "string"
+        ? monitor.status.state
+        : "idle";
+      useEffect(() => {
+        void refreshRecording();
+      }, [refreshRecording, monitorActive, monitorState]);
+      useEffect(() => {
+        if (recordStatus === null || recordStatus.active !== true) return undefined;
+        const timer = window.setInterval(() => void refreshRecording(), 1000);
+        return () => window.clearInterval(timer);
+      }, [recordStatus?.active, refreshRecording]);
+      const startRecording = async () => {
+        const result = await callApi("POST", "monitor/record/start", {});
+        if (!result.ok) {
+          setRecordingError(result.error);
+          return;
+        }
+        setRecordingError("");
+        setRecordStatus(result.value?.recording ?? null);
+        await refreshRecording();
+      };
+      const stopRecording = async () => {
+        const result = await callApi("POST", "monitor/record/stop", {});
+        if (!result.ok) {
+          setRecordingError(result.error);
+          return;
+        }
+        setRecordingError("");
+        setRecordStatus(result.value?.recording ?? null);
+        await refreshRecording();
+      };
+      const loadRecording = async (name) => {
+        if (typeof projectDir !== "string" || projectDir === "") return;
+        const result = await callApi("GET", "monitor/recording?projectDir=" + encodeURIComponent(projectDir) + "&file=" + encodeURIComponent(name));
+        if (!result.ok) {
+          setRecordingError(result.error);
+          return;
+        }
+        const data = result.value?.recording;
+        if (data === null || data === undefined || !Array.isArray(data.samples)) {
+          setRecordingError("记录文件没有可回放的采样");
+          return;
+        }
+        setRecordingError("");
+        setReplay({ file: name, data: data, cursor: data.samples.length > 0 ? 1 : 0, playing: false });
+      };
+      useEffect(() => {
+        if (replay === null || replay.playing !== true) return undefined;
+        if (replay.data.samples.length === 0) return undefined;
+        const interval = Math.max(50, Math.min(1000, Number(replay.data.header?.intervalMs) || 200));
+        const timer = window.setInterval(() => {
+          setReplay((previous) => {
+            if (previous === null) return previous;
+            const total = previous.data.samples.length;
+            const nextCursor = Math.min(total, previous.cursor + 1);
+            return { ...previous, cursor: nextCursor, playing: nextCursor < total };
+          });
+        }, interval);
+        return () => window.clearInterval(timer);
+      }, [replay?.playing, replay?.data]);
+      const setReplayCursor = (cursor) => {
+        setReplay((previous) => {
+          if (previous === null) return previous;
+          const total = previous.data.samples.length;
+          return { ...previous, cursor: Math.max(0, Math.min(total, Math.round(Number(cursor) || 0))), playing: false };
+        });
+      };
+      return {
+        status: recordStatus,
+        files: recordings,
+        error: recordingError,
+        refresh: refreshRecording,
+        start: startRecording,
+        stop: stopRecording,
+        load: loadRecording,
+        replay: replay,
+        exit: () => setReplay(null),
+        setCursor: setReplayCursor,
+        togglePlay: () => setReplay((previous) => previous === null ? previous : { ...previous, playing: !previous.playing }),
+        exportCsv: () => { if (replay !== null) downloadMonitorRecording(replay.file, "csv", replay.data); },
+        exportJson: () => { if (replay !== null) downloadMonitorRecording(replay.file, "json", replay.data); },
+      };
+    }
+
     function exportMonitorCsv(samples, symbols) {
       const header = ["序号", "时间(ms)", "时间(ISO)"].concat(symbols.map((symbol) => symbol.name));
       const rows = samples.map((sample) => {
@@ -17815,6 +17920,45 @@ const FLOW_HEADER_H = 28;
       const link = document.createElement("a");
       link.href = url;
       link.download = "dsh-stm32-monitor-" + new Date().toISOString().replace(/[:.]/gu, "-") + ".csv";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function monitorRecordingCsvText(data) {
+      const symbols = Array.isArray(data.header?.symbols) ? data.header.symbols : [];
+      const header = ["seq", "t", "at"];
+      for (const symbol of symbols) header.push(symbol.id, symbol.id + ".raw");
+      const rows = [header.map(csvCell).join(",")];
+      for (const sample of data.samples ?? []) {
+        const row = [sample.seq, sample.t, sample.at];
+        for (const symbol of symbols) {
+          const value = sample.values?.[symbol.id];
+          row.push(value?.text ?? "", value?.raw ?? "");
+        }
+        rows.push(row.map(csvCell).join(","));
+      }
+      return rows.join("\n") + "\n";
+    }
+
+    function monitorRecordingJsonText(data) {
+      return JSON.stringify({
+        version: data.header?.version,
+        header: data.header,
+        samples: data.samples ?? [],
+        footer: data.footer ?? null,
+      }, null, 2) + "\n";
+    }
+
+    function downloadMonitorRecording(name, format, data) {
+      const csv = format === "csv";
+      const text = csv ? monitorRecordingCsvText(data) : monitorRecordingJsonText(data);
+      const blob = new Blob([text], { type: (csv ? "text/csv" : "application/json") + ";charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = String(name || "monitor-recording").replace(/\.jsonl$/u, "") + (csv ? ".csv" : ".json");
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -18570,6 +18714,7 @@ const FLOW_HEADER_H = 28;
     function FlowSidebar(props) {
       const monitor = props.monitor;
       const flow = props.flow;
+      const rec = props.recording ?? null;
       const status = monitor.status ?? null;
       const image = monitor.image ?? null;
       const symbols = image !== null && Array.isArray(image.symbols) ? image.symbols : [];
@@ -18694,6 +18839,125 @@ const FLOW_HEADER_H = 28;
         monitor.status !== null && typeof monitor.status.errorAdvice === "string" && monitor.status.errorAdvice !== ""
           ? e("div", { className: "d32-monitor-note", style: { color: "var(--d32-err)" } }, "建议：" + monitor.status.errorAdvice)
           : null,
+        rec === null
+          ? null
+          : e(
+              React.Fragment,
+              null,
+              e("div", { className: "d32-flow-section-title" }, "记录与回放"),
+              e(
+                "div",
+                { className: "d32-monitor-side-row", style: { gap: "4px" } },
+                e("button", {
+                  type: "button",
+                  className: "d32-btn",
+                  style: MONITOR_BUTTON,
+                  disabled: !active && rec.status?.active !== true,
+                  title: rec.status?.active === true ? "停止把采样写入本地记录文件" : "把接下来的采样写入本地 JSONL 记录文件",
+                  onClick: () => void (rec.status?.active === true ? rec.stop() : rec.start()),
+                }, rec.status?.active === true ? "停止记录" : "开始记录"),
+                e("button", {
+                  type: "button",
+                  className: "d32-btn",
+                  style: MONITOR_BUTTON,
+                  title: "重新读取当前工程的记录文件列表",
+                  onClick: () => void rec.refresh(),
+                }, "刷新记录"),
+              ),
+              rec.status?.active === true
+                ? e("div", { className: "d32-monitor-note" },
+                    "记录中：" + String(rec.status.file || "…") + " · " + String(rec.status.samples) + " 条 · " + String(rec.status.bytes) + " B")
+                : null,
+              typeof rec.error === "string" && rec.error !== ""
+                ? e("div", { className: "d32-monitor-error" }, rec.error)
+                : null,
+              rec.files.length === 0
+                ? e("div", { className: "d32-monitor-note" }, "暂无记录。运行 Monitor 后点「开始记录」。")
+                : e(
+                    "div",
+                    { className: "d32-monitor-list", style: { maxHeight: "120px" }, role: "list", "aria-label": "Monitor 历史记录" },
+                    rec.files.slice().reverse().slice(0, 10).map((item) => e(
+                      "div",
+                      { key: item.name, className: "d32-flow-var" },
+                      e("span", { className: "d32-flow-var-main" },
+                        e("span", { className: "d32-flow-var-name" }, item.name),
+                        e("span", { className: "d32-flow-var-meta" }, String(item.samples) + " 条 · " + String(Math.max(1, Math.round(item.bytes / 1024))) + " KB"),
+                      ),
+                      e("button", {
+                        type: "button",
+                        className: "d32-flow-var-add",
+                        title: "回放这条记录",
+                        "aria-label": "回放记录 " + item.name,
+                        onClick: () => void rec.load(item.name),
+                      }, "▶"),
+                    )),
+                  ),
+              rec.replay === null
+                ? null
+                : e(
+                    React.Fragment,
+                    null,
+                    e("div", { className: "d32-monitor-note", title: rec.replay.file },
+                      "回放：" + String(rec.replay.file) + " · " + String(rec.replay.cursor) + "/" + String(rec.replay.data.samples.length) + " 条"),
+                    e(
+                      "div",
+                      { className: "d32-monitor-side-row", style: { gap: "4px" } },
+                      e("input", {
+                        type: "range",
+                        min: "1",
+                        max: String(Math.max(1, rec.replay.data.samples.length)),
+                        value: String(Math.max(1, Math.min(rec.replay.cursor, Math.max(1, rec.replay.data.samples.length)))),
+                        onChange: (event) => rec.setCursor(Number(event.target.value)),
+                        style: { flex: "1 1 auto" },
+                      }),
+                    ),
+                    e(
+                      "div",
+                      { className: "d32-monitor-side-row", style: { gap: "4px" } },
+                      e("button", {
+                        type: "button",
+                        className: "d32-btn",
+                        style: MONITOR_BUTTON,
+                        disabled: rec.replay.data.samples.length === 0,
+                        onClick: rec.togglePlay,
+                      }, rec.replay.playing === true ? "暂停" : "播放"),
+                      e("button", {
+                        type: "button",
+                        className: "d32-btn",
+                        style: MONITOR_BUTTON,
+                        onClick: () => rec.setCursor(Math.max(0, rec.replay.cursor - 1)),
+                      }, "上一帧"),
+                      e("button", {
+                        type: "button",
+                        className: "d32-btn",
+                        style: MONITOR_BUTTON,
+                        onClick: () => rec.setCursor(Math.min(rec.replay.data.samples.length, rec.replay.cursor + 1)),
+                      }, "下一帧"),
+                      e("button", {
+                        type: "button",
+                        className: "d32-btn",
+                        style: MONITOR_BUTTON,
+                        onClick: rec.exit,
+                      }, "停止回放"),
+                    ),
+                    e(
+                      "div",
+                      { className: "d32-monitor-side-row", style: { gap: "4px" } },
+                      e("button", {
+                        type: "button",
+                        className: "d32-btn",
+                        style: MONITOR_BUTTON,
+                        onClick: rec.exportCsv,
+                      }, "导出 CSV"),
+                      e("button", {
+                        type: "button",
+                        className: "d32-btn",
+                        style: MONITOR_BUTTON,
+                        onClick: rec.exportJson,
+                      }, "导出 JSON"),
+                    ),
+                  ),
+            ),
         e("div", { className: "d32-flow-section-title" }, "配置"),
         e(
           "div",
@@ -18805,9 +19069,32 @@ const FLOW_HEADER_H = 28;
       const monitor = props.monitor;
       const flow = props.flow;
       const image = monitor.image ?? null;
+      const recording = props.recording ?? null;
+      const replay = recording !== null ? recording.replay : null;
+      const replayImage = React.useMemo(() => {
+        if (replay === null) return null;
+        const header = replay.data.header ?? {};
+        return {
+          provider: header.provider ?? "elf-dwarf",
+          elfPath: header.elfPath ?? "",
+          elfMtimeMs: header.elfMtimeMs ?? 0,
+          elfSize: header.elfSize ?? 0,
+          pointerSize: header.pointerSize ?? 4,
+          endian: header.endian ?? "little",
+          symbols: Array.isArray(header.symbols) ? header.symbols : [],
+        };
+      }, [replay?.data]);
+      const replaySamples = React.useMemo(
+        () => (replay === null ? null : replay.data.samples.slice(0, Math.max(0, replay.cursor))),
+        [replay?.data, replay?.cursor],
+      );
       const result = React.useMemo(
-        () => evaluateFlow(flow.flow, monitor.samples.slice(-FLOW_HISTORY_LIMIT), image),
-        [flow.flow, monitor.samples, image],
+        () => evaluateFlow(
+          flow.flow,
+          (replay !== null && replaySamples !== null ? replaySamples : monitor.samples).slice(-FLOW_HISTORY_LIMIT),
+          replay !== null && replayImage !== null ? replayImage : image,
+        ),
+        [flow.flow, monitor.samples, image, replay, replaySamples, replayImage],
       );
       const [pending, setPending] = useState(null);
       const pendingRef = React.useRef(null);
@@ -19042,14 +19329,16 @@ const FLOW_HEADER_H = 28;
         setNotice("");
       };
       const state = monitor.status !== null && typeof monitor.status.state === "string" ? monitor.status.state : "idle";
-      const triggerStatus = monitor.status !== null && monitor.status.trigger !== null && monitor.status.trigger !== undefined
+      const triggerStatus = replay === null && monitor.status !== null && monitor.status.trigger !== null && monitor.status.trigger !== undefined
         ? monitor.status.trigger
         : null;
-      const chartSamples = monitor.samples.slice(-FLOW_HISTORY_LIMIT);
+      const chartSamples = (replay !== null && replaySamples !== null ? replaySamples : monitor.samples).slice(-FLOW_HISTORY_LIMIT);
       const triggerIndex = triggerStatus !== null && triggerStatus.triggeredAt > 0
         ? chartSamples.findIndex((sample) => Number(sample.t) >= 0)
         : -1;
-      const stateText = state === "running"
+      const stateText = replay !== null
+        ? "回放"
+        : state === "running"
         ? (monitor.status !== null && monitor.status.reconnecting === true
           ? "重连中"
           : (monitor.status !== null && monitor.status.armed === true ? "等待触发" : "运行中"))
@@ -19091,7 +19380,7 @@ const FLOW_HEADER_H = 28;
           { className: "d32-monitor-head" },
           e("span", { className: "d32-monitor-head-title" }, "Monitor 流程"),
           e("span", { className: "d32-monitor-status" },
-            e("span", { className: "d32-monitor-dot", "data-on": state === "running" ? "1" : "0", "data-paused": state === "paused" ? "1" : "0" }),
+            e("span", { className: "d32-monitor-dot", "data-on": state === "running" || replay !== null ? "1" : "0", "data-paused": state === "paused" ? "1" : "0" }),
             stateText,
           ),
           e("span", { className: "d32-monitor-head-meta", title: image !== null ? String(image.elfPath) : "" },
@@ -19146,7 +19435,7 @@ const FLOW_HEADER_H = 28;
                 trigger: triggerStatus,
                 triggerIndex: triggerIndex,
                 symbolById: symbolById,
-                image: image,
+                image: displayImage,
                 connectedInputs: connectedInputs,
                 connectedOutputs: connectedOutputs,
                 onSelect: (picked) => flow.setSelected({ kind: "node", id: picked.id }),
