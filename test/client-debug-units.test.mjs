@@ -2460,3 +2460,14 @@ test("S435：Monitor 流程节点扩展（映射/滤波/限幅/取反/选择器/
   assert.ok(client.includes("平滑滤波「"), "滤波配置校验");
   assert.ok(client.includes("流程内触发「"), "触发配置校验");
 });
+
+test("S436：Monitor 流程保存到工程文件（读取/迁移/保存/失败提示）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('callApi("GET", "monitor/flow?projectDir="'), "从工程文件读取流程");
+  assert.ok(client.includes('callApi("POST", "monitor/flow"'), "保存流程到工程文件");
+  assert.ok(client.includes("旧版流程已迁移，但写回工程失败"), "v1 迁移写回提示");
+  assert.ok(client.includes("流程已保存到工程文件"), "保存成功提示");
+  assert.ok(client.includes("读取工程流程失败"), "读取失败提示");
+  assert.ok(client.includes("flowError"), "流程错误状态");
+  assert.ok(client.includes("writeFlow(flowProject, flowRef.current)"), "localStorage 失败兜底");
+});
