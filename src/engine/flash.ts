@@ -414,7 +414,7 @@ async function runOpenocdFlash(subprocess: SubprocessService, request: FlashRequ
   const configs: string[] = [];
   const projectConfig = findProjectConfig(projectDir, request.configFile);
   let preparedProjectConfig = projectConfig;
-  const live = request.interfaceConfig === undefined ? await liveProbeChoice(subprocess, request.signal) : null;
+  const live = request.interfaceConfig === undefined ? await liveProbeChoice(subprocess, request.signal, projectDir) : null;
   if (live !== null && live.selectionError !== "") {
     return {
       ok: false, projectDir, elfPath, elfSize, command: "", args: [], configs: [],
@@ -639,7 +639,7 @@ export async function runFlash(subprocess: SubprocessService, request: FlashRequ
     // 先过 SWD 守卫与 .elf 解析：守卫失败要直接报，不能因为换后端就放行。
     const guardTarget = prepareFlashTarget(resolve(request.projectDir), request, Date.now());
     if (!guardTarget.ok) return guardTarget.report;
-    const live = await liveProbeChoice(subprocess, request.signal);
+    const live = await liveProbeChoice(subprocess, request.signal, resolve(request.projectDir));
     liveChoice = live;
     if (live.selectionError !== "") {
       return {
@@ -672,7 +672,7 @@ export async function runFlash(subprocess: SubprocessService, request: FlashRequ
   let sawJlink = false;
   // CLI 后端同样需要探针类型（该后端只认 ST-LINK），因此不能只按 interfaceConfig 是否显式给出决定是否探测。
   if (request.interfaceConfig === undefined || backend === "cubeprogrammer") {
-    const live = liveChoice ?? await liveProbeChoice(subprocess, request.signal);
+    const live = liveChoice ?? await liveProbeChoice(subprocess, request.signal, resolve(request.projectDir));
     liveChoice = live;
     if (live.selectionError !== "") {
       return {

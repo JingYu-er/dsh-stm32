@@ -92,12 +92,14 @@ export interface ProbeInfoDeps {
   subprocess: SubprocessService;
   signal?: AbortSignal;
   env?: Record<string, string | undefined>;
+  /** 探针选择按工程保存；缺省为未绑定工程，只按自动选择展示。 */
+  projectDir?: string;
 }
 
 /** 跑一次 pnputil 再解析；跑不了就返回 error，不抛。 */
 export async function readProbeInfo(deps: ProbeInfoDeps): Promise<ProbeInfoReport> {
   const env = deps.env ?? process.env;
-  const selection = readProbeSelection(env);
+  const selection = readProbeSelection(deps.projectDir ?? "", env);
   const failed = (error: string): ProbeInfoReport => ({
     present: false,
     probe: null,

@@ -570,7 +570,7 @@ export class DebugSessionManager {
     const requestedBackend = request.backend ?? "openocd";
     let backendNote = "";
     if (requestedBackend !== "openocd") {
-      const liveForBackend = await liveProbeChoice(subprocess);
+      const liveForBackend = await liveProbeChoice(subprocess, undefined, projectDir);
       if (liveForBackend.selectionError !== "") {
         return emptyReport([liveForBackend.selectionError], "没开会话：" + liveForBackend.selectionError);
       }
@@ -598,7 +598,7 @@ export class DebugSessionManager {
     const argv: string[] = [openOcd];
     const projectConfig = findProjectConfig(projectDir, request.configFile);
     if (projectConfig !== null) {
-      const live = await liveProbeChoice(subprocess);
+      const live = await liveProbeChoice(subprocess, undefined, projectDir);
       if (live.selectionError !== "") return emptyReport([live.selectionError], "没开会话：" + live.selectionError);
       const interfaceConfig = live.swdProbes.length > 0 ? live.cfg : "";
       const prepared = interfaceConfig === ""
@@ -616,7 +616,7 @@ export class DebugSessionManager {
           "没开会话：" + (family === null ? "认不出芯片族" : "本机 openocd 没有 " + family.id + " 的 target 脚本"),
         );
       }
-      const live = await liveProbeChoice(subprocess);
+      const live = await liveProbeChoice(subprocess, undefined, projectDir);
       if (live.selectionError !== "") return emptyReport([live.selectionError], "没开会话：" + live.selectionError);
       const interfaceConfig = live.swdProbes.length > 0 ? live.cfg : "interface/cmsis-dap.cfg";
       argv.push("-f", interfaceConfig, ...openocdTransportArgs(interfaceConfig), ...adapterSerialArgs(live.adapterSerial), "-f", choice.targetConfig);

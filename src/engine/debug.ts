@@ -264,7 +264,7 @@ export async function runDebugRun(subprocess: SubprocessService, request: DebugR
   const openOcdArgs: string[] = [openOcd];
   const projectConfig = findProjectConfig(projectDir, request.configFile);
   if (projectConfig !== null) {
-    const live = await liveProbeChoice(subprocess, request.signal);
+    const live = await liveProbeChoice(subprocess, request.signal, projectDir);
     if (live.selectionError !== "") {
       errors.push(live.selectionError);
       return { ...empty, elfPath, message: "没调试：" + live.selectionError, durationMs: Date.now() - startedAt };
@@ -288,7 +288,7 @@ export async function runDebugRun(subprocess: SubprocessService, request: DebugR
         durationMs: Date.now() - startedAt,
       };
     }
-    const live = request.interfaceConfig === undefined ? await liveProbeChoice(subprocess, request.signal) : null;
+    const live = request.interfaceConfig === undefined ? await liveProbeChoice(subprocess, request.signal, projectDir) : null;
     if (live !== null && live.selectionError !== "") {
       errors.push(live.selectionError);
       return { ...empty, elfPath, message: "没调试：" + live.selectionError, durationMs: Date.now() - startedAt };

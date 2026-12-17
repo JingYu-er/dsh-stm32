@@ -163,7 +163,7 @@ export async function runRegsRead(subprocess: SubprocessService, request: RegsRe
   const projectConfig = findProjectConfig(projectDir, request.configFile);
   let preparedProjectConfig = projectConfig;
   if (projectConfig !== null) {
-    const live = await liveProbeChoice(subprocess, request.signal);
+    const live = await liveProbeChoice(subprocess, request.signal, projectDir);
     if (live.selectionError !== "") {
       return { ...base, ok: false, errors: [live.selectionError], message: "没读：" + live.selectionError };
     }
@@ -186,7 +186,7 @@ export async function runRegsRead(subprocess: SubprocessService, request: RegsRe
         message: "没读：" + (family === null ? "认不出芯片族" : "本机 openocd 没有 " + family.id + " 的 target 脚本"),
       };
     }
-    const live = await liveProbeChoice(subprocess, request.signal);
+    const live = await liveProbeChoice(subprocess, request.signal, projectDir);
     if (live.selectionError !== "") {
       return { ...base, ok: false, errors: [live.selectionError], message: "没读：" + live.selectionError };
     }

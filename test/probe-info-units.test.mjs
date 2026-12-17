@@ -145,14 +145,30 @@ test("probeInfoFromText：两个同型号 ST-Link 分别列出，按 key 精确�
 
 test("probeSelection 配置：写入手动选择、切换自动、坏文件按自动处理", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "probe-sel-"));
+  const project = path.join(dir, "demo");
   const env = { DSH_STM32_PROBE_SELECTION: path.join(dir, "probe-selection.json") };
-  assert.equal(readProbeSelection(env).key, "");
-  assert.equal(writeProbeSelection({ key: "st-link:ABC", label: "ST-Link" }, env).ok, true);
-  const saved = readProbeSelection(env);
+  assert.equal(readProbeSelection(project, env).key, "");
+  assert.equal(writeProbeSelection({ key: "st-link:ABC", label: "ST-Link" }, project, env).ok, true);
+  const saved = readProbeSelection(project, env);
   assert.equal(saved.key, "st-link:ABC");
   assert.equal(saved.label, "ST-Link");
-  assert.equal(writeProbeSelection({ key: "", label: "" }, env).ok, true);
-  assert.equal(readProbeSelection(env).key, "");
+  assert.equal(writeProbeSelection({ key: "", label: "" }, project, env).ok, true);
+  assert.equal(readProbeSelection(project, env).key, "");
   fs.writeFileSync(env.DSH_STM32_PROBE_SELECTION, "{bad", "utf8");
-  assert.equal(readProbeSelection(env).key, "");
+  assert.equal(readProbeSelection(project, env).key, "");
+});
+
+test("probeSelection 配置：按工程隔离，写入工程自己的 .dsh-stm32 目录", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "probe-sel-proj-"));
+  const projectA = path.join(dir, "project-a");
+  const projectB = path.join(dir, "project-b");
+  const env = {};
+  const written = writeProbeSelection({ key: "st-link:AAA", label: "A" }, projectA, env);
+  assert.equal(written.ok, true, written.error);
+  assert.equal(written.path, path.join(projectA, ".dsh-stm32", "probe-selection.json").replace(/\\/gu, "/"));
+  assert.equal(readProbeSelection(projectA, env).key, "st-link:AAA");
+  assert.equal(readProbeSelection(projectB, env).key, "");
+  const missing = writeProbeSelection({ key: "st-link:AAA", label: "A" }, "", env);
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /缺少工程目录/u);
 });

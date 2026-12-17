@@ -1165,13 +1165,14 @@ export async function handleWebApi(input: {
       return ok({ rtt: { ok: false, started: false, busy: "debug", message: "调试会话正在进行：RTT 和断点调试抢同一个探针，先到调试页点「退出调试」再打开 RTT" } });
     }
     if (parsed.value.backend === "probe-rs") {
-      const live = await liveProbeChoice(input.deps.subprocess, input.deps.signal);
+      const rttProjectDir = firmwareProject(typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "");
+      const live = await liveProbeChoice(input.deps.subprocess, input.deps.signal, rttProjectDir);
       if (live.selectionError !== "") {
         return ok({ rtt: { ok: false, started: false, backend: "probe-rs", message: live.selectionError } });
       }
       const started = await startProbeRsRtt({
         chip: typeof parsed.value.chip === "string" ? parsed.value.chip : "",
-        ...(typeof parsed.value.projectDir === "string" ? { projectDir: parsed.value.projectDir } : {}),
+        ...(rttProjectDir === "" ? {} : { projectDir: rttProjectDir }),
         ...(live.selectedProbe === null ? {} : { probeSelector: probeSelectorFor(live.selectedProbe) }),
       });
       return ok({ rtt: { ok: started.active, started: started.active, backend: "probe-rs", message: started.active ? "probe-rs RTT 已打开（" + started.chip + "）" : started.error } });
@@ -1376,22 +1377,29 @@ export async function handleWebApi(input: {
   }
   if (path === WEB_API_PREFIX + "/probe-info") {
     // 探针信息：只读 pnputil 的 USB 枚举，不连目标、不动探针。
+    const requested = typeof query["projectDir"] === "string" ? query["projectDir"].trim() : "";
+    const projectDir = firmwareProject(requested);
     const report = await readProbeInfo({
       subprocess: input.deps.subprocess,
       env: input.deps.env,
+      projectDir,
       ...(input.deps.signal === undefined ? {} : { signal: input.deps.signal }),
     });
     return ok({ probeInfo: report });
   }
   if (path === WEB_API_PREFIX + "/probe-select") {
-    // 选择探针：空 key 表示自动选择；写入用户级探针选择文件，后续所有探针入口都读取这份配置。
+    // 选择探针：空 key 表示自动选择；写入当前工程的探针选择文件，后续该工程所有探针入口都读取这份配置。
     const key = typeof parsed.value["key"] === "string" ? parsed.value["key"].trim() : "";
     const label = typeof parsed.value["label"] === "string" ? parsed.value["label"].trim() : "";
-    const written = writeProbeSelection({ key, label }, env);
+    const requested = typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"].trim() : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    const written = writeProbeSelection({ key, label }, projectDir, env);
     if (!written.ok) return fail(409, written.error);
     const report = await readProbeInfo({
       subprocess: input.deps.subprocess,
       env: input.deps.env,
+      projectDir,
       ...(input.deps.signal === undefined ? {} : { signal: input.deps.signal }),
     });
     return ok({ probeInfo: report });

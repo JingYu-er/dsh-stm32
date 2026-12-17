@@ -318,6 +318,7 @@ export async function usbDiagnosis(subprocess: SubprocessService, signal?: Abort
 export async function liveProbeChoice(
   subprocess: SubprocessService,
   signal?: AbortSignal,
+  projectDir = "",
 ): Promise<{
   cfg: string;
   why: string;
@@ -332,7 +333,7 @@ export async function liveProbeChoice(
 }> {
   const usb = await usbDiagnosis(subprocess, signal);
   const allSwd = (usb.probeDetails ?? usb.probes).filter(isSwdProbe);
-  const selection = readProbeSelection();
+  const selection = readProbeSelection(projectDir);
   let selected: DetectedProbe | null = null;
   let selectionError = "";
   if (selection.key !== "") {

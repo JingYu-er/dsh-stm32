@@ -1613,10 +1613,11 @@ test("POST /probe-select：写入手动选择并返回选中探针，可切回�
     },
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-web-probe-sel-"));
+  const project = path.join(dir, "project");
   const env = { DSH_STM32_PROBE_SELECTION: path.join(dir, "probe-selection.json") };
   const picked = await handleWebApi({
     method: "POST", path: WEB_API_PREFIX + "/probe-select", query: {},
-    body: JSON.stringify({ key: "st-link:01750164505600143638414F", label: "ST-Link 2" }),
+    body: JSON.stringify({ projectDir: project, key: "st-link:01750164505600143638414F", label: "ST-Link 2" }),
     deps: { subprocess, env },
   });
   assert.equal(picked.status, 200);
@@ -1624,7 +1625,7 @@ test("POST /probe-select：写入手动选择并返回选中探针，可切回�
   assert.equal(picked.body.probeInfo.probe.serial, "01750164505600143638414F");
   const auto = await handleWebApi({
     method: "POST", path: WEB_API_PREFIX + "/probe-select", query: {},
-    body: JSON.stringify({ key: "" }),
+    body: JSON.stringify({ projectDir: project, key: "" }),
     deps: { subprocess, env },
   });
   assert.equal(auto.status, 200);
