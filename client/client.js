@@ -10821,6 +10821,7 @@ function waveRobustRange(rows, channelCount) {
         }
         return "files";
       });
+      const [monitorViewMode, setMonitorViewMode] = useState("flow");
       useEffect(() => {
         try {
           window.localStorage.setItem(ACTIVITY_KEY, activity);
@@ -11245,7 +11246,7 @@ function waveRobustRange(rows, channelCount) {
               }),
             })
           : activity === "monitor"
-            ? e(FlowSidebar, { key: "monitor-side", monitor: monitor, flow: flow, recording: monitorRecording })
+            ? e(FlowSidebar, { key: "monitor-side", monitor: monitor, flow: flow, recording: monitorRecording, viewMode: monitorViewMode, setViewMode: setMonitorViewMode })
           : activity === "debug"
           ? e(DebugPage, { key: "debug-page", projectDir: (typeof files.rootDir === "string" && files.rootDir !== "" ? files.rootDir : projectDir) })
           : activity === "files"
@@ -11434,7 +11435,7 @@ function waveRobustRange(rows, channelCount) {
             },
             [
             activity === "monitor"
-            ? e(MonitorPage, { key: "monitor-page", monitor: monitor, flow: flow, recording: monitorRecording })
+            ? e(MonitorPage, { key: "monitor-page", monitor: monitor, flow: flow, recording: monitorRecording, viewMode: monitorViewMode, setViewMode: setMonitorViewMode })
               : activity === "channels"
               ? e(WaveCanvas, { viewKey: waveViewKey,
                   key: "wave",
@@ -18786,6 +18787,7 @@ const FLOW_HEADER_H = 28;
       const [flowProject, setFlowProject] = useState("");
       const [selected, setSelected] = useState(null);
       const [dirty, setDirty] = useState(false);
+      const [saving, setSaving] = useState(false);
       const [flowError, setFlowError] = useState("");
       const [historyTick, setHistoryTick] = useState(0);
       const flowRef = React.useRef(flow);
@@ -18897,17 +18899,28 @@ const FLOW_HEADER_H = 28;
       }, []);
       const save = useCallback(async () => {
         if (flowProject === "") return { ok: false, error: "缺少工程目录" };
-        writeFlow(flowProject, flowRef.current);
-        const result = await callApi("POST", "monitor/flow", { projectDir: flowProject, flow: flowRef.current });
+        const snapshot = flowRef.current;
+        writeFlow(flowProject, snapshot);
+        setSaving(true);
+        const result = await callApi("POST", "monitor/flow", { projectDir: flowProject, flow: snapshot });
         if (result.ok === true) {
-          setDirty(false);
+          if (flowRef.current === snapshot) setDirty(false);
           setFlowError("");
+          setSaving(false);
           return { ok: true };
         }
         const message = result.error || (result.value !== null && typeof result.value === "object" && typeof result.value.error === "string" ? result.value.error : "") || "保存流程失败";
         setFlowError(message);
+        setSaving(false);
         return { ok: false, error: message };
       }, [flowProject]);
+      useEffect(() => {
+        if (flowProject !== projectDir || dirty !== true) return undefined;
+        const timer = setTimeout(() => {
+          void save();
+        }, 300);
+        return () => clearTimeout(timer);
+      }, [flow, dirty, flowProject, projectDir, save]);
       const guardUnsaved = useCallback((message) => {
         if (dirtyRef.current !== true) return true;
         return window.confirm(message || "当前流程有未保存修改，继续将丢弃这些修改。是否继续？");
@@ -19008,6 +19021,7 @@ const FLOW_HEADER_H = 28;
         flow: flow,
         selected: selected,
         dirty: dirty,
+        saving: saving,
         flowError: flowError,
         canUndo: flowHistoryRef.current.length > 0,
         canRedo: flowFutureRef.current.length > 0,
@@ -20444,6 +20458,21 @@ const FLOW_HEADER_H = 28;
         e(
           "div",
           { className: "d32-monitor-side-row" },
+          e("span", { className: "d32-monitor-side-label" }, "视图"),
+          e("select", {
+            className: "d32-wave-select",
+            title: "Monitor 视图",
+            value: typeof props.viewMode === "string" ? props.viewMode : "flow",
+            onChange: (event) => {
+              if (typeof props.setViewMode === "function") props.setViewMode(event.target.value);
+            },
+          }, [["flow", "流程"], ["table", "监视表"], ["dashboard", "仪表盘"], ["curves", "多曲线"], ["visual", "可视化"]].map((item) => (
+            e("option", { key: item[0], value: item[0] }, item[1])
+          ))),
+        ),
+        e(
+          "div",
+          { className: "d32-monitor-side-row" },
           e("span", { className: "d32-monitor-status" },
             e("span", { className: "d32-monitor-dot", "data-on": running ? "1" : "0", "data-paused": paused ? "1" : "0" }),
             running ? (reconnecting ? "重连中" : armed ? "等待触发" : "运行中") : paused ? "已暂停" : timedOut ? "触发超时" : "未开始",
@@ -21618,7 +21647,8 @@ const FLOW_HEADER_H = 28;
       const image = monitor.image ?? null;
       const recording = props.recording ?? null;
       const replay = recording !== null ? recording.replay : null;
-      const [viewMode, setViewMode] = useState("flow");
+      const viewMode = typeof props.viewMode === "string" ? props.viewMode : "flow";
+      const setViewMode = typeof props.setViewMode === "function" ? props.setViewMode : () => {};
       const dashboardProjectDir = typeof monitor.projectDir === "string" ? monitor.projectDir : "";
       const [dashOrder, setDashOrderState] = useState(() => readMonitorDashboardOrder(dashboardProjectDir));
       useEffect(() => {
@@ -21670,6 +21700,7 @@ const FLOW_HEADER_H = 28;
       const [multiSelected, setMultiSelected] = useState([]);
       const [marquee, setMarquee] = useState(null);
       const [canvasSize, setCanvasSize] = useState({ width: 900, height: 520 });
+      const [flowMenu, setFlowMenu] = useState(null);
       const flowClipboardRef = React.useRef(null);
       const pendingActive = pending !== null;
       const connectRef = React.useRef(flow.connect);
@@ -21699,6 +21730,19 @@ const FLOW_HEADER_H = 28;
         observer.observe(node);
         return () => observer.disconnect();
       }, [viewMode]);
+      useEffect(() => {
+        if (flowMenu === null) return undefined;
+        const close = () => setFlowMenu(null);
+        const onKey = (event) => {
+          if (event.key === "Escape") setFlowMenu(null);
+        };
+        window.addEventListener("pointerdown", close);
+        window.addEventListener("keydown", onKey);
+        return () => {
+          window.removeEventListener("pointerdown", close);
+          window.removeEventListener("keydown", onKey);
+        };
+      }, [flowMenu]);
       function flowSelectedNodeIds() {
         if (multiSelected.length > 0) return multiSelected.slice();
         if (flow.selected !== null && flow.selected.kind === "node") return [flow.selected.id];
@@ -22219,6 +22263,17 @@ const FLOW_HEADER_H = 28;
           pendingSvg = e("path", { className: "d32-flow-edge-pending", d: d });
         }
       }
+      const flowMenuEntries = [
+        { label: "撤销", hint: "Ctrl+Z", disabled: flow.canUndo !== true, run: () => { if (flow.undo()) setNotice("已撤销"); } },
+        { label: "重做", hint: "Ctrl+Y", disabled: flow.canRedo !== true, run: () => { if (flow.redo()) setNotice("已重做"); } },
+        null,
+        { label: "删除选中", hint: "Delete", disabled: flow.selected === null, run: deleteSelected },
+        { label: "清空画布", hint: "", disabled: flow.flow.nodes.length === 0, run: clearCanvas },
+        null,
+        { label: "导入流程…", hint: "", disabled: false, run: () => { if (fileInputRef.current !== null) fileInputRef.current.click(); } },
+        { label: "导出流程 JSON", hint: "", disabled: false, run: exportFlow },
+        { label: "导出采样 CSV", hint: "", disabled: monitor.samples.length === 0 || sourceSymbols.length === 0, run: () => exportMonitorCsv(monitor.samples, sourceSymbols) },
+      ];
       return e(
         "div",
         { className: "d32-monitor" },
@@ -22233,84 +22288,11 @@ const FLOW_HEADER_H = 28;
           e("span", { className: "d32-monitor-head-meta", title: image !== null ? String(image.elfPath) : "" },
             elfName === "" ? "" : elfName + " · ",
             monitor.status !== null && monitor.status.active === true ? "周期 " + String(monitor.status.intervalMs) + " ms · " + String(monitor.status.lastReadMs) + " ms/次" : "流程式实时监视",
+            " · ",
+            flow.saving === true ? "自动保存中…" : flow.dirty === true ? "待自动保存" : "已自动保存",
           ),
-          e("button", {
-            type: "button",
-            className: "d32-btn",
-            style: Object.assign({}, MONITOR_BUTTON, viewMode === "flow" ? { borderColor: "var(--d32-accent)", color: "var(--d32-text)" } : {}),
-            title: "流程画布视图",
-            onClick: () => setViewMode("flow"),
-          }, "流程"),
-          e("button", {
-            type: "button",
-            className: "d32-btn",
-            style: Object.assign({}, MONITOR_BUTTON, viewMode === "table" ? { borderColor: "var(--d32-accent)", color: "var(--d32-text)" } : {}),
-            title: "监视表：变量值、变化、地址与类型",
-            onClick: () => setViewMode("table"),
-          }, "监视表"),
-          e("button", {
-            type: "button",
-            className: "d32-btn",
-            style: Object.assign({}, MONITOR_BUTTON, viewMode === "dashboard" ? { borderColor: "var(--d32-accent)", color: "var(--d32-text)" } : {}),
-            title: "仪表盘：通用控件与可拖拽卡片，控件类型按工程保存",
-            onClick: () => setViewMode("dashboard"),
-          }, "仪表盘"),
-          e("button", {
-            type: "button",
-            className: "d32-btn",
-            style: Object.assign({}, MONITOR_BUTTON, viewMode === "curves" ? { borderColor: "var(--d32-accent)", color: "var(--d32-text)" } : {}),
-            title: "多变量同图叠加、变量分组与固定常用变量",
-            onClick: () => setViewMode("curves"),
-          }, "多曲线"),
-          e("button", {
-            type: "button",
-            className: "d32-btn",
-            style: Object.assign({}, MONITOR_BUTTON, viewMode === "visual" ? { borderColor: "var(--d32-accent)", color: "var(--d32-text)" } : {}),
-            title: "CubeMonitor 专用可视化：Radar、3D 姿态与信号活动",
-            onClick: () => setViewMode("visual"),
-          }, "可视化"),
-          e("button", {
-            type: "button",
-            className: "d32-btn",
-            style: MONITOR_BUTTON,
-            disabled: flow.canUndo !== true,
-            title: "撤销（Ctrl+Z）",
-            onClick: () => { if (flow.undo()) setNotice("已撤销"); },
-          }, "撤销"),
-          e("button", {
-            type: "button",
-            className: "d32-btn",
-            style: MONITOR_BUTTON,
-            disabled: flow.canRedo !== true,
-            title: "重做（Ctrl+Y / Ctrl+Shift+Z）",
-            onClick: () => { if (flow.redo()) setNotice("已重做"); },
-          }, "重做"),
-          e("button", {
-            type: "button",
-            className: "d32-btn",
-            style: Object.assign({}, MONITOR_BUTTON, flow.dirty === true ? { borderColor: "var(--d32-warn)", color: "var(--d32-text)" } : {}),
-            disabled: flow.dirty !== true,
-            title: "保存流程并清除未保存标记（Ctrl+S）",
-          onClick: () => {
-            flow.save().then((result) => {
-              setNotice(result.ok ? "流程已保存到工程文件" : "保存失败：" + result.error);
-            });
-          },
-          }, flow.dirty === true ? "保存 *" : "已保存"),
-          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "删除画布中选中的节点或连线", onClick: deleteSelected }, "删除"),
-          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "清空当前流程", onClick: clearCanvas }, "清空"),
-          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "把流程保存为 JSON 文件", onClick: exportFlow }, "导出"),
-          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "从 JSON 文件导入流程", onClick: () => { if (fileInputRef.current !== null) fileInputRef.current.click(); } }, "导入"),
-          e("input", { type: "file", accept: ".json,application/json", style: { display: "none" }, ref: fileInputRef, onChange: importFlow }),
-          e("button", {
-            type: "button",
-            className: "d32-btn",
-            style: MONITOR_BUTTON,
-            disabled: monitor.samples.length === 0 || sourceSymbols.length === 0,
-            title: "导出变量采样 CSV",
-            onClick: () => exportMonitorCsv(monitor.samples, sourceSymbols),
-          }, "CSV"),
         ),
+        e("input", { type: "file", accept: ".json,application/json", style: { display: "none" }, ref: fileInputRef, onChange: importFlow }),
         viewMode === "table"
           ? e(MonitorTableView, { symbols: sourceSymbols, samples: displaySamples })
           : viewMode === "dashboard"
@@ -22334,6 +22316,11 @@ const FLOW_HEADER_H = 28;
                 backgroundSize: (18 * view.scale) + "px " + (18 * view.scale) + "px",
               },
               onPointerDown: beginPan,
+              onContextMenu: (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setFlowMenu({ x: event.clientX, y: event.clientY });
+              },
             },
             e(
               "div",
@@ -22476,6 +22463,60 @@ const FLOW_HEADER_H = 28;
               : "")
             + " · 空白拖拽平移 · 滚轮缩放 · Delete 删除选中"),
         ),
+        flowMenu === null
+          ? null
+          : e(
+              "div",
+              {
+                className: "d32-flow-ctx-menu",
+                style: {
+                  position: "fixed",
+                  left: Math.max(4, Math.min(flowMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1024) - 196)) + "px",
+                  top: Math.max(4, Math.min(flowMenu.y, (typeof window !== "undefined" ? window.innerHeight : 768) - 280)) + "px",
+                  zIndex: 5000,
+                  minWidth: "176px",
+                  padding: "4px 0",
+                  background: "var(--d32-panel, #252526)",
+                  border: "1px solid var(--d32-line-2, #3c3c3c)",
+                  borderRadius: "4px",
+                  boxShadow: "0 6px 20px rgba(0, 0, 0, 0.45)",
+                },
+                onPointerDown: (event) => event.stopPropagation(),
+              },
+              flowMenuEntries.map((item, index) => item === null
+                ? e("div", { key: "flow-ctx-sep-" + index, style: { height: "1px", margin: "4px 0", background: "var(--d32-line, #3c3c3c)" } })
+                : e("button", {
+                    key: "flow-ctx-" + item.label,
+                    type: "button",
+                    disabled: item.disabled === true,
+                    title: item.hint === "" ? item.label : item.label + "（" + item.hint + "）",
+                    style: {
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      width: "100%",
+                      padding: "5px 12px",
+                      border: "0",
+                      background: "transparent",
+                      color: item.disabled === true ? "var(--d32-text-3, #777)" : "var(--d32-text, #ddd)",
+                      font: "inherit",
+                      fontSize: "12px",
+                      textAlign: "left",
+                      cursor: item.disabled === true ? "default" : "pointer",
+                    },
+                    onMouseEnter: (event) => {
+                      if (item.disabled !== true) event.currentTarget.style.background = "var(--d32-hover, rgba(255, 255, 255, 0.08))";
+                    },
+                    onMouseLeave: (event) => {
+                      event.currentTarget.style.background = "transparent";
+                    },
+                    onClick: () => {
+                      setFlowMenu(null);
+                      item.run();
+                    },
+                  }, item.label, item.hint === "" ? null : e("span", { style: { marginLeft: "18px", color: "var(--d32-text-3, #888)", fontSize: "11px" } }, item.hint)),
+              ),
+            ),
       );
     }
 

@@ -2387,7 +2387,24 @@ test("S433：Monitor 流程支持撤销/重做、未保存保护与快捷键", (
   assert.ok(client.includes('key === "y" || (key === "z" && event.shiftKey === true)'), "Ctrl+Y/Ctrl+Shift+Z 重做");
   assert.ok(client.includes("未保存修改会丢失"), "覆盖流程前确认");
   assert.ok(client.includes("flow.canUndo") && client.includes("flow.canRedo"), "撤销/重做按钮状态");
-  assert.ok(client.includes("flow.dirty === true" ) && client.includes("保存 *"), "未保存标记与保存按钮");
+  assert.ok(client.includes("const [saving, setSaving] = useState(false);"), "自动保存状态");
+  assert.ok(client.includes("void save();") && client.includes("}, 300);"), "流程修改后自动保存");
+  assert.ok(client.includes("自动保存中…") && client.includes("待自动保存") && client.includes("已自动保存"), "自动保存状态文案");
+  assert.ok(!client.includes('flow.dirty === true ? "保存 *" : "已保存"'), "顶部保存按钮已移除");
+});
+
+test("S445：Monitor 顶部只保留状态，视图切换移到左侧，流程操作移入画布右键菜单", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('title: "Monitor 视图"'), "视图切换下拉在左侧栏");
+  assert.ok(client.includes('className: "d32-flow-ctx-menu"'), "流程画布右键菜单");
+  assert.ok(client.includes('label: "撤销", hint: "Ctrl+Z"'), "右键菜单含撤销");
+  assert.ok(client.includes('label: "重做", hint: "Ctrl+Y"'), "右键菜单含重做");
+  assert.ok(client.includes('label: "导入流程…"'), "右键菜单含导入流程");
+  assert.ok(client.includes('label: "导出流程 JSON"'), "右键菜单含导出流程");
+  assert.ok(client.includes('label: "导出采样 CSV"'), "右键菜单含导出采样 CSV");
+  assert.ok(client.includes("onContextMenu: (event) => {"), "画布监听右键菜单");
+  assert.ok(!client.includes('title: "把流程保存为 JSON 文件", onClick: exportFlow }, "导出")'), "顶部导出按钮已移除");
+  assert.ok(!client.includes('title: "导出变量采样 CSV",'), "顶部 CSV 按钮已移除");
 });
 
 test("S434：Monitor 画布操作增强（缩放/适应/小地图/框选/复制粘贴/吸附/整理/中键平移）", () => {
@@ -2482,7 +2499,7 @@ test("S436：Monitor 流程保存到工程文件（读取/迁移/保存/失败�
   assert.ok(client.includes("流程已保存到工程文件"), "保存成功提示");
   assert.ok(client.includes("读取工程流程失败"), "读取失败提示");
   assert.ok(client.includes("flowError"), "流程错误状态");
-  assert.ok(client.includes("writeFlow(flowProject, flowRef.current)"), "localStorage 失败兜底");
+  assert.ok(client.includes("writeFlow(flowProject, snapshot)"), "localStorage 失败兜底");
 });
 
 test("S437：Monitor 多核目标核列表与多会话只读查看界面", () => {
