@@ -2234,7 +2234,7 @@ test("S424：Monitor 是独立的左侧活动视图，流程画布、节点库�
   assert.ok(client.includes('{ key: "monitor", label: "Monitor"'), "左侧活动条有 Monitor 按钮");
   assert.ok(client.includes("function FlowSidebar(props)"), "有流程侧栏");
   assert.ok(client.includes("function MonitorPage(props)"), "有 Monitor 工作区");
-  assert.ok(client.includes("function useMonitor(projectDir)"), "有独立轮询钩子");
+  assert.ok(client.includes("function useMonitor(projectDir, flowOptions)"), "有独立轮询钩子");
   assert.ok(client.includes("function useFlow(projectDir)"), "有流程状态与持久化钩子");
   assert.ok(client.includes("function evaluateFlow(flow, samples, image)"), "有流程求值器");
   assert.ok(client.includes("function FlowNodeCard(props)"), "有流程节点组件");
@@ -2248,4 +2248,20 @@ test("S424：Monitor 是独立的左侧活动视图，流程画布、节点库�
   assert.ok(client.includes('className: "d32-flow-edge"'), "连接线有样式钩子");
   assert.ok(client.includes('className: "d32-flow-node"'), "流程节点有样式钩子");
   assert.ok(client.includes('activity === "monitor"'), "编辑器区域有 Monitor 分支");
+});
+
+test("S425：Monitor 增加探针配置、ELF 配置与变量组配置节点", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('label: "探针配置"'), "有探针配置节点");
+  assert.ok(client.includes('label: "ELF 配置"'), "有 ELF 配置节点");
+  assert.ok(client.includes('label: "变量组"'), "有变量组配置节点");
+  assert.ok(client.includes("FLOW_CONFIG_TYPES"), "配置节点单列一组");
+  assert.ok(client.includes("function flowGroupVariables(flow)"), "变量组变量读取");
+  assert.ok(client.includes("function flowMonitorConfig(flow)"), "流程配置提取");
+  assert.ok(client.includes('&elfPath=" + encodeURIComponent(elfPath)'), "解析 ELF 时可指定路径");
+  assert.ok(client.includes('...(useElfPath === "" ? {} : { elfPath: useElfPath })'), "启动 Monitor 时传入 ELF 路径");
+  assert.ok(client.includes('...(useConfigFile === "" ? {} : { configFile: useConfigFile })'), "启动 Monitor 时传入 OpenOCD 配置");
+  assert.ok(client.includes('...(useAdapterSpeed > 0 ? { adapterSpeed: useAdapterSpeed } : {})'), "启动 Monitor 时传入适配器速率");
+  assert.ok(client.includes("变量节点「"), "变量组缺少变量时给出明确提示");
+  assert.ok(client.includes("d32-flow-node-badge"), "配置节点有配置标记");
 });

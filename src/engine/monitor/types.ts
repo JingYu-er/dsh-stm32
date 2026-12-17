@@ -73,6 +73,10 @@ export interface MonitorOpenContext {
   elfPath: string;
   subprocess: SubprocessService;
   binDirs: readonly string[];
+  /** 可选：显式 OpenOCD 配置路径（相对工程目录或绝对路径）；缺省按工程约定查找。 */
+  configFile?: string;
+  /** 可选：覆盖适配器时钟（kHz）；缺省沿用 OpenOCD 配置。 */
+  adapterSpeed?: number;
   signal?: AbortSignal;
 }
 
@@ -137,6 +141,12 @@ export interface MonitorStartRequest {
   projectDir: string;
   variables: string[];
   intervalMs?: number;
+  /** 可选：显式 ELF 路径（相对工程目录或绝对路径）；缺省自动查找构建产物。 */
+  elfPath?: string;
+  /** 可选：显式 OpenOCD 配置路径。 */
+  configFile?: string;
+  /** 可选：适配器时钟（kHz）。 */
+  adapterSpeed?: number;
   /** 可选：指定变量提供器/内存后端，缺省使用当前默认 ELF/DWARF 与 OpenOCD Tcl。 */
   provider?: string;
   backend?: string;

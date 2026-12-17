@@ -11,6 +11,8 @@
  */
 
 import type { SubprocessService } from "../../types.js";
+import { existsSync, statSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
 import { debugSessions } from "../debug-session.js";
 import { resolveElfPath } from "../debug.js";
 import { resolveProjectLayout } from "../project-layout.js";
@@ -173,18 +175,18 @@ export class MonitorService {
     return { status: this.status(), samples };
   }
 
-  async listSymbols(projectDir: string, signal?: AbortSignal): Promise<{ ok: boolean; image: MonitorSymbolImage | null; error: string }> {
+  async listSymbols(projectDir: string, signal?: AbortSignal, elfPath?: string): Promise<{ ok: boolean; image: MonitorSymbolImage | null; error: string }> {
     const dir = resolveMonitorProjectDir(projectDir);
     if (dir === "") return { ok: false, image: null, error: "缺少 projectDir" };
     try {
-      const image = await this.loadImage(dir, signal);
+      const image = await this.loadImage(dir, signal, "elf-dwarf", elfPath);
       return { ok: true, image, error: "" };
     } catch (error) {
       return { ok: false, image: null, error: errorMessage(error) };
     }
   }
 
-  private async loadImage(projectDir: string, signal?: AbortSignal, providerId = "elf-dwarf"): Promise<MonitorSymbolImage> {
+  private async loadImage(projectDir: string, signal?: AbortSignal, providerId = "elf-dwarf", elfPathOverride?: string): Promise<MonitorSymbolImage> {
     if (this.configuredSubprocess === null) throw new Error("插件未取得 subprocess 服务，无法解析 ELF 符号");
     const provider = getMonitorSymbolProvider(providerId);
     if (provider === undefined) throw new Error("没有注册 Monitor 变量提供器：" + providerId);
@@ -193,11 +195,19 @@ export class MonitorService {
       binDirs: this.configuredBinDirs,
       ...(signal === undefined ? {} : { signal }),
     };
-    const elfPath = provider.locate !== undefined
-      ? await provider.locate(projectDir, context)
-      : resolveElfPath(projectDir, {});
+    let elfPath: string | null;
+    if (typeof elfPathOverride === "string" && elfPathOverride.trim() !== "") {
+      const raw = elfPathOverride.trim();
+      const explicit = isAbsolute(raw) ? raw : resolve(projectDir, raw);
+      if (!existsSync(explicit)) throw new Error("指定的 ELF 不存在：" + explicit);
+      elfPath = explicit;
+    } else {
+      elfPath = provider.locate !== undefined
+        ? await provider.locate(projectDir, context)
+        : resolveElfPath(projectDir, {});
+    }
     if (elfPath === null || elfPath === "") throw new Error("找不到符号文件：先编译一次工程，或确认变量提供器支持该目标");
-    const stat = await import("node:fs").then((fs) => fs.statSync(elfPath));
+    const stat = statSync(elfPath);
     const cacheKey = elfPath + "|" + providerId;
     const cached = this.imageCache.get(cacheKey);
     if (cached !== undefined && cached.elfMtimeMs === stat.mtimeMs && cached.elfSize === stat.size) return cached;
@@ -235,7 +245,7 @@ export class MonitorService {
     await this.stop("Monitor 重新开始");
     let image: MonitorSymbolImage;
     try {
-      image = await this.loadImage(projectDir, undefined, request.provider ?? "elf-dwarf");
+      image = await this.loadImage(projectDir, undefined, request.provider ?? "elf-dwarf", request.elfPath);
     } catch (error) {
       return this.failStart(projectDir, errorMessage(error));
     }
@@ -253,11 +263,17 @@ export class MonitorService {
 
     let connection: MonitorConnection | null = null;
     try {
+      const configFile = typeof request.configFile === "string" ? request.configFile.trim() : "";
+      const adapterSpeed = typeof request.adapterSpeed === "number" && Number.isFinite(request.adapterSpeed) && request.adapterSpeed > 0
+        ? request.adapterSpeed
+        : undefined;
       connection = await backend.open({
         projectDir,
         elfPath: image.elfPath,
         subprocess: this.configuredSubprocess,
         binDirs: this.configuredBinDirs,
+        ...(configFile === "" ? {} : { configFile }),
+        ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
       });
     } catch (error) {
       await connection?.close().catch(() => undefined);

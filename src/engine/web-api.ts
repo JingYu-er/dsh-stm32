@@ -1780,7 +1780,8 @@ export async function handleWebApi(input: {
     const projectDir = firmwareProject(requested);
     if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
     monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
-    const result = await monitorService.listSymbols(projectDir, input.deps.signal);
+    const elfPath = typeof query["elfPath"] === "string" ? query["elfPath"].trim() : "";
+    const result = await monitorService.listSymbols(projectDir, input.deps.signal, elfPath === "" ? undefined : elfPath);
     if (!result.ok || result.image === null) return fail(409, result.error);
     return ok({ monitor: { projectDir, ...result.image } });
   }
@@ -1805,11 +1806,22 @@ export async function handleWebApi(input: {
       ? parsed.value["intervalMs"]
       : 200;
     const backend = typeof parsed.value["backend"] === "string" && parsed.value["backend"] !== "" ? parsed.value["backend"] : undefined;
+    const elfPath = typeof parsed.value["elfPath"] === "string" ? parsed.value["elfPath"].trim() : "";
+    const configFile = typeof parsed.value["configFile"] === "string" ? parsed.value["configFile"].trim() : "";
+    let adapterSpeed: number | undefined;
+    if (parsed.value["adapterSpeed"] !== undefined && parsed.value["adapterSpeed"] !== null && parsed.value["adapterSpeed"] !== "") {
+      const rawSpeed = Number(parsed.value["adapterSpeed"]);
+      if (!Number.isFinite(rawSpeed) || rawSpeed <= 0) return fail(400, "adapterSpeed 必须是正数（kHz）");
+      adapterSpeed = rawSpeed;
+    }
     const started = await monitorService.start({
       projectDir,
       variables,
       intervalMs,
       ...(backend === undefined ? {} : { backend }),
+      ...(elfPath === "" ? {} : { elfPath }),
+      ...(configFile === "" ? {} : { configFile }),
+      ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
     });
     if (!started.ok) return fail(409, started.error);
     return ok({ monitor: { status: started.status } });

@@ -6,10 +6,10 @@ Monitor 是调试台左侧活动栏里的独立视图，采用类似 LabVIEW / S
 
 - 从构建产物读取全局变量表（当前实现：ELF / DWARF，`arm-none-eabi-readelf --debug-dump=info`）。
 - 通过 OpenOCD Tcl RPC 批量读取选中变量的内存，采样过程不暂停目标。
-- 流程画布：节点库提供变量读取、常量、数学运算（加/减/乘/除/取小/取大）、比较、逻辑运算（与/或/异或）、数值显示、实时曲线；支持拖动节点、输出端口拖到输入端口或“点输出再点输入”连线、Delete 删除选中节点/连线、Esc 取消连线。
-- 运行流程：按流程中所有变量读取节点自动汇总采样变量；支持暂停/继续/停止、清空采样、采样间隔调整、CSV 导出；流程结构与节点位置按工程保存到浏览器本地存储，支持导入/导出流程 JSON。
-- 示例流程：变量 → 曲线、阈值判断（变量与常量比较 → 数值显示）、线性缩放（变量乘常量 → 数值显示）。
-- 运行前校验：至少一个变量读取节点、变量存在于当前 ELF 且可采样、无循环依赖、所有节点输入均已连接。
+- 流程画布：节点库提供变量读取、常量、数学运算（加/减/乘/除/取小/取大）、比较、逻辑运算（与/或/异或）、数值显示、实时曲线；另提供三个配置节点：探针配置（OpenOCD 配置路径、适配器速率）、ELF 配置（显式符号文件路径，留空自动查找构建产物）、变量组（采样变量集合与采样间隔）。支持拖动节点、输出端口拖到输入端口或“点输出再点输入”连线、Delete 删除选中节点/连线、Esc 取消连线。
+- 运行流程：存在变量组节点时由变量组决定采样变量和采样间隔；没有变量组节点时沿用旧流程行为，按流程中的变量读取节点汇总。支持暂停/继续/停止、清空采样、CSV 导出；流程结构与节点位置按工程保存到浏览器本地存储，支持导入/导出流程 JSON。
+- 示例流程：变量 → 曲线、阈值判断（变量与常量比较 → 数值显示）、线性缩放（变量乘常量 → 数值显示）；示例同时附带探针配置、ELF 配置与变量组节点。
+- 运行前校验：至少一个变量读取节点、变量存在于当前 ELF 且可采样、变量节点引用的变量已加入变量组（存在变量组时）、变量组至少选择一个变量、同一类配置节点最多一个、无循环依赖、所有节点输入均已连接。
 - 目前只采样标量、枚举与指针；数组、结构体仍出现在变量表里但标为暂不支持。
 
 ## 流程求值
@@ -42,9 +42,9 @@ Monitor 是调试台左侧活动栏里的独立视图，采用类似 LabVIEW / S
 
 所有路径在 `/dsh-stm32/api` 下，面板通过 `callApi` 访问：
 
-- `GET /monitor/symbols?projectDir=...`：解析当前 ELF 变量表，返回 `{monitor: MonitorSymbolImage & {projectDir}}`。
+- `GET /monitor/symbols?projectDir=...&elfPath=...`：解析当前 ELF 变量表，返回 `{monitor: MonitorSymbolImage & {projectDir}}`；`elfPath` 可选，相对程序目录或绝对路径。
 - `GET /monitor/state?since=<seq>`：增量拉取采样；返回 `{monitor: {status, samples}}`，`since` 是上次最大序号，清空后 seq 归零。
-- `POST /monitor/start`：`{projectDir, variables: string[], intervalMs?}`，经 `firmwareProject()` 解析程序目录后打开会话。
+- `POST /monitor/start`：`{projectDir, variables: string[], intervalMs?, elfPath?, configFile?, adapterSpeed?}`，经 `firmwareProject()` 解析程序目录后打开会话；显式 `elfPath` 覆盖自动查找，`configFile` 传 OpenOCD 配置，`adapterSpeed` 为适配器时钟（kHz）。
 - `POST /monitor/pause` / `POST /monitor/resume`：暂停/继续，探针保持连接。
 - `POST /monitor/stop`：关闭 monitor 持有的 OpenOCD 会话并释放探针。
 - `POST /monitor/clear`：清空服务端缓冲并让序号归零。
@@ -58,7 +58,7 @@ Monitor 是调试台左侧活动栏里的独立视图，采用类似 LabVIEW / S
 
 ## 测试
 
-- `test/monitor-units.test.mjs`：解码、mdb 解析、DWARF 变量表解析、服务状态机/可替换 provider 与 backend。
-- `test/client-debug-units.test.mjs` S424：Monitor 入口、流程侧栏、流程求值器、节点/画布/连线组件、API 调用与 CSV 导出代码存在性。
+- `test/monitor-units.test.mjs`：解码、mdb 解析、DWARF 变量表解析、服务状态机/可替换 provider 与 backend、显式 ELF 路径与探针配置透传（M5）。
+- `test/client-debug-units.test.mjs` S424/S425：Monitor 入口、流程侧栏、流程求值器、节点/画布/连线组件、配置节点、API 调用与 CSV 导出代码存在性。
 - harness 内置 Monitor 桩（5 个演示变量、可启动/暂停/停止的合成采样），用于在无硬件环境验证节点添加、连线、示例流程、运行与持久化。
 - 真机验证脚本（临时、不进包）：ST-Link + STM32F103C8T6，选中 `g_work_loops`/`g_led_blink_count`，200 ms 周期下固件继续运行、变量递增，暂停/继续/清空/停止均正常。

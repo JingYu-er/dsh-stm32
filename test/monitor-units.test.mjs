@@ -210,3 +210,77 @@ test("M4：Monitor 服务用可替换的 provider/backend 完成采样、暂停�
     rmSync(projectDir, { recursive: true, force: true });
   }
 });
+
+test("M5：Monitor 支持显式 ELF 路径并透传探针配置到后端", async () => {
+  const projectDir = mkdtempSync(join(tmpdir(), "dsh-monitor-config-"));
+  try {
+    mkdirSync(join(projectDir, "build", "Debug"), { recursive: true });
+    mkdirSync(join(projectDir, "custom"), { recursive: true });
+    writeFileSync(join(projectDir, "CMakeLists.txt"), "cmake_minimum_required(VERSION 3.20)\n");
+    writeFileSync(join(projectDir, "build", "Debug", "CMakeCache.txt"), "CMAKE_PROJECT_NAME:STATIC=demo\n");
+    writeFileSync(join(projectDir, "custom", "manual.elf"), "fake elf");
+    const explicitPath = join(projectDir, "custom", "manual.elf");
+    let loadedPath = "";
+    let seenContext = null;
+    registerMonitorSymbolProvider({
+      id: "test-provider-explicit",
+      label: "Test ELF Explicit",
+      async load(elfPath) {
+        loadedPath = elfPath;
+        return {
+          provider: "test-provider-explicit",
+          elfPath,
+          elfMtimeMs: 1,
+          elfSize: 8,
+          pointerSize: 4,
+          endian: "little",
+          symbols: [
+            { id: "g_counter", name: "g_counter", address: 0x20000000, addressHex: "0x20000000", size: 4, typeName: "uint32_t", kind: "scalar", scalarKind: "u32", selectable: true },
+          ],
+        };
+      },
+    });
+    registerMonitorBackend({
+      id: "test-backend-probe",
+      label: "Test Backend Probe",
+      async open(context) {
+        seenContext = context;
+        return {
+          backend: "test-backend-probe",
+          target: context.projectDir,
+          async readMemory() { return Buffer.alloc(4); },
+          async readRegions(regions) {
+            const result = new Map();
+            for (const region of regions) result.set(region.name, Buffer.alloc(region.size));
+            return result;
+          },
+          isAlive() { return true; },
+          async close() {},
+        };
+      },
+    });
+    monitorService.configure({ spawn() { throw new Error("not used"); }, async resolveExecutable() { return ""; } }, []);
+    const missing = await monitorService.listSymbols(projectDir, undefined, "custom/missing.elf");
+    assert.equal(missing.ok, false);
+    assert.match(missing.error, /指定的 ELF 不存在/u);
+    const started = await monitorService.start({
+      projectDir,
+      variables: ["g_counter"],
+      intervalMs: 50,
+      provider: "test-provider-explicit",
+      backend: "test-backend-probe",
+      elfPath: "custom/manual.elf",
+      configFile: "openocd.cfg",
+      adapterSpeed: 1000,
+    });
+    assert.equal(started.ok, true, started.error);
+    assert.equal(loadedPath, explicitPath);
+    assert.equal(seenContext.elfPath, explicitPath);
+    assert.equal(seenContext.configFile, "openocd.cfg");
+    assert.equal(seenContext.adapterSpeed, 1000);
+    assert.equal(started.status.elfPath, explicitPath);
+  } finally {
+    await monitorService.stop("test cleanup");
+    rmSync(projectDir, { recursive: true, force: true });
+  }
+});
