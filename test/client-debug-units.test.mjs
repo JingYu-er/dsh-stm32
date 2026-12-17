@@ -2363,6 +2363,14 @@ test("S432：Monitor 监视表与仪表盘视图（含拖拽布局持久化）",
   assert.ok(client.includes("MonitorTableView, { symbols: sourceSymbols, samples: displaySamples }"), "视图接入采样");
 });
 
+test("S441：Monitor 监视表增加最小/最大/平均/RMS 统计列", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function monitorSampleStats(values)"), "统计口径集中在一个纯函数里");
+  assert.ok(client.includes('["变量", "当前值", "变化", "最小", "最大", "平均", "RMS", "地址", "类型", "原始字节"]'), "监视表头要有统计列");
+  assert.ok(client.includes("monitorSampleStats(samples.map((sample) => monitorSampleNumber(sample.values?.[symbol.id])))"), "统计基于当前缓冲区样本");
+  assert.ok(client.includes("monitorStatText(stats.min)") && client.includes("monitorStatText(stats.rms)"), "统计值要有统一格式化");
+});
+
 test("S433：Monitor 流程支持撤销/重做、未保存保护与快捷键", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("const flowHistoryRef = React.useRef([])"), "历史栈");

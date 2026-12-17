@@ -20415,6 +20415,27 @@ const FLOW_HEADER_H = 28;
       return Number.isFinite(parsed) ? parsed : null;
     }
 
+    function monitorSampleStats(values) {
+      const numbers = Array.isArray(values) ? values.filter((value) => typeof value === "number" && Number.isFinite(value)) : [];
+      if (numbers.length === 0) return { min: null, max: null, mean: null, rms: null };
+      let min = Infinity;
+      let max = -Infinity;
+      let sum = 0;
+      let square = 0;
+      for (const value of numbers) {
+        if (value < min) min = value;
+        if (value > max) max = value;
+        sum += value;
+        square += value * value;
+      }
+      const round = (value) => Math.round(value * 1e6) / 1e6;
+      return { min: round(min), max: round(max), mean: round(sum / numbers.length), rms: round(Math.sqrt(square / numbers.length)) };
+    }
+
+    function monitorStatText(value) {
+      return value === null || value === undefined || !Number.isFinite(value) ? "—" : String(Math.round(value * 1000) / 1000);
+    }
+
     function MonitorTableView(props) {
       const symbols = props.symbols;
       const samples = props.samples;
@@ -20433,7 +20454,7 @@ const FLOW_HEADER_H = 28;
           "table",
           { className: "d32-monitor-table", style: { width: "100%", borderCollapse: "collapse", fontSize: "12px" } },
           e("thead", null, e("tr", null,
-            ["变量", "当前值", "变化", "地址", "类型", "原始字节"].map((text) => e("th", { key: text, style: head }, text)),
+            ["变量", "当前值", "变化", "最小", "最大", "平均", "RMS", "地址", "类型", "原始字节"].map((text) => e("th", { key: text, style: head, title: ["最小", "最大", "平均", "RMS"].includes(text) ? "基于当前缓冲区内的样本" : undefined }, text)),
           )),
           e("tbody", null, symbols.map((symbol) => {
             const current = latest?.values?.[symbol.id];
@@ -20442,12 +20463,17 @@ const FLOW_HEADER_H = 28;
             const priorNumber = monitorSampleNumber(prior);
             const delta = currentNumber !== null && priorNumber !== null ? currentNumber - priorNumber : null;
             const changeText = delta === null ? "—" : (delta > 0 ? "+" : "") + String(delta);
+            const stats = monitorSampleStats(samples.map((sample) => monitorSampleNumber(sample.values?.[symbol.id])));
             return e(
               "tr",
               { key: symbol.id, className: "d32-monitor-table-row" },
               e("td", { style: cell, title: symbol.name }, symbol.name),
               e("td", { style: { ...cell, fontWeight: "600" }, title: current?.raw ?? "" }, current?.ok === true ? current.text : (current?.error ?? "—")),
               e("td", { style: { ...cell, color: delta === 0 || delta === null ? "var(--d32-text-3)" : (delta > 0 ? "var(--d32-ok, #7ddc9b)" : "var(--d32-warn, #e6c07b)") } }, changeText),
+              e("td", { style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.min)),
+              e("td", { style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.max)),
+              e("td", { style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.mean)),
+              e("td", { style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.rms)),
               e("td", { style: { ...cell, color: "var(--d32-text-3)" }, title: symbol.addressHex }, symbol.addressHex),
               e("td", { style: cell }, symbol.typeName),
               e("td", { style: { ...cell, color: "var(--d32-text-3)", fontFamily: "monospace" } }, current?.raw ?? "—"),
