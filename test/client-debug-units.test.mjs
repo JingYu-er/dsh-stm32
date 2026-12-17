@@ -2360,3 +2360,19 @@ test("S432：Monitor 监视表与仪表盘视图（含拖拽布局持久化）",
   assert.ok(client.includes("readMonitorDashboardOrder"), "读取已保存布局");
   assert.ok(client.includes("MonitorTableView, { symbols: sourceSymbols, samples: displaySamples }"), "视图接入采样");
 });
+
+test("S433：Monitor 流程支持撤销/重做、未保存保护与快捷键", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const flowHistoryRef = React.useRef([])"), "历史栈");
+  assert.ok(client.includes("const flowFutureRef = React.useRef([])"), "重做栈");
+  assert.ok(client.includes("const undo = useCallback(() =>"), "撤销函数");
+  assert.ok(client.includes("const redo = useCallback(() =>"), "重做函数");
+  assert.ok(client.includes("const guardUnsaved = useCallback"), "未保存保护函数");
+  assert.ok(client.includes('window.addEventListener("beforeunload", onBeforeUnload)'), "刷新前提示");
+  assert.ok(client.includes('event.key.toLowerCase') || client.includes("String(event.key).toLowerCase()"), "读取快捷键");
+  assert.ok(client.includes('key === "z" && event.shiftKey !== true'), "Ctrl+Z 撤销");
+  assert.ok(client.includes('key === "y" || (key === "z" && event.shiftKey === true)'), "Ctrl+Y/Ctrl+Shift+Z 重做");
+  assert.ok(client.includes("未保存修改会丢失"), "覆盖流程前确认");
+  assert.ok(client.includes("flow.canUndo") && client.includes("flow.canRedo"), "撤销/重做按钮状态");
+  assert.ok(client.includes("flow.dirty === true" ) && client.includes("保存 *"), "未保存标记与保存按钮");
+});
