@@ -19065,12 +19065,203 @@ const FLOW_HEADER_H = 28;
       );
     }
 
+    function monitorDashboardKey(projectDir) {
+      return "dsh-stm32:monitor-dashboard:" + String(projectDir || "");
+    }
+
+    function readMonitorDashboardOrder(projectDir) {
+      try {
+        const raw = window.localStorage.getItem(monitorDashboardKey(projectDir));
+        const parsed = raw === null ? [] : JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function monitorSampleNumber(value) {
+      if (value === null || value === undefined) return null;
+      if (typeof value.value === "number" && Number.isFinite(value.value)) return value.value;
+      const parsed = Number(String(value.text ?? "").trim());
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+
+    function MonitorTableView(props) {
+      const symbols = props.symbols;
+      const samples = props.samples;
+      const latest = samples.length > 0 ? samples[samples.length - 1] : null;
+      const previous = samples.length > 1 ? samples[samples.length - 2] : null;
+      if (symbols.length === 0) {
+        return e("div", { className: "d32-monitor-table-empty", style: { padding: "24px", color: "var(--d32-text-3)" } },
+          "流程中还没有可监视的变量。先在左侧添加变量读取节点。");
+      }
+      const cell = { padding: "7px 10px", borderBottom: "1px solid var(--d32-border)", textAlign: "left", whiteSpace: "nowrap" };
+      const head = { padding: "7px 10px", borderBottom: "1px solid var(--d32-border)", textAlign: "left", color: "var(--d32-text-3)", fontWeight: "600" };
+      return e(
+        "div",
+        { className: "d32-monitor-table-wrap", style: { flex: "1 1 auto", overflow: "auto", padding: "16px" } },
+        e(
+          "table",
+          { className: "d32-monitor-table", style: { width: "100%", borderCollapse: "collapse", fontSize: "12px" } },
+          e("thead", null, e("tr", null,
+            ["变量", "当前值", "变化", "地址", "类型", "原始字节"].map((text) => e("th", { key: text, style: head }, text)),
+          )),
+          e("tbody", null, symbols.map((symbol) => {
+            const current = latest?.values?.[symbol.id];
+            const prior = previous?.values?.[symbol.id];
+            const currentNumber = monitorSampleNumber(current);
+            const priorNumber = monitorSampleNumber(prior);
+            const delta = currentNumber !== null && priorNumber !== null ? currentNumber - priorNumber : null;
+            const changeText = delta === null ? "—" : (delta > 0 ? "+" : "") + String(delta);
+            return e(
+              "tr",
+              { key: symbol.id, className: "d32-monitor-table-row" },
+              e("td", { style: cell, title: symbol.name }, symbol.name),
+              e("td", { style: { ...cell, fontWeight: "600" }, title: current?.raw ?? "" }, current?.ok === true ? current.text : (current?.error ?? "—")),
+              e("td", { style: { ...cell, color: delta === 0 || delta === null ? "var(--d32-text-3)" : (delta > 0 ? "var(--d32-ok, #7ddc9b)" : "var(--d32-warn, #e6c07b)") } }, changeText),
+              e("td", { style: { ...cell, color: "var(--d32-text-3)" }, title: symbol.addressHex }, symbol.addressHex),
+              e("td", { style: cell }, symbol.typeName),
+              e("td", { style: { ...cell, color: "var(--d32-text-3)", fontFamily: "monospace" } }, current?.raw ?? "—"),
+            );
+          })),
+        ),
+      );
+    }
+
+    function MonitorDashboardView(props) {
+      const symbols = props.symbols;
+      const samples = props.samples;
+      const order = Array.isArray(props.order) ? props.order : [];
+      const [dragging, setDragging] = useState(null);
+      const latest = samples.length > 0 ? samples[samples.length - 1] : null;
+      const ordered = (() => {
+        const ids = symbols.map((symbol) => symbol.id);
+        const ranked = ids.slice().sort((left, right) => {
+          const leftIndex = order.indexOf(left);
+          const rightIndex = order.indexOf(right);
+          return (leftIndex < 0 ? 9999 : leftIndex) - (rightIndex < 0 ? 9999 : rightIndex);
+        });
+        return ranked.map((id) => symbols.find((symbol) => symbol.id === id)).filter((symbol) => symbol !== undefined);
+      })();
+      const move = (fromId, toId) => {
+        if (fromId === "" || fromId === toId) return;
+        const next = ordered.map((symbol) => symbol.id);
+        const from = next.indexOf(fromId);
+        const to = next.indexOf(toId);
+        if (from < 0 || to < 0) return;
+        next.splice(to, 0, next.splice(from, 1)[0]);
+        props.setOrder(next);
+      };
+      if (symbols.length === 0) {
+        return e("div", { className: "d32-monitor-dashboard-empty", style: { padding: "24px", color: "var(--d32-text-3)" } },
+          "流程中还没有可监视的变量。先在左侧添加变量读取节点。");
+      }
+      return e(
+        "div",
+        {
+          className: "d32-monitor-dashboard",
+          style: { flex: "1 1 auto", overflow: "auto", padding: "16px", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: "12px", alignContent: "start" },
+        },
+        ordered.map((symbol) => {
+          const current = latest?.values?.[symbol.id];
+          const number = monitorSampleNumber(current);
+          const numbers = samples.map((sample) => monitorSampleNumber(sample.values?.[symbol.id])).filter((value) => value !== null);
+          const low = numbers.length > 0 ? Math.min(...numbers) : 0;
+          const high = numbers.length > 0 ? Math.max(...numbers) : 0;
+          let percent = 0;
+          if (numbers.length > 0 && number !== null) {
+            if (high > low) percent = ((number - low) / (high - low)) * 100;
+            else percent = Math.max(0, Math.min(100, number));
+          }
+          percent = Math.max(0, Math.min(100, Number.isFinite(percent) ? percent : 0));
+          const isSwitch = symbol.scalarKind === "bool"
+            || (symbol.scalarKind === "u8" && number !== null && (number === 0 || number === 1))
+            || (symbol.scalarKind === "i8" && number !== null && (number === 0 || number === 1));
+          return e(
+            "div",
+            {
+              key: symbol.id,
+              className: "d32-dash-card",
+              draggable: true,
+              title: "拖拽调整卡片顺序；布局按工程保存",
+              onDragStart: (event) => {
+                setDragging(symbol.id);
+                try {
+                  event.dataTransfer.setData("text/plain", symbol.id);
+                  event.dataTransfer.effectAllowed = "move";
+                } catch {
+                  /* 某些浏览器禁止自定义拖拽数据 */
+                }
+              },
+              onDragOver: (event) => { event.preventDefault(); },
+              onDrop: (event) => {
+                event.preventDefault();
+                let fromId = "";
+                try { fromId = event.dataTransfer.getData("text/plain"); } catch { fromId = ""; }
+                if (fromId === "") fromId = dragging ?? "";
+                setDragging(null);
+                move(fromId, symbol.id);
+              },
+              onDragEnd: () => setDragging(null),
+              style: { border: "1px solid var(--d32-border)", borderRadius: "3px", padding: "12px", background: "var(--d32-panel)", cursor: "grab", opacity: dragging === symbol.id ? "0.6" : "1" },
+            },
+            e("div", { style: { display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px", color: "var(--d32-text-3)", fontSize: "11px" } },
+              e("span", { style: { fontWeight: "600", color: "var(--d32-text)" } }, symbol.name),
+              e("span", { style: { flex: "1 1 auto" } }),
+              e("span", null, symbol.addressHex),
+            ),
+            e("div", { style: { display: "flex", alignItems: "center", gap: "12px", marginBottom: "10px" } },
+              isSwitch
+                ? e("button", {
+                    type: "button",
+                    className: "d32-dash-switch",
+                    "data-on": number !== null && number !== 0 ? "1" : "0",
+                    "aria-label": symbol.name + " 开关",
+                    disabled: true,
+                    title: "只读开关显示",
+                    style: {
+                      width: "42px", height: "22px", borderRadius: "11px", border: "1px solid var(--d32-border)",
+                      background: number !== null && number !== 0 ? "var(--d32-accent, #3b82f6)" : "var(--d32-panel-2, #2a2a2a)",
+                      padding: "2px", cursor: "default", display: "flex", justifyContent: number !== null && number !== 0 ? "flex-end" : "flex-start",
+                    },
+                  }, e("span", { className: "d32-dash-switch-knob", style: { width: "16px", height: "16px", borderRadius: "50%", background: "#fff", display: "block" } }))
+                : e("span", { className: "d32-dash-value", style: { fontSize: "20px", fontWeight: "700" } }, current?.ok === true ? current.text : (current?.error ?? "—")),
+              isSwitch
+                ? e("span", { style: { fontSize: "12px", color: "var(--d32-text-2)" } }, current?.ok === true ? current.text : "—")
+                : null,
+            ),
+            e("div", { className: "d32-dash-progress", style: { height: "6px", background: "var(--d32-panel-2, #2a2a2a)", borderRadius: "3px", overflow: "hidden", marginBottom: "6px" } },
+              e("div", { className: "d32-dash-progress-bar", style: { width: percent + "%", height: "100%", background: "var(--d32-accent, #3b82f6)" } }),
+            ),
+            e("div", { style: { display: "flex", justifyContent: "space-between", fontSize: "10px", color: "var(--d32-text-3)" } },
+              e("span", null, symbol.typeName),
+              e("span", null, numbers.length > 0 ? low + " … " + high : "—"),
+            ),
+          );
+        }),
+      );
+    }
+
     function MonitorPage(props) {
       const monitor = props.monitor;
       const flow = props.flow;
       const image = monitor.image ?? null;
       const recording = props.recording ?? null;
       const replay = recording !== null ? recording.replay : null;
+      const [viewMode, setViewMode] = useState("flow");
+      const dashboardProjectDir = typeof monitor.projectDir === "string" ? monitor.projectDir : "";
+      const [dashOrder, setDashOrderState] = useState(() => readMonitorDashboardOrder(dashboardProjectDir));
+      useEffect(() => {
+        setDashOrderState(readMonitorDashboardOrder(dashboardProjectDir));
+      }, [dashboardProjectDir]);
+      const setDashOrder = (next) => {
+        setDashOrderState(next);
+        try {
+          window.localStorage.setItem(monitorDashboardKey(dashboardProjectDir), JSON.stringify(next));
+        } catch {
+          /* localStorage 不可用时只保留本次会话布局 */
+        }
+      };
       const replayImage = React.useMemo(() => {
         if (replay === null) return null;
         const header = replay.data.header ?? {};
@@ -19088,13 +19279,14 @@ const FLOW_HEADER_H = 28;
         () => (replay === null ? null : replay.data.samples.slice(0, Math.max(0, replay.cursor))),
         [replay?.data, replay?.cursor],
       );
+      const displaySamples = replay !== null && replaySamples !== null ? replaySamples : monitor.samples;
       const result = React.useMemo(
         () => evaluateFlow(
           flow.flow,
-          (replay !== null && replaySamples !== null ? replaySamples : monitor.samples).slice(-FLOW_HISTORY_LIMIT),
+          displaySamples.slice(-FLOW_HISTORY_LIMIT),
           replay !== null && replayImage !== null ? replayImage : image,
         ),
-        [flow.flow, monitor.samples, image, replay, replaySamples, replayImage],
+        [flow.flow, displaySamples, image, replay, replayImage],
       );
       const [pending, setPending] = useState(null);
       const pendingRef = React.useRef(null);
@@ -19276,8 +19468,9 @@ const FLOW_HEADER_H = 28;
       };
       const connectedInputs = new Set(flow.flow.edges.map((edge) => edge.to.nodeId + ":" + edge.to.port));
       const connectedOutputs = new Set(flow.flow.edges.map((edge) => edge.from.nodeId + ":" + edge.from.port));
-      const symbolById = new Map((image?.symbols ?? []).map((symbol) => [symbol.id, symbol]));
-      const sourceSymbols = (image?.symbols ?? []).filter((symbol) => flowBuildVariables(flow.flow).indexOf(symbol.id) >= 0);
+      const displayImage = replay !== null && replayImage !== null ? replayImage : image;
+      const symbolById = new Map((displayImage?.symbols ?? []).map((symbol) => [symbol.id, symbol]));
+      const sourceSymbols = (displayImage?.symbols ?? []).filter((symbol) => flowBuildVariables(flow.flow).indexOf(symbol.id) >= 0);
       const nodeById = new Map(flow.flow.nodes.map((node) => [node.id, node]));
       const exportFlow = () => {
         const text = JSON.stringify({ version: FLOW_VERSION, nodes: flow.flow.nodes, edges: flow.flow.edges }, null, 2);
@@ -19332,7 +19525,7 @@ const FLOW_HEADER_H = 28;
       const triggerStatus = replay === null && monitor.status !== null && monitor.status.trigger !== null && monitor.status.trigger !== undefined
         ? monitor.status.trigger
         : null;
-      const chartSamples = (replay !== null && replaySamples !== null ? replaySamples : monitor.samples).slice(-FLOW_HISTORY_LIMIT);
+      const chartSamples = displaySamples.slice(-FLOW_HISTORY_LIMIT);
       const triggerIndex = triggerStatus !== null && triggerStatus.triggeredAt > 0
         ? chartSamples.findIndex((sample) => Number(sample.t) >= 0)
         : -1;
@@ -19387,6 +19580,27 @@ const FLOW_HEADER_H = 28;
             elfName === "" ? "" : elfName + " · ",
             monitor.status !== null && monitor.status.active === true ? "周期 " + String(monitor.status.intervalMs) + " ms · " + String(monitor.status.lastReadMs) + " ms/次" : "流程式实时监视",
           ),
+          e("button", {
+            type: "button",
+            className: "d32-btn",
+            style: Object.assign({}, MONITOR_BUTTON, viewMode === "flow" ? { borderColor: "var(--d32-accent)", color: "var(--d32-text)" } : {}),
+            title: "流程画布视图",
+            onClick: () => setViewMode("flow"),
+          }, "流程"),
+          e("button", {
+            type: "button",
+            className: "d32-btn",
+            style: Object.assign({}, MONITOR_BUTTON, viewMode === "table" ? { borderColor: "var(--d32-accent)", color: "var(--d32-text)" } : {}),
+            title: "监视表：变量值、变化、地址与类型",
+            onClick: () => setViewMode("table"),
+          }, "监视表"),
+          e("button", {
+            type: "button",
+            className: "d32-btn",
+            style: Object.assign({}, MONITOR_BUTTON, viewMode === "dashboard" ? { borderColor: "var(--d32-accent)", color: "var(--d32-text)" } : {}),
+            title: "仪表盘：数值卡片、开关与进度条，可拖拽排序",
+            onClick: () => setViewMode("dashboard"),
+          }, "仪表盘"),
           e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "删除画布中选中的节点或连线", onClick: deleteSelected }, "删除"),
           e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "清空当前流程", onClick: clearCanvas }, "清空"),
           e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "把流程保存为 JSON 文件", onClick: exportFlow }, "导出"),
@@ -19401,7 +19615,11 @@ const FLOW_HEADER_H = 28;
             onClick: () => exportMonitorCsv(monitor.samples, sourceSymbols),
           }, "CSV"),
         ),
-        e(
+        viewMode === "table"
+          ? e(MonitorTableView, { symbols: sourceSymbols, samples: displaySamples })
+          : viewMode === "dashboard"
+          ? e(MonitorDashboardView, { symbols: sourceSymbols, samples: displaySamples, order: dashOrder, setOrder: setDashOrder })
+          : e(
           "div",
           { className: "d32-flow-body" },
           e(

@@ -2344,3 +2344,19 @@ test("S431：Monitor 自动记录、历史回放与 CSV/JSON 导出界面", () =
   assert.ok(client.includes("monitorRecordingJsonText"), "JSON 导出实现");
   assert.ok(client.includes("useMonitorRecording(projectDir, monitor)"), "App 创建共享记录状态");
 });
+
+test("S432：Monitor 监视表与仪表盘视图（含拖拽布局持久化）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function MonitorTableView(props)"), "监视表组件");
+  assert.ok(client.includes("function MonitorDashboardView(props)"), "仪表盘组件");
+  assert.ok(client.includes('"监视表"'), "监视表视图入口");
+  assert.ok(client.includes('"仪表盘"'), "仪表盘视图入口");
+  assert.ok(client.includes("当前值") && client.includes("变化") && client.includes("地址") && client.includes("类型"), "监视表列");
+  assert.ok(client.includes("d32-dash-switch"), "开关组件");
+  assert.ok(client.includes("d32-dash-progress-bar"), "进度条组件");
+  assert.ok(client.includes("draggable: true"), "卡片可拖拽");
+  assert.ok(client.includes("onDragStart") && client.includes("onDrop"), "拖拽事件");
+  assert.ok(client.includes("dsh-stm32:monitor-dashboard:"), "按工程保存仪表盘布局");
+  assert.ok(client.includes("readMonitorDashboardOrder"), "读取已保存布局");
+  assert.ok(client.includes("MonitorTableView, { symbols: sourceSymbols, samples: displaySamples }"), "视图接入采样");
+});

@@ -15,11 +15,12 @@
 - **探针稳定性**：读取失败自动关闭旧会话并重连 OpenOCD 探针；连续失败停止并给出探针/目标/Tcl/ELF/目标停止错误分类与建议；运行期间 ELF 大小或修改时间变化自动停止并提示刷新变量。
 - **写变量**：变量检查器支持写入标量变量（bool/整数/浮点，含 u64/i64），按目标字节序编码；写入前确认，写入时短暂暂停目标并恢复，与采样串行化；拒绝 Flash/系统存储/非 RAM 地址，保留最近 100 次写入记录。
 - **自动记录与历史回放**：Monitor 采样自动落盘为 JSONL（含文件头/样本/收尾），单文件 2 MB 切段、最多保留 10 个分段滚动清理；侧栏可浏览记录、游标拖动/播放回放，并导出 CSV（含 raw 字节列）或完整 JSON。
+- **监视表与仪表盘**：Monitor 新增「监视表」（当前值/变化/地址/类型/原始字节）与「仪表盘」（数值卡片/开关/进度条，拖拽排序并按工程保存布局）视图，支持回放数据驱动。
 - **Web API**：新增 `/monitor/symbols`、`/monitor/state`、`/monitor/start`、`/monitor/pause`、`/monitor/resume`、`/monitor/stop`、`/monitor/clear`、`/monitor/probe-test`；`/monitor/start` 增加 `mode`、`trigger`、`accessPort`、`targetName` 字段，`/monitor/symbols` 增加 `elfPath`。
 
 ### 验证
 
-- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1477 fail=0；含 monitor M2b 区域合并、M3 成员展开、M6 触发增强、M7 快照/多核、M8 target 解析、stability S1–S4、write W1–W4、recording R1–R3 与 client S424–S431）。
+- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1478 fail=0；含 monitor M2b 区域合并、M3 成员展开、M6 触发增强、M7 快照/多核、M8 target 解析、stability S1–S4、write W1–W4、recording R1–R3 与 client S424–S432）。
 - harness 内置 Monitor 桩验证：变量读取 → 实时曲线、阈值判断、变量/常量/数学运算/数值显示手工连线、运行/暂停、示例替换与刷新后流程持久化均通过。
 - 真机（ST-Link + STM32F103C8T6）：探针连接测试成功（target `stm32f1x.cpu`）；ELF 变量表展开 858 个符号（852 个可采样），含 `g_rtt.acID[0]`；快照模式采样时 `g_work_loops`/`g_led_blink_count` 递增，触发模式在阈值穿越后命中并开始记录；`g_work_loops` 在读取时继续运行，快照读取后目标恢复运行。
 - 文件操作与界面验证所用的临时脚本不入库；正式界面/后端改动已通过 harness 重建与包体护栏检查。
