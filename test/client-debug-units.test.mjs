@@ -2504,3 +2504,74 @@ test("S438：Monitor 小地图右上角、平滑拖动、变量滚动窗与节�
   assert.ok(client.includes("flow.updateNode(node.id, latest)"), "拖动中平滑更新（网格仅松手吸附）");
   assert.ok(client.includes('...(Number.isFinite(Number(source.width)) && Number(source.width) >= 120'), "流程节点保存自定义宽度");
 });
+
+test("S442：Monitor 公式与统计节点节点库、默认配置、求值与校验", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('label: "公式"') && client.includes('label: "统计"'), "节点库有公式与统计节点");
+  assert.ok(client.includes("function flowSafeFormula(expression, vars)"), "表达式求值器");
+  assert.ok(client.includes("FLOW_STATS_OPS"), "统计口径表");
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 必须在 client.js 里");
+    const end = client.indexOf("\n    }\n", start);
+    assert.ok(end > start, name + " 要有收尾");
+    return client.slice(start, end + 7);
+  };
+  const constStart = client.indexOf("const FLOW_WORLD");
+  const constEnd = client.indexOf("function readMonitorInterval");
+  const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("evaluateFlow")
+    + "; return { evaluateFlow, flowSafeFormula };";
+  const api = new Function(src)();
+  assert.equal(api.flowSafeFormula("a * 2 + sin(b)", { a: 1, b: 0, c: 0 }).value, 2);
+  assert.equal(api.flowSafeFormula("a + unknown", { a: 1 }).ok, false, "未知标识符要拒绝");
+  assert.equal(api.flowSafeFormula("a / 0", { a: 1 }).ok, false, "非有限结果要拒绝");
+  const nodes = [
+    { id: "v", type: "variable", config: { symbolId: "x" } },
+    { id: "b", type: "constant", config: { value: 3 } },
+    { id: "f", type: "formula", config: { expression: "a * 2 + b" } },
+    { id: "s", type: "stats", config: { op: "avg", window: 2 } },
+  ];
+  const edges = [
+    ["v", "value", "f", "a"], ["b", "value", "f", "b"], ["v", "value", "s", "in"],
+  ].map(([fromNode, fromPort, toNode, toPort], index) => ({
+    id: "e" + index, from: { nodeId: fromNode, port: fromPort }, to: { nodeId: toNode, port: toPort },
+  }));
+  const samples = [1, 2, 3].map((x, index) => ({
+    seq: index + 1, t: index * 100, at: 1000 + index * 100,
+    values: { x: { ok: true, value: x, text: String(x), raw: "0x0" + x } },
+  }));
+  const out = api.evaluateFlow({ nodes, edges }, samples, { symbols: [{ id: "x", name: "x", selectable: true }] });
+  assert.equal(out.values.f.value, 9);
+  assert.equal(out.values.s.value, 2.5);
+  assert.ok(client.includes('流程内触发「') || client.includes('统计「'), "校验说明存在");
+});
+
+test("S443：Monitor 仪表盘通用控件、多曲线与专用可视化界面", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function MonitorDashCard(props)"), "仪表盘卡片组件");
+  assert.ok(client.includes("MONITOR_DASH_WIDGETS"), "控件类型表");
+  for (const label of ["Gauge", "Slider"]) {
+    assert.ok(label === "Gauge" ? client.includes('gauge: "仪表盘"') : client.includes('slider: "滑块"'), label + " 控件");
+  }
+  assert.ok(client.includes('input: "输入框"') && client.includes('button: "按钮"') && client.includes('dropdown: "下拉"') && client.includes('template: "模板"'), "输入/按钮/下拉/模板控件");
+  assert.ok(client.includes("monitorDashConfigKey"), "仪表盘控件配置按工程保存");
+  assert.ok(client.includes("function MonitorCurvesView(props)"), "多曲线视图");
+  assert.ok(client.includes("MONITOR_CURVE_COLORS"), "多曲线配色");
+  assert.ok(client.includes("dsh-stm32:monitor-curves:"), "多曲线配置持久化");
+  assert.ok(client.includes('"多曲线"') && client.includes('"可视化"'), "视图入口按钮");
+  assert.ok(client.includes('"雷达图"') || client.includes("Radar 雷达图"), "Radar 雷达图");
+  assert.ok(client.includes("3D 姿态控件"), "3D 姿态控件");
+  assert.ok(client.includes("Activity 信号活动面板"), "Activity 面板");
+});
+
+test("S444：Monitor 实时曲线配置与 ELF 位域/附加符号提供器前端入口", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("FLOW_GRAPH_TYPES"), "曲线/柱状类型表");
+  assert.ok(client.includes("windowSamples"), "窗口样本数配置");
+  assert.ok(client.includes("graphYMin") && client.includes("graphYMax"), "Y 轴手动范围");
+  assert.ok(client.includes("graphFill"), "曲线填充开关");
+  assert.ok(client.includes("导入清单"), "导入变量清单入口");
+  assert.ok(client.includes("exe-config"), "exe-config 导入说明");
+  assert.ok(client.includes("json-symbols"), "附加符号提供器选项");
+  assert.ok(client.includes("bitSize"), "位域字段进入前端模型");
+});

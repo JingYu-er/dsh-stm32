@@ -1832,7 +1832,8 @@ export async function handleWebApi(input: {
     if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
     monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
     const elfPath = typeof query["elfPath"] === "string" ? query["elfPath"].trim() : "";
-    const result = await monitorService.listSymbols(projectDir, input.deps.signal, elfPath === "" ? undefined : elfPath);
+    const providerId = typeof query["provider"] === "string" && query["provider"].trim() !== "" ? query["provider"].trim() : "elf-dwarf";
+    const result = await monitorService.listSymbols(projectDir, input.deps.signal, elfPath === "" ? undefined : elfPath, providerId);
     if (!result.ok || result.image === null) return fail(409, result.error);
     return ok({ monitor: { projectDir, ...result.image } });
   }
@@ -1884,6 +1885,7 @@ export async function handleWebApi(input: {
       accessPort = rawPort;
     }
     const targetName = typeof parsed.value["targetName"] === "string" ? parsed.value["targetName"].trim() : "";
+    const provider = typeof parsed.value["provider"] === "string" ? parsed.value["provider"].trim() : "";
     let adapterSpeed: number | undefined;
     if (parsed.value["adapterSpeed"] !== undefined && parsed.value["adapterSpeed"] !== null && parsed.value["adapterSpeed"] !== "") {
       const rawSpeed = Number(parsed.value["adapterSpeed"]);
@@ -1896,6 +1898,7 @@ export async function handleWebApi(input: {
       intervalMs,
       ...(backend === undefined ? {} : { backend }),
       ...(elfPath === "" ? {} : { elfPath }),
+      ...(provider === "" ? {} : { provider }),
       ...(configFile === "" ? {} : { configFile }),
       ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
       mode,

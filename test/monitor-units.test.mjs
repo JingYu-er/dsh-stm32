@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import { decodeMonitorValue } from "../lib/engine/monitor/decode.js";
 import { parseElfSymbolsFromReadelf } from "../lib/engine/monitor/elf-dwarf.js";
+import { parseJsonSymbolsText, parseMapSymbolsText } from "../lib/engine/monitor/json-symbols.js";
 import {
   buildMdbBatches,
   buildMdbCommands,
@@ -629,4 +630,51 @@ test("M9：列出可用目标核（名称/AP/当前目标）", () => {
     { name: "stm32f1x.cpu", accessPort: null, current: false },
     { name: "bad", accessPort: null, current: false },
   ]);
+});
+
+test("M10：ELF 位域成员展开与解码（bitOffset/bitSize）", () => {
+  const dwarf = [
+    " <1><10>: Abbrev Number: 1 (DW_TAG_structure_type)",
+    "    <11>   DW_AT_name        : bits",
+    "    <12>   DW_AT_byte_size   : 4",
+    " <2><20>: Abbrev Number: 1 (DW_TAG_member)",
+    "    <21>   DW_AT_name        : flag",
+    "    <22>   DW_AT_type        : <0x30>",
+    "    <23>   DW_AT_bit_size    : 3",
+    "    <24>   DW_AT_bit_offset  : 29",
+    "    <25>   DW_AT_data_member_location: 0",
+    " <1><30>: Abbrev Number: 1 (DW_TAG_base_type)",
+    "    <31>   DW_AT_name        : unsigned int",
+    "    <32>   DW_AT_byte_size   : 4",
+    "    <33>   DW_AT_encoding    : 7",
+    " <1><40>: Abbrev Number: 1 (DW_TAG_variable)",
+    "    <41>   DW_AT_name        : g_bits",
+    "    <42>   DW_AT_type        : <0x10>",
+    "    <43>   DW_AT_location    : 1 byte block: 3 0 0 0 32 (DW_OP_addr: 20000000)",
+  ].join("\n");
+  const symbols = parseElfSymbolsFromReadelf(dwarf, 4);
+  const flag = symbols.find((symbol) => symbol.name === "g_bits.flag");
+  assert.ok(flag, "位域成员应展开");
+  assert.equal(flag.bitOffset, 0);
+  assert.equal(flag.bitSize, 3);
+  assert.equal(flag.selectable, true);
+  assert.equal(decodeMonitorValue(flag, Buffer.from([0x05, 0, 0, 0]), "little").value, 5);
+  assert.equal(decodeMonitorValue({ ...flag, bitOffset: 0, bitSize: 4, scalarKind: "i32" }, Buffer.from([0x0f, 0, 0, 0]), "little").value, -1);
+});
+
+test("M11：JSON/map 附加符号提供器解析与注册", () => {
+  const json = parseJsonSymbolsText(JSON.stringify({
+    pointerSize: 4,
+    symbols: [
+      { name: "g_work_loops", addressHex: "0x20000238", size: 4, scalarKind: "u32" },
+      { name: "g_flag", address: 0x2000023c, bitSize: 1, bitOffset: 2, scalarKind: "u8", size: 1 },
+    ],
+  }));
+  assert.equal(json.symbols.length, 2);
+  assert.equal(json.symbols[0].address, 0x20000238);
+  assert.equal(json.symbols[1].bitSize, 1);
+  const map = parseMapSymbolsText("                0x20000238                g_work_loops\n                0x2000023c                g_led_mode\n");
+  assert.equal(map.length, 2);
+  assert.equal(map[0].name, "g_work_loops");
+  assert.ok(getMonitorSymbolProvider("json-symbols"), "json-symbols 提供器已注册");
 });

@@ -18,6 +18,7 @@ import { resolveElfPath } from "../debug.js";
 import { resolveProjectLayout } from "../project-layout.js";
 import { decodeMonitorValue } from "./decode.js";
 import { elfDwarfProvider } from "./elf-dwarf.js";
+import { jsonSymbolsProvider } from "./json-symbols.js";
 import { classifyMonitorError } from "./errors.js";
 import { MONITOR_OWNER, openOcdTclBackend } from "./openocd.js";
 import {
@@ -202,6 +203,7 @@ export class MonitorService {
 
   constructor() {
     if (getMonitorSymbolProvider(elfDwarfProvider.id) === undefined) registerMonitorSymbolProvider(elfDwarfProvider);
+    if (getMonitorSymbolProvider(jsonSymbolsProvider.id) === undefined) registerMonitorSymbolProvider(jsonSymbolsProvider);
     if (getMonitorBackend(openOcdTclBackend.id) === undefined) registerMonitorBackend(openOcdTclBackend);
   }
 
@@ -289,11 +291,11 @@ export class MonitorService {
     return { status: this.status(), samples };
   }
 
-  async listSymbols(projectDir: string, signal?: AbortSignal, elfPath?: string): Promise<{ ok: boolean; image: MonitorSymbolImage | null; error: string }> {
+  async listSymbols(projectDir: string, signal?: AbortSignal, elfPath?: string, providerId = "elf-dwarf"): Promise<{ ok: boolean; image: MonitorSymbolImage | null; error: string }> {
     const dir = resolveMonitorProjectDir(projectDir);
     if (dir === "") return { ok: false, image: null, error: "缺少 projectDir" };
     try {
-      const image = await this.loadImage(dir, signal, "elf-dwarf", elfPath);
+      const image = await this.loadImage(dir, signal, providerId, elfPath);
       return { ok: true, image, error: "" };
     } catch (error) {
       return { ok: false, image: null, error: errorMessage(error) };

@@ -5,6 +5,13 @@
 ### 新增
 
 - **监视表统计列**：Monitor 监视表新增最小、最大、平均、RMS 四列，按当前缓冲区（或回放记录）样本计算；数值统一保留最多三位小数，空样本显示 —。
+- **Monitor 多曲线与变量分组**：新增「多曲线」视图，支持把当前流程变量同图叠加、固定常用变量、保存/应用/删除变量分组；多曲线选择、固定变量与分组按工程保存在本机。配置 `dsh-stm32:monitor-curves:<projectDir>`，与仪表盘布局一样可跨刷新保留。
+- **Monitor 仪表盘通用控件**：仪表盘卡片可在数值、仪表盘（Gauge）、开关、进度条、滑块、输入框、按钮、下拉与模板控件间切换，控件类型与量程/选项/模板等参数按工程保存；可写控件调用 Monitor 写变量接口（读取 RAM、仍受 RAM 范围与符号可写校验约束），并显示写入结果。
+- **Monitor 公式与统计节点**：流程节点库新增「公式」与「统计」节点。公式节点接收 a/b/c 三路数值输入，支持 + - * / % ^、sin/cos/tan/abs/sqrt/exp/log/log10/min/max/pow、floor/ceil/round、PI/E 及 `a + sin(b)` 形式表达式并拒绝未知标识符/非有限结果；统计节点支持窗口平均、最小、最大、RMS、峰峰值与最新值，窗口样本数 1–600。
+- **Monitor 实时曲线完整配置**：实时曲线节点支持窗口样本数（10–600）、Y 轴手动下限/上限、曲线/柱状图类型切换与曲线填充；节点预览按配置窗口和量程绘制，校验下限必须小于上限。
+- **ELF 位域成员展开**：DWARF 结构体/联合体中的位域成员不再跳过，解析 `DW_AT_bit_size` / `DW_AT_bit_offset` / `DW_AT_data_bit_offset` 并生成独立可采样符号；解码按字节序截取位域并对有符号位域做符号扩展。
+- **附加符号提供器与变量清单导入**：新增 `json-symbols` 符号提供器，支持 `.dsh-stm32/monitor-symbols.json` 与 `monitor-symbols.map`（GNU map 地址+符号名行）；Monitor 左侧「导入清单」支持 exe-config/JSON/CSV 变量名清单，匹配当前 ELF 可采样变量后写入变量组；ELF 配置节点可选择符号提供器。
+- **CubeMonitor 专用可视化**：Monitor 新增「可视化」视图，包含 Radar 雷达图（3–8 个变量，按各自历史量程归一化）、3D 姿态控件（Roll/Pitch/Yaw 三变量旋转立方体与坐标轴）、Activity 信号活动面板（最近 40 个样本的跳变热力条、跳变次数与当前值）；选择按工程保存在本机。
 - **通道页图形种类补齐**：波形画布新增条形图（按时间分桶，支持平均/最大/最小聚合与分桶数选择）、直方图（按幅值分箱，可调分箱数）与真实频域图（基-2 FFT、Hann/Hamming/Blackman/矩形窗、256–4096 点、线性/dB 幅度）；与波形共用通道隐藏、X/Y 轴小数位、网格、字号、线宽、截图和清空数据等设置。四种图形均可引用到对话：条形图与波形拖拽选区，直方图/频域一键引用当前可见窗口；芯片标签按图形种类显示，摘要带图形种类与当前参数，非波形引用附带同一时间窗的时域波形图。
 - **探针接口自动识别**：烧录、调试会话、`stm32_debug_run`、寄存器读取和 Monitor 在启动 OpenOCD 前探测当前 USB 探针，自动把工程 `openocd.cfg` 的 `interface/...` 行覆盖为对应接口（ST-Link → `stlink-dap.cfg`，DAPLink/CMSIS-DAP → `cmsis-dap.cfg`，J-Link → `jlink.cfg` 并补 `transport select swd`），运行时配置写到工程 `.dsh-stm32/tmp/`，工程原 `openocd.cfg` 保持不变；换探针后无需手改配置。
 - **多探针选择与工程级优先级**：状态页探针卡片新增「探针选择」，默认自动，也可按序列号选择指定探针；选择按工程保存到 `.dsh-stm32/probe-selection.json`，只对当前工程生效，该工程的烧录、调试会话、`stm32_debug_run`、寄存器读取、Monitor、RTT 等所有探针入口统一读取；OpenOCD 运行时配置写入 `adapter serial`，probe-rs 命令写入 `--probe VID:PID:Serial`。手动选择的探针不在线或缺少序列号时给出明确错误，不会静默切换到别的探针。
@@ -13,7 +20,7 @@
 - **可扩展的监视层**：把符号提供器、内存后端、连接、解码与采样服务拆成独立契约；当前内置 `elf-dwarf` + `openocd-tcl`，后续芯片/调试器实现 `MonitorSymbolProvider` / `MonitorBackend` 并注册即可，页面无需改动。文档见 `docs/monitor.md`。
 - **Monitor 配置节点**：流程画布新增探针配置（OpenOCD 配置、适配器速率、访问端口/AP、目标核名称）、ELF 配置（显式 ELF 路径与重新解析）、变量组（变量搜索/勾选、采样间隔、采集模式、触发方式、触发变量与阈值）；旧流程无变量组时保持按变量读取节点汇总的兼容行为。
 - **Monitor 采集扩展**：支持上升沿/下降沿触发（等待触发期间不记录，命中后从触发样本开始）、snapshot 快照模式（OpenOCD 下短暂 halt/读取/resume）、多核访问端口/目标核选择，以及探针连接测试按钮；测试通过临时 OpenOCD 会话验证连接后立即释放。
-- **ELF/DWARF 成员展开**：全局数组与结构体展开为可采样的标量成员（如 `g_rtt.acID[0]`、`g_arr[i].field`），容器本体保留但不可直接采样；位域暂不展开。
+- **ELF/DWARF 成员展开**：全局数组与结构体展开为可采样的标量成员（如 `g_rtt.acID[0]`、`g_arr[i].field`），容器本体保留但不可直接采样；位域成员同样展开为独立标量并带位偏移/位宽，按目标字节序解码。
 - **流程画布视图操作**：空白处左键拖拽平移画布；空白处滚轮以鼠标指针为中心缩放（40%–250%），网格背景同步移动与缩放，状态栏显示当前缩放比例；节点、连线与属性面板上的鼠标操作不受影响。
 - **批量读取优化**：OpenOCD 后端合并连续/重叠内存区域后发送 `mdb`，按原始变量切分返回字节；状态新增平均/最大读取耗时、采样间隔范围与抖动统计，界面状态栏展示。
 - **触发增强**：支持高/低电平触发、单次/连续触发、触发保持时间、触发超时与预触发样本；等待触发时显示当前变量值，状态支持「触发超时」，实时曲线绘制触发点虚线标记。
@@ -34,7 +41,9 @@
 
 ### 验证
 
-- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1506 fail=0；含 monitor M2b 区域合并、M3 成员展开、M6 触发增强、M7 快照/多核、M8 target 解析、M9 目标核列表、stability S1–S4、write W1–W4、recording R1–R3、flow-store F1–F4、monitor-access A1–A2、client S424–S441、通道 S440 与探针接口自动覆盖/多探针选择单测）。
+- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1511 fail=0；含 monitor M2b 区域合并、M3 成员展开、M6 触发增强、M7 快照/多核、M8 target 解析、M9 目标核列表、M10 位域展开/解码、M11 JSON/map 附加符号提供器、stability S1–S4、write W1–W4、recording R1–R3、flow-store F1–F4、monitor-access A1–A2、client S424–S444、通道 S440 与探针接口自动覆盖/多探针选择单测）。首次全量运行曾出现一次 `wave-buckets-units.test.mjs` 时序失败，单独重跑与随后全量重跑均通过。
+- `node scripts/pack-size.mjs` 通过：包体 3054.2 KB（上限 3906.3 KB），447 个文件。
+- harness 重建后在浏览器验证 Monitor P4 新界面：监视表统计列、仪表盘控件类型切换（含仪表盘 Gauge 弧线）、多曲线视图、可视化视图（Radar / 3D 姿态 / Activity 卡片）、流程节点库公式/统计节点与公式属性面板均能渲染；mock 数据下可运行流程并显示仪表盘实时数值。后端位域/json-symbols 与 provider 参数通过单元测试验证；接入真实 DSH 需重启宿主加载新 `lib/`。
 - harness 内置 Monitor 桩验证：变量读取 → 实时曲线、阈值判断、变量/常量/数学运算/数值显示手工连线、运行/暂停、示例替换与刷新后流程持久化均通过。
 - 通道页图形种类已通过插件浏览器桥接真实调试台 + RTT（ST-Link / STM32F103C8）实测：波形、条形图、直方图、频域切换正常，RTT 实时数据约 4 Hz 更新；四种图形引用到对话的芯片标签分别为波形/条形图/直方图/频域，提要带图形参数和统计表；probe-rs RTT 打开/关闭按钮状态正常。
 - 真机（ST-Link + STM32F103C8T6）：探针连接测试成功（target `stm32f1x.cpu`）；ELF 变量表展开 858 个符号（852 个可采样），含 `g_rtt.acID[0]`；快照模式采样时 `g_work_loops`/`g_led_blink_count` 递增，触发模式在阈值穿越后命中并开始记录；`g_work_loops` 在读取时继续运行，快照读取后目标恢复运行。

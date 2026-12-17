@@ -52,6 +52,10 @@ export interface MonitorSymbol {
   typeName: string;
   kind: MonitorSymbolKind;
   scalarKind?: MonitorScalarKind;
+  /** 位域在存储单元内的起始位（最低位为 0，按 ELF 字节序换算）。 */
+  bitOffset?: number;
+  /** 位域宽度（位）；缺省表示普通标量。 */
+  bitSize?: number;
   /** 标量与指针可直接采样；数组/结构体容器保留展示，成员会展开为独立标量符号。 */
   selectable: boolean;
   declLine?: number;

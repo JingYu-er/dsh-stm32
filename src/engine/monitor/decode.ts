@@ -72,6 +72,23 @@ export function decodeMonitorValue(symbol: MonitorSymbol, bytes: Buffer, endian:
     return { ok: false, text: "", raw: "", error: "读到的字节数不足：需要 " + String(symbol.size) + "，实际 " + String(bytes.length) };
   }
   try {
+    if (symbol.bitSize !== undefined && symbol.bitSize > 0) {
+      const bitSize = Math.min(32, Math.floor(symbol.bitSize));
+      const bitOffset = Math.max(0, Math.floor(symbol.bitOffset ?? 0));
+      if (bitSize <= 0 || bitOffset + bitSize > symbol.size * 8) {
+        return { ok: false, text: "", raw: "", error: "位域范围超出存储单元" };
+      }
+      let rawValue = 0n;
+      for (let index = 0; index < symbol.size; index += 1) {
+        const byte = endian === "little" ? bytes[index] : bytes[symbol.size - 1 - index];
+        rawValue |= BigInt(byte ?? 0) << BigInt(index * 8);
+      }
+      let bits = (rawValue >> BigInt(bitOffset)) & ((1n << BigInt(bitSize)) - 1n);
+      const signed = symbol.scalarKind.startsWith("i");
+      if (signed && (bits & (1n << BigInt(bitSize - 1))) !== 0n) bits -= 1n << BigInt(bitSize);
+      const value = Number(bits);
+      return { ok: true, value, text: String(value), raw: rawValue.toString(16).padStart(symbol.size * 2, "0") };
+    }
     const result = readInteger(symbol.scalarKind, bytes.subarray(0, symbol.size), endian === "little");
     return { ok: true, value: result.value, text: result.text, raw: result.raw };
   } catch (error) {
