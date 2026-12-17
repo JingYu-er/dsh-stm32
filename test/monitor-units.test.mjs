@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -200,8 +200,8 @@ test("M4：Monitor 服务用可替换的 provider/backend 完成采样、暂停�
         return {
           provider: "test-provider",
           elfPath,
-          elfMtimeMs: 1,
-          elfSize: 8,
+          elfMtimeMs: statSync(elfPath).mtimeMs,
+          elfSize: statSync(elfPath).size,
           pointerSize: 4,
           endian: "little",
           symbols: [
@@ -288,8 +288,8 @@ test("M5：Monitor 支持显式 ELF 路径并透传探针配置到后端", async
         return {
           provider: "test-provider-explicit",
           elfPath,
-          elfMtimeMs: 1,
-          elfSize: 8,
+          elfMtimeMs: statSync(elfPath).mtimeMs,
+          elfSize: statSync(elfPath).size,
           pointerSize: 4,
           endian: "little",
           symbols: [
@@ -359,8 +359,8 @@ test("M6：Monitor 上升沿/下降沿触发，触发前不记录、命中后从
         return {
           provider: "test-provider-trigger",
           elfPath,
-          elfMtimeMs: 1,
-          elfSize: 8,
+          elfMtimeMs: statSync(elfPath).mtimeMs,
+          elfSize: statSync(elfPath).size,
           pointerSize: 4,
           endian: "little",
           symbols: [
@@ -542,8 +542,8 @@ test("M7：快照模式调用 readSnapshotRegions，并透传多核访问端口�
         return {
           provider: "test-provider-snapshot",
           elfPath,
-          elfMtimeMs: 1,
-          elfSize: 8,
+          elfMtimeMs: statSync(elfPath).mtimeMs,
+          elfSize: statSync(elfPath).size,
           pointerSize: 4,
           endian: "little",
           symbols: [

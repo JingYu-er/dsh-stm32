@@ -18520,6 +18520,7 @@ const FLOW_HEADER_H = 28;
       const paused = state === "paused";
       const armed = running && status !== null && status.armed === true;
       const timedOut = status !== null && status.trigger !== null && status.trigger !== undefined && status.trigger.timedOut === true;
+      const reconnecting = status !== null && status.reconnecting === true;
       const groupNode = flowGroupNode(flow.flow);
       const intervalValue = groupNode === undefined ? monitor.intervalMs : flowIntervalValue(groupNode.config?.intervalMs);
       const intervalOptions = MONITOR_INTERVAL_OPTIONS.indexOf(intervalValue) >= 0
@@ -18562,7 +18563,7 @@ const FLOW_HEADER_H = 28;
           { className: "d32-monitor-side-row" },
           e("span", { className: "d32-monitor-status" },
             e("span", { className: "d32-monitor-dot", "data-on": running ? "1" : "0", "data-paused": paused ? "1" : "0" }),
-            running ? (armed ? "等待触发" : "运行中") : paused ? "已暂停" : timedOut ? "触发超时" : "未开始",
+            running ? (reconnecting ? "重连中" : armed ? "等待触发" : "运行中") : paused ? "已暂停" : timedOut ? "触发超时" : "未开始",
           ),
           e("span", { style: { flex: "1 1 auto" } }),
           e("button", {
@@ -18627,6 +18628,9 @@ const FLOW_HEADER_H = 28;
           : e("div", { className: "d32-monitor-error" }, monitor.error !== "" ? monitor.error : notice),
         monitor.status !== null && typeof monitor.status.note === "string" && monitor.status.note !== ""
           ? e("div", { className: "d32-monitor-note", title: monitor.status.note }, monitor.status.note)
+          : null,
+        monitor.status !== null && typeof monitor.status.errorAdvice === "string" && monitor.status.errorAdvice !== ""
+          ? e("div", { className: "d32-monitor-note", style: { color: "var(--d32-err)" } }, "建议：" + monitor.status.errorAdvice)
           : null,
         e("div", { className: "d32-flow-section-title" }, "配置"),
         e(
@@ -18984,7 +18988,9 @@ const FLOW_HEADER_H = 28;
         ? chartSamples.findIndex((sample) => Number(sample.t) >= 0)
         : -1;
       const stateText = state === "running"
-        ? (monitor.status !== null && monitor.status.armed === true ? "等待触发" : "运行中")
+        ? (monitor.status !== null && monitor.status.reconnecting === true
+          ? "重连中"
+          : (monitor.status !== null && monitor.status.armed === true ? "等待触发" : "运行中"))
         : state === "paused" ? "已暂停" : (triggerStatus !== null && triggerStatus.timedOut === true ? "触发超时" : "未开始");
       const elfName = image !== null && typeof image.elfPath === "string" ? image.elfPath.split(/[\\/]/u).pop() : "";
       const edgesSvg = [];

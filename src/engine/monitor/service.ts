@@ -18,6 +18,7 @@ import { resolveElfPath } from "../debug.js";
 import { resolveProjectLayout } from "../project-layout.js";
 import { decodeMonitorValue } from "./decode.js";
 import { elfDwarfProvider } from "./elf-dwarf.js";
+import { classifyMonitorError } from "./errors.js";
 import { MONITOR_OWNER, openOcdTclBackend } from "./openocd.js";
 import { getMonitorBackend, getMonitorSymbolProvider, registerMonitorBackend, registerMonitorSymbolProvider } from "./registry.js";
 import type {
@@ -33,6 +34,7 @@ import type {
   MonitorTrigger,
   MonitorTriggerMode,
 } from "./types.js";
+import type { MonitorErrorCode } from "./errors.js";
 
 const MAX_BUFFER_SAMPLES = 1200;
 const MAX_RETURN_SAMPLES = 600;
@@ -76,6 +78,13 @@ interface RuntimeState {
   triggerTimedOut: boolean;
   triggerCount: number;
   triggerPreSamples: MonitorSample[];
+  reopen: (() => Promise<MonitorConnection>) | null;
+  errorCode: MonitorErrorCode | "";
+  errorLabel: string;
+  errorAdvice: string;
+  elfStale: boolean;
+  reconnecting: boolean;
+  reconnectAttempts: number;
   accessPort: number | null;
   targetName: string;
 }
@@ -129,6 +138,13 @@ function runtimeEmpty(projectDir = ""): RuntimeState {
     triggerTimedOut: false,
     triggerCount: 0,
     triggerPreSamples: [],
+    reopen: null,
+    errorCode: "",
+    errorLabel: "",
+    errorAdvice: "",
+    elfStale: false,
+    reconnecting: false,
+    reconnectAttempts: 0,
     accessPort: null,
     targetName: "",
   };
@@ -210,6 +226,12 @@ export class MonitorService {
       maxIntervalMs: runtime.intervalMaxMs,
       jitterMs: runtime.intervalMinMs > 0 ? runtime.intervalMaxMs - runtime.intervalMinMs : 0,
       lastError: runtime.lastError,
+      errorCode: runtime.errorCode,
+      errorLabel: runtime.errorLabel,
+      errorAdvice: runtime.errorAdvice,
+      elfStale: runtime.elfStale,
+      reconnecting: runtime.reconnecting,
+      reconnectAttempts: runtime.reconnectAttempts,
       note: runtime.note,
       armed: runtime.armed,
       trigger: runtime.trigger === null ? null : {
@@ -234,7 +256,7 @@ export class MonitorService {
 
   state(sinceSeq?: number): { status: MonitorStatus; samples: MonitorSample[] } {
     const runtime = this.runtime;
-    if (runtime.state !== "idle" && runtime.connection !== null && !runtime.connection.isAlive()) {
+    if (runtime.state !== "idle" && !runtime.reconnecting && runtime.connection !== null && !runtime.connection.isAlive()) {
       this.stopSync("探针会话已断开或被其它调试功能接管");
     }
     const samples = sinceSeq !== undefined && Number.isFinite(sinceSeq)
@@ -336,7 +358,20 @@ export class MonitorService {
 
   private failStart(projectDir: string, error: string): MonitorStartResult {
     const status = this.status();
-    return { ok: false, status: { ...status, projectDir, lastError: error, note: error }, error };
+    const info = classifyMonitorError(error);
+    return {
+      ok: false,
+      status: {
+        ...status,
+        projectDir,
+        lastError: error,
+        errorCode: info.code,
+        errorLabel: info.label,
+        errorAdvice: info.advice,
+        note: info.label + "：" + error,
+      },
+      error,
+    };
   }
 
   private async startInternal(request: MonitorStartRequest): Promise<MonitorStartResult> {
@@ -410,12 +445,13 @@ export class MonitorService {
     if (backend === undefined) return this.failStart(projectDir, "没有注册 Monitor 内存后端：" + backendId);
 
     let connection: MonitorConnection | null = null;
+    let reopen: (() => Promise<MonitorConnection>) | null = null;
     try {
       const configFile = typeof request.configFile === "string" ? request.configFile.trim() : "";
       const adapterSpeed = typeof request.adapterSpeed === "number" && Number.isFinite(request.adapterSpeed) && request.adapterSpeed > 0
         ? request.adapterSpeed
         : undefined;
-      connection = await backend.open({
+      const openContext = {
         projectDir,
         elfPath: image.elfPath,
         subprocess: this.configuredSubprocess,
@@ -424,7 +460,9 @@ export class MonitorService {
         ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
         ...(accessPort === null ? {} : { accessPort }),
         ...(targetName === "" ? {} : { targetName }),
-      });
+      };
+      connection = await backend.open(openContext);
+      reopen = async () => await backend.open(openContext);
     } catch (error) {
       await connection?.close().catch(() => undefined);
       return this.failStart(projectDir, errorMessage(error));
@@ -470,6 +508,13 @@ export class MonitorService {
       triggerTimedOut: false,
       triggerCount: 0,
       triggerPreSamples: [],
+      reopen,
+      errorCode: "",
+      errorLabel: "",
+      errorAdvice: "",
+      elfStale: false,
+      reconnecting: false,
+      reconnectAttempts: 0,
       accessPort,
       targetName,
     };
@@ -524,6 +569,9 @@ export class MonitorService {
     runtime.triggerTimedOut = false;
     runtime.triggerCount = 0;
     runtime.triggerPreSamples = [];
+    runtime.reopen = null;
+    runtime.reconnecting = false;
+    runtime.reconnectAttempts = 0;
     runtime.note = reason;
     if (connection !== null) {
       await connection.close().catch(() => undefined);
@@ -551,6 +599,9 @@ export class MonitorService {
     runtime.triggerTimedOut = false;
     runtime.triggerCount = 0;
     runtime.triggerPreSamples = [];
+    runtime.reopen = null;
+    runtime.reconnecting = false;
+    runtime.reconnectAttempts = 0;
     runtime.note = reason;
     if (connection !== null) void connection.close().catch(() => undefined);
   }
@@ -578,6 +629,8 @@ export class MonitorService {
       runtime.triggerTimedOut = false;
       runtime.triggerCount = 0;
       runtime.triggerPreSamples = [];
+      runtime.reconnecting = false;
+      runtime.reconnectAttempts = 0;
       runtime.startedAt = 0;
       runtime.note = "已清空采样，重新等待触发";
     } else {
@@ -588,6 +641,8 @@ export class MonitorService {
       runtime.triggerCurrent = null;
       runtime.triggerTimedOut = false;
       runtime.triggerPreSamples = [];
+      runtime.reconnecting = false;
+      runtime.reconnectAttempts = 0;
       runtime.note = "已清空采样缓冲";
     }
     return this.status();
@@ -609,6 +664,31 @@ export class MonitorService {
     this.tickBusy = true;
     const started = Date.now();
     try {
+      if (runtime.image.elfPath !== "") {
+        let elfStale = false;
+        try {
+          const stat = statSync(runtime.image.elfPath);
+          elfStale = stat.mtimeMs !== runtime.image.elfMtimeMs || stat.size !== runtime.image.elfSize;
+        } catch {
+          elfStale = true;
+        }
+        if (elfStale) {
+          runtime.elfStale = true;
+          runtime.armed = false;
+          runtime.reconnecting = false;
+          runtime.state = "idle";
+          runtime.lastError = "ELF 已变更或不可读：" + runtime.image.elfPath;
+          const info = classifyMonitorError(runtime.lastError);
+          runtime.errorCode = info.code;
+          runtime.errorLabel = info.label;
+          runtime.errorAdvice = info.advice;
+          runtime.note = info.label + "：当前变量地址可能已失效；请刷新变量并重新运行流程";
+          const connection = runtime.connection;
+          runtime.connection = null;
+          if (connection !== null) await connection.close().catch(() => undefined);
+          return;
+        }
+      }
       const regions = runtime.symbols.map((symbol) => ({ name: symbol.id, address: symbol.address, size: symbol.size }));
       const readStarted = Date.now();
       const buffers = runtime.mode === "snapshot" && runtime.connection.readSnapshotRegions !== undefined
@@ -628,6 +708,16 @@ export class MonitorService {
           : decodeMonitorValue(symbol, buffer, runtime.image.endian);
         values[symbol.id] = decoded;
         if (!decoded.ok && firstError === "") firstError = decoded.error ?? "解码失败";
+      }
+      if (firstError === "") {
+        runtime.errorCode = "";
+        runtime.errorLabel = "";
+        runtime.errorAdvice = "";
+      } else {
+        const info = classifyMonitorError(firstError);
+        runtime.errorCode = info.code;
+        runtime.errorLabel = info.label;
+        runtime.errorAdvice = info.advice;
       }
       if (runtime.state !== "running") return;
       const trigger = runtime.trigger;
@@ -751,15 +841,65 @@ export class MonitorService {
       this.consecutiveErrors = 0;
     } catch (error) {
       this.consecutiveErrors += 1;
-      runtime.lastError = errorMessage(error);
+      const message = errorMessage(error);
+      const info = classifyMonitorError(message);
+      let finalInfo = info;
+      runtime.lastError = message;
+      runtime.errorCode = info.code;
+      runtime.errorLabel = info.label;
+      runtime.errorAdvice = info.advice;
+      const reconnectable = info.code === "probe-not-connected"
+        || info.code === "target-not-identified"
+        || info.code === "tcl-not-ready"
+        || info.code === "unknown";
+      if (reconnectable && runtime.reopen !== null && this.consecutiveErrors <= MAX_CONSECUTIVE_ERRORS) {
+        runtime.reconnecting = true;
+        runtime.reconnectAttempts = this.consecutiveErrors;
+        runtime.note = "读取失败，正在自动重连探针（" + String(this.consecutiveErrors) + "/" + String(MAX_CONSECUTIVE_ERRORS) + "）：" + info.label;
+        try {
+          const previous = runtime.connection;
+          if (previous !== null) await previous.close().catch(() => undefined);
+          const fresh = await runtime.reopen();
+          if (runtime.state !== "running") {
+            await fresh.close().catch(() => undefined);
+            return;
+          }
+          runtime.connection = fresh;
+          runtime.backend = fresh.backend;
+          runtime.target = fresh.target;
+          runtime.reconnecting = false;
+          runtime.reconnectAttempts = 0;
+          this.consecutiveErrors = 0;
+          runtime.lastError = "";
+          runtime.errorCode = "";
+          runtime.errorLabel = "";
+          runtime.errorAdvice = "";
+          runtime.note = "探针已重新连接，继续采集";
+          return;
+        } catch (reconnectError) {
+          const reconnectText = errorMessage(reconnectError);
+          const retryMessage = message + "；重连失败：" + reconnectText;
+          const reconnectInfo = classifyMonitorError(reconnectText);
+          const retryInfo = reconnectInfo.code === "unknown" ? info : reconnectInfo;
+          runtime.lastError = retryMessage;
+          runtime.errorCode = retryInfo.code;
+          runtime.errorLabel = retryInfo.label;
+          runtime.errorAdvice = retryInfo.advice;
+          finalInfo = retryInfo;
+          runtime.note = "重连失败（" + String(this.consecutiveErrors) + "/" + String(MAX_CONSECUTIVE_ERRORS) + "）：" + retryInfo.label;
+          if (this.consecutiveErrors < MAX_CONSECUTIVE_ERRORS) return;
+        }
+      }
+      runtime.reconnecting = false;
       if (this.consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
         const connection = runtime.connection;
         runtime.connection = null;
         runtime.state = "idle";
-        runtime.note = "连续读取失败，Monitor 已停止：" + runtime.lastError;
+        runtime.armed = false;
+        runtime.note = "连续读取失败，Monitor 已停止：" + finalInfo.label + "；" + runtime.lastError + "；建议：" + finalInfo.advice;
         if (connection !== null) await connection.close().catch(() => undefined);
       } else {
-        runtime.note = "读取失败（" + String(this.consecutiveErrors) + "/" + String(MAX_CONSECUTIVE_ERRORS) + "）：" + runtime.lastError;
+        runtime.note = "读取失败（" + String(this.consecutiveErrors) + "/" + String(MAX_CONSECUTIVE_ERRORS) + "）：" + info.label + "；" + runtime.lastError;
       }
     } finally {
       this.tickBusy = false;

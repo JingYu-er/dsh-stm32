@@ -2308,3 +2308,13 @@ test("S428：Monitor 触发配置支持电平/保持/超时/连续/预触发与�
   assert.ok(client.includes("holdMs: triggerHoldMs"), "保持时间透传到后端");
   assert.ok(client.includes("timeoutMs: triggerTimeoutMs"), "触发超时透传到后端");
 });
+
+test("S429：Monitor 界面展示重连中状态与错误分类建议", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("status.reconnecting === true"), "侧栏识别重连中状态");
+  assert.ok(client.includes("monitor.status.reconnecting === true"), "标题栏识别重连中状态");
+  assert.ok(client.includes('"重连中"'), "重连中状态文本");
+  assert.ok(client.includes("monitor.status.errorAdvice"), "展示错误建议");
+  assert.ok(client.includes('"建议：" + monitor.status.errorAdvice'), "错误建议前缀");
+  assert.ok(client.includes("monitor.status.note"), "展示后端状态提示");
+});

@@ -241,6 +241,16 @@ export const openOcdTclBackend: MonitorBackend = {
     }
     /* attach 时若目标停在某处，先恢复运行；本来就在跑时 openocd 对这个命令通常只回空串。 */
     await tclRoundTrip(tclPort, ["resume"], 2_000, context.signal).catch(() => undefined);
+    const targetCheck = await tclRoundTrip(tclPort, ["target names", "target current"], 2_000, context.signal).catch(() => undefined);
+    if (targetCheck?.ok === true) {
+      const names = parseTargetNames(targetCheck.replies[0] ?? "");
+      const current = (targetCheck.replies[1] ?? "").trim();
+      if (names.length === 0 || current === "") {
+        await debugSessions.stop("Monitor 目标未识别", { requireOwner: MONITOR_OWNER });
+        throw new Error("目标未识别：OpenOCD 没有可用目标（检查探针、目标供电、SWD 连接与芯片配置）");
+      }
+      if (selectedTarget === "") selectedTarget = current;
+    }
 
     const readRegions = async (regions: readonly MonitorMemoryRegion[], signal?: AbortSignal): Promise<Map<string, Buffer>> => {
       if (regions.length === 0) return new Map();

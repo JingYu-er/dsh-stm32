@@ -8,6 +8,7 @@
  */
 
 import type { SubprocessService } from "../../types.js";
+import type { MonitorErrorCode } from "./errors.js";
 
 export type MonitorScalarKind = "u8" | "i8" | "u16" | "i16" | "u32" | "i32" | "u64" | "i64" | "f32" | "f64" | "bool";
 
@@ -172,6 +173,16 @@ export interface MonitorStatus {
   maxIntervalMs?: number;
   jitterMs?: number;
   lastError: string;
+  /** 最近一次错误的分类与用户可操作建议；正常时为 unknown/空。 */
+  errorCode?: MonitorErrorCode | "";
+  errorLabel?: string;
+  errorAdvice?: string;
+  /** 运行期间 ELF 文件被重新编译/替换；需要刷新变量后重新运行。 */
+  elfStale?: boolean;
+  /** 是否正在自动重连探针会话。 */
+  reconnecting?: boolean;
+  /** 当前连续重连尝试次数。 */
+  reconnectAttempts?: number;
   note: string;
   /** 是否正在等待触发条件（仅在配置了触发时可能为 true）。 */
   armed: boolean;
