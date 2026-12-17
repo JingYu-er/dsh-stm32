@@ -2397,3 +2397,66 @@ test("S434：Monitor 画布操作增强（缩放/适应/小地图/框选/复制�
   assert.ok(client.includes('"适应"') && client.includes('"100%"') && client.includes('"整理"'), "工具栏按钮");
   assert.ok(client.includes('"网格 ✓"'), "网格吸附开关");
 });
+
+test("S435：Monitor 流程节点扩展（映射/滤波/限幅/取反/选择器/函数/触发/日志）求值与校验", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 必须在 client.js 里");
+    const end = client.indexOf("\n    }\n", start) >= 0 ? client.indexOf("\n    }\n", start) : client.indexOf("\n}\n", start);
+    assert.ok(end > start, name + " 要有顶层收尾");
+    return client.slice(start, end + (client.indexOf("\n    }\n", start) >= 0 ? 7 : 3));
+  };
+  const constStart = client.indexOf("const FLOW_WORLD");
+  const constEnd = client.indexOf("function readMonitorInterval");
+  assert.ok(constStart >= 0 && constEnd > constStart, "流程常量块");
+  const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("evaluateFlow")
+    + "; return { evaluateFlow };";
+  const api = new Function(src)();
+  const nodes = [
+    { id: "v", type: "variable", config: { symbolId: "x" } },
+    { id: "m", type: "map", config: { scale: 2, offset: 1 } },
+    { id: "f", type: "filter", config: { alpha: 0.5 } },
+    { id: "l", type: "limit", config: { min: 4, max: 8 } },
+    { id: "i", type: "invert", config: {} },
+    { id: "c", type: "func", config: { op: "clamp", min: 0, max: 6 } },
+    { id: "s", type: "select", config: {} },
+    { id: "t", type: "trigger", config: { mode: "rising", threshold: 5 } },
+    { id: "g", type: "log", config: {} },
+  ];
+  const edges = [
+    ["v", "value", "m", "in"], ["m", "value", "f", "in"], ["f", "value", "l", "in"],
+    ["l", "value", "i", "in"], ["m", "value", "c", "in"], ["l", "value", "s", "cond"],
+    ["m", "value", "s", "a"], ["c", "value", "s", "b"], ["m", "value", "t", "in"], ["i", "value", "g", "in"],
+  ].map(([fromNode, fromPort, toNode, toPort], index) => ({
+    id: "e" + index,
+    from: { nodeId: fromNode, port: fromPort },
+    to: { nodeId: toNode, port: toPort },
+  }));
+  const samples = [1, 2, 3, 4].map((x, index) => ({
+    seq: index + 1, t: index * 100, at: 1000 + index * 100,
+    values: { x: { ok: true, value: x, text: String(x), raw: "0x0" + x } },
+  }));
+  const out = api.evaluateFlow({ nodes, edges }, samples, { symbols: [{ id: "x", name: "x", selectable: true }] });
+  assert.equal(out.values.m.value, 9);
+  assert.equal(out.values.f.value, 7.25);
+  assert.equal(out.values.l.value, true);
+  assert.equal(out.values.i.value, false);
+  assert.equal(out.values.c.value, 6);
+  assert.equal(out.values.s.value, 9);
+  assert.equal(out.values.t.value, false);
+  assert.equal(out.logs.g.length, 4);
+  assert.ok(out.logs.g.at(-1).includes("300 ms"));
+  assert.ok(client.includes("const FLOW_FUNC_OPS ="), "数学函数表");
+  assert.ok(client.includes('label: "线性映射"'), "线性映射节点");
+  assert.ok(client.includes('label: "平滑滤波"'), "平滑滤波节点");
+  assert.ok(client.includes('label: "上下限判断"'), "上下限判断节点");
+  assert.ok(client.includes('label: "取反"'), "取反节点");
+  assert.ok(client.includes('label: "选择器"'), "选择器节点");
+  assert.ok(client.includes('label: "数学函数"'), "数学函数节点");
+  assert.ok(client.includes('label: "流程内触发"'), "流程内触发节点");
+  assert.ok(client.includes('label: "日志显示"'), "日志显示节点");
+  assert.ok(client.includes("线性映射「"), "映射配置校验");
+  assert.ok(client.includes("平滑滤波「"), "滤波配置校验");
+  assert.ok(client.includes("流程内触发「"), "触发配置校验");
+});

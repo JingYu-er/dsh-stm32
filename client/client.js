@@ -16775,6 +16775,8 @@ const FLOW_HEADER_H = 28;
     const FLOW_GRAPH_W = 236;
     const FLOW_HISTORY_LIMIT = 180;
     const FLOW_MATH_OPS = { add: "A + B", sub: "A − B", mul: "A × B", div: "A ÷ B", min: "min(A, B)", max: "max(A, B)" };
+    const FLOW_FUNC_OPS = { sin: "sin(x)", cos: "cos(x)", abs: "abs(x)", clamp: "clamp(x, 下限, 上限)" };
+    const FLOW_TRIGGER_MODES = { rising: "上升沿", falling: "下降沿" };
     const FLOW_COMPARE_OPS = { gt: "A > B", gte: "A ≥ B", lt: "A < B", lte: "A ≤ B", eq: "A = B", ne: "A ≠ B" };
     const FLOW_LOGIC_OPS = { and: "A 与 B", or: "A 或 B", xor: "A 异或 B" };
     const FLOW_CATALOG = {
@@ -16840,6 +16842,63 @@ const FLOW_HEADER_H = 28;
         inputs: [{ id: "a", label: "A", type: "bool" }, { id: "b", label: "B", type: "bool" }],
         outputs: [{ id: "value", label: "布尔", type: "bool" }],
       },
+      map: {
+        label: "线性映射",
+        icon: "symbol-number",
+        hint: "输出 = 输入 × 缩放 + 偏移",
+        inputs: [{ id: "in", label: "输入", type: "number" }],
+        outputs: [{ id: "value", label: "结果", type: "number" }],
+      },
+      filter: {
+        label: "平滑滤波",
+        icon: "pulse",
+        hint: "一阶指数平滑滤波：alpha 越小越平滑",
+        inputs: [{ id: "in", label: "输入", type: "number" }],
+        outputs: [{ id: "value", label: "结果", type: "number" }],
+      },
+      limit: {
+        label: "上下限判断",
+        icon: "vm-outline",
+        hint: "判断输入是否在下限与上限之间",
+        inputs: [{ id: "in", label: "输入", type: "number" }],
+        outputs: [{ id: "value", label: "范围内", type: "bool" }],
+      },
+      invert: {
+        label: "取反",
+        icon: "symbol-operator",
+        hint: "逻辑输入取反",
+        inputs: [{ id: "in", label: "输入", type: "bool" }],
+        outputs: [{ id: "value", label: "结果", type: "bool" }],
+      },
+      select: {
+        label: "选择器",
+        icon: "list-filter",
+        hint: "条件为真选 A，否则选 B",
+        inputs: [{ id: "cond", label: "条件", type: "bool" }, { id: "a", label: "A", type: "number" }, { id: "b", label: "B", type: "number" }],
+        outputs: [{ id: "value", label: "结果", type: "number" }],
+      },
+      func: {
+        label: "数学函数",
+        icon: "symbol-operator",
+        hint: "sin / cos / abs / clamp",
+        inputs: [{ id: "in", label: "输入", type: "number" }],
+        outputs: [{ id: "value", label: "结果", type: "number" }],
+      },
+      trigger: {
+        label: "流程内触发",
+        icon: "zap",
+        hint: "输入越过阈值时输出一个布尔脉冲",
+        inputs: [{ id: "in", label: "输入", type: "number" }],
+        outputs: [{ id: "value", label: "触发", type: "bool" }],
+      },
+      log: {
+        label: "日志显示",
+        icon: "output",
+        hint: "显示输入值的时间序列文本日志",
+        inputs: [{ id: "in", label: "输入", type: "any" }],
+        outputs: [],
+        width: 230,
+      },
       display: {
         label: "数值显示",
         icon: "output",
@@ -16857,7 +16916,7 @@ const FLOW_HEADER_H = 28;
       },
     };
     const FLOW_CONFIG_TYPES = ["probe", "elf", "group"];
-    const FLOW_PALETTE_ORDER = ["variable", "constant", "math", "compare", "logic", "display", "graph"];
+    const FLOW_PALETTE_ORDER = ["variable", "constant", "math", "func", "map", "filter", "limit", "compare", "invert", "logic", "select", "trigger", "display", "log", "graph"];
 
     function readMonitorInterval() {
       try {
@@ -16954,6 +17013,36 @@ const FLOW_HEADER_H = 28;
       if (type === "math") return { op: FLOW_MATH_OPS[source.op] !== undefined ? source.op : "add" };
       if (type === "compare") return { op: FLOW_COMPARE_OPS[source.op] !== undefined ? source.op : "gt" };
       if (type === "logic") return { op: FLOW_LOGIC_OPS[source.op] !== undefined ? source.op : "and" };
+      if (type === "map") {
+        const scale = Number(source.scale);
+        const offset = Number(source.offset);
+        return { scale: Number.isFinite(scale) ? scale : 1, offset: Number.isFinite(offset) ? offset : 0 };
+      }
+      if (type === "filter") {
+        const alpha = Number(source.alpha);
+        return { alpha: Number.isFinite(alpha) ? Math.min(1, Math.max(0.01, alpha)) : 0.2 };
+      }
+      if (type === "limit") {
+        const low = Number(source.min);
+        const high = Number(source.max);
+        return { min: Number.isFinite(low) ? low : 0, max: Number.isFinite(high) ? high : 100 };
+      }
+      if (type === "func") {
+        const low = Number(source.min);
+        const high = Number(source.max);
+        return {
+          op: FLOW_FUNC_OPS[source.op] !== undefined ? source.op : "sin",
+          min: Number.isFinite(low) ? low : 0,
+          max: Number.isFinite(high) ? high : 100,
+        };
+      }
+      if (type === "trigger") {
+        const threshold = Number(source.threshold);
+        return {
+          threshold: Number.isFinite(threshold) ? threshold : 0,
+          mode: source.mode === "falling" ? "falling" : "rising",
+        };
+      }
       return {};
     }
 
@@ -17130,6 +17219,28 @@ const FLOW_HEADER_H = 28;
           if (!wired) return "节点「" + flowNodeTitle(node) + "」的输入 " + port.label + " 未连接";
         }
       }
+      for (const node of flow.nodes) {
+        if (node.type === "map") {
+          if (!Number.isFinite(Number(node.config?.scale)) || !Number.isFinite(Number(node.config?.offset))) {
+            return "线性映射「" + flowNodeTitle(node) + "」的缩放和偏移必须是数字";
+          }
+        } else if (node.type === "filter") {
+          const alpha = Number(node.config?.alpha);
+          if (!Number.isFinite(alpha) || alpha <= 0 || alpha > 1) {
+            return "平滑滤波「" + flowNodeTitle(node) + "」的 alpha 必须在 0–1 之间";
+          }
+        } else if (node.type === "limit" || (node.type === "func" && node.config?.op === "clamp")) {
+          const low = Number(node.config?.min);
+          const high = Number(node.config?.max);
+          if (!Number.isFinite(low) || !Number.isFinite(high) || low > high) {
+            return "节点「" + flowNodeTitle(node) + "」的上下限无效（下限必须 ≤ 上限）";
+          }
+        } else if (node.type === "trigger") {
+          if (!Number.isFinite(Number(node.config?.threshold))) {
+            return "流程内触发「" + flowNodeTitle(node) + "」的阈值必须是数字";
+          }
+        }
+      }
       return "";
     }
 
@@ -17239,14 +17350,17 @@ const FLOW_HEADER_H = 28;
       const nodes = flow.nodes ?? [];
       const edges = flow.edges ?? [];
       const nodeById = new Map(nodes.map((node) => [node.id, node]));
-      const displayImage = replay !== null && replayImage !== null ? replayImage : image;
-      const symbolById = new Map((displayImage?.symbols ?? []).map((symbol) => [symbol.id, symbol]));
+      const symbolById = new Map((image?.symbols ?? []).map((symbol) => [symbol.id, symbol]));
       const incoming = new Map();
       for (const edge of edges) incoming.set(edge.to.nodeId + ":" + edge.to.port, edge);
       const topo = flowTopo(flow);
       const cycleSet = new Set(topo.cycleIds);
       const histories = {};
       for (const node of nodes) if (node.type === "graph") histories[node.id] = [];
+      const logs = {};
+      for (const node of nodes) if (node.type === "log") logs[node.id] = [];
+      const filterState = {};
+      const triggerState = {};
       const list = Array.isArray(samples) ? samples : [];
       let latest = {};
       const getInput = (values, node, portId) => {
@@ -17342,6 +17456,97 @@ const FLOW_HEADER_H = 28;
               }
               output = { ok: true, value: result, type: "bool" };
             }
+          } else if (node.type === "map") {
+            const input = getInput(values, node, "in");
+            const number = flowAsNumber(input);
+            const scale = Number(node.config?.scale);
+            const offset = Number(node.config?.offset);
+            if (input.ok !== true) output = input;
+            else if (number === null) output = { ok: false, error: "输入不是有效数值" };
+            else if (!Number.isFinite(scale) || !Number.isFinite(offset)) output = { ok: false, error: "缩放或偏移不是数字" };
+            else {
+              const result = number * scale + offset;
+              output = Number.isFinite(result) ? { ok: true, value: result, type: "number" } : { ok: false, error: "映射结果不是有限数值" };
+            }
+          } else if (node.type === "filter") {
+            const input = getInput(values, node, "in");
+            const number = flowAsNumber(input);
+            if (input.ok !== true) output = input;
+            else if (number === null) output = { ok: false, error: "输入不是有效数值" };
+            else {
+              const rawAlpha = Number(node.config?.alpha);
+              const alpha = Number.isFinite(rawAlpha) ? Math.min(1, Math.max(0.01, rawAlpha)) : 0.2;
+              const previous = filterState[node.id];
+              const next = previous === undefined || previous === null ? number : previous + (number - previous) * alpha;
+              filterState[node.id] = next;
+              output = { ok: true, value: next, type: "number" };
+            }
+          } else if (node.type === "limit") {
+            const input = getInput(values, node, "in");
+            const number = flowAsNumber(input);
+            const low = Number(node.config?.min);
+            const high = Number(node.config?.max);
+            if (input.ok !== true) output = input;
+            else if (number === null) output = { ok: false, error: "输入不是有效数值" };
+            else if (!Number.isFinite(low) || !Number.isFinite(high) || low > high) output = { ok: false, error: "上下限配置无效" };
+            else output = { ok: true, value: number >= low && number <= high, type: "bool" };
+          } else if (node.type === "invert") {
+            const input = getInput(values, node, "in");
+            const truth = flowTruth(input);
+            if (input.ok !== true) output = input;
+            else if (truth === null) output = { ok: false, error: "输入不是有效布尔值" };
+            else output = { ok: true, value: !truth, type: "bool" };
+          } else if (node.type === "select") {
+            const cond = flowTruth(getInput(values, node, "cond"));
+            const a = flowAsNumber(getInput(values, node, "a"));
+            const b = flowAsNumber(getInput(values, node, "b"));
+            const missing = incoming.get(node.id + ":cond") === undefined
+              || incoming.get(node.id + ":a") === undefined || incoming.get(node.id + ":b") === undefined;
+            if (missing) output = { ok: false, error: "输入未连接" };
+            else if (cond === null || a === null || b === null) output = { ok: false, error: "选择器输入不是有效值" };
+            else output = { ok: true, value: cond ? a : b, type: "number" };
+          } else if (node.type === "func") {
+            const input = getInput(values, node, "in");
+            const number = flowAsNumber(input);
+            if (input.ok !== true) output = input;
+            else if (number === null) output = { ok: false, error: "输入不是有效数值" };
+            else {
+              const op = typeof node.config?.op === "string" && FLOW_FUNC_OPS[node.config.op] !== undefined ? node.config.op : "sin";
+              let result;
+              if (op === "cos") result = Math.cos(number);
+              else if (op === "abs") result = Math.abs(number);
+              else if (op === "clamp") {
+                const low = Number(node.config?.min);
+                const high = Number(node.config?.max);
+                result = Number.isFinite(low) && Number.isFinite(high) && low <= high ? Math.min(high, Math.max(low, number)) : Number.NaN;
+              } else result = Math.sin(number);
+              output = Number.isFinite(result) ? { ok: true, value: result, type: "number" } : { ok: false, error: op === "clamp" ? "上下限配置无效" : "函数结果不是有限数值" };
+            }
+          } else if (node.type === "trigger") {
+            const input = getInput(values, node, "in");
+            const number = flowAsNumber(input);
+            if (input.ok !== true) output = input;
+            else if (number === null) output = { ok: false, error: "输入不是有效数值" };
+            else {
+              const threshold = Number(node.config?.threshold);
+              const mode = node.config?.mode === "falling" ? "falling" : "rising";
+              const previous = triggerState[node.id];
+              const previousValue = typeof previous === "number" ? previous : null;
+              const hit = previousValue !== null && Number.isFinite(threshold)
+                && (mode === "falling" ? previousValue > threshold && number <= threshold : previousValue < threshold && number >= threshold);
+              triggerState[node.id] = number;
+              output = { ok: true, value: hit, type: "bool" };
+            }
+          } else if (node.type === "log") {
+            const input = getInput(values, node, "in");
+            if (input.ok !== true) output = input;
+            else {
+              const text = flowFormatValue(input.value, input.type);
+              const lines = logs[node.id];
+              lines.push(String(Math.round(sample.t)) + " ms  " + text);
+              if (lines.length > 8) lines.shift();
+              output = { ok: true, value: input.value, type: input.type ?? "number", text: text };
+            }
           } else if (node.type === "display") {
             const input = getInput(values, node, "in");
             output = input.ok === true
@@ -17377,6 +17582,7 @@ const FLOW_HEADER_H = 28;
       return {
         values: latest,
         histories: histories,
+        logs: logs,
         cycle: topo.cycleIds.length > 0,
         cycleIds: topo.cycleIds,
       };
@@ -18154,12 +18360,42 @@ const FLOW_HEADER_H = 28;
         preview = e("div", { className: "d32-flow-node-preview" }, FLOW_COMPARE_OPS[node.config?.op] ?? FLOW_COMPARE_OPS.gt);
       } else if (node.type === "logic") {
         preview = e("div", { className: "d32-flow-node-preview" }, FLOW_LOGIC_OPS[node.config?.op] ?? FLOW_LOGIC_OPS.and);
+      } else if (node.type === "map") {
+        preview = e("div", { className: "d32-flow-node-preview" }, "x × " + flowFormatValue(node.config?.scale, "number") + " + " + flowFormatValue(node.config?.offset, "number"));
+      } else if (node.type === "filter") {
+        preview = e("div", { className: "d32-flow-node-preview" }, "alpha = " + flowFormatValue(node.config?.alpha, "number"));
+      } else if (node.type === "limit") {
+        preview = e("div", { className: "d32-flow-node-preview" }, flowFormatValue(node.config?.min, "number") + " ≤ x ≤ " + flowFormatValue(node.config?.max, "number"));
+      } else if (node.type === "invert") {
+        preview = e("div", { className: "d32-flow-node-preview" }, "逻辑取反");
+      } else if (node.type === "select") {
+        preview = e("div", { className: "d32-flow-node-preview" }, "条件 ? A : B");
+      } else if (node.type === "func") {
+        preview = e("div", { className: "d32-flow-node-preview" }, FLOW_FUNC_OPS[node.config?.op] ?? FLOW_FUNC_OPS.sin);
+      } else if (node.type === "trigger") {
+        preview = e("div", { className: "d32-flow-node-preview" }, (FLOW_TRIGGER_MODES[node.config?.mode] ?? FLOW_TRIGGER_MODES.rising) + " · 阈值 " + flowFormatValue(node.config?.threshold, "number"));
+      } else if (node.type === "log") {
+        preview = e("div", { className: "d32-flow-node-preview" }, "文本日志");
       }
       let valueText = "—";
       if (state !== null && state.ok === true) valueText = flowFormatValue(state.value, state.type);
       let outputView = null;
       if (node.type === "display") {
         outputView = e("div", { className: "d32-flow-node-value" }, valueText);
+      } else if (node.type === "log") {
+        const lines = Array.isArray(props.logs) ? props.logs : [];
+        outputView = e(
+          "pre",
+          {
+            className: "d32-flow-node-log",
+            style: {
+              margin: "4px 0 0", padding: "4px 6px", minHeight: "44px", maxHeight: "96px", overflow: "hidden",
+              background: "var(--d32-bg)", border: "1px solid var(--d32-line)", borderRadius: "3px",
+              fontFamily: "var(--d32-font-code)", fontSize: "10px", lineHeight: "1.45", color: "var(--d32-text-2)", whiteSpace: "pre-wrap",
+            },
+          },
+          lines.length === 0 ? "等待数据…" : lines.slice(-5).join("\n"),
+        );
       } else if (node.type === "graph") {
         const history = props.history ?? [];
         const trigger = props.trigger ?? null;
@@ -18749,18 +18985,159 @@ const FLOW_HEADER_H = 28;
             Object.keys(FLOW_COMPARE_OPS).map((key) => e("option", { key: key, value: key }, FLOW_COMPARE_OPS[key])),
           ),
         ));
-      } else if (node.type === "logic") {
-        fields.push(e(
-          "label",
-          { key: "op", className: "d32-flow-field" },
-          e("span", null, "逻辑运算"),
-          e(
-            "select",
-            { value: config.op ?? "and", onChange: (event) => updateConfig({ op: event.target.value }) },
-            Object.keys(FLOW_LOGIC_OPS).map((key) => e("option", { key: key, value: key }, FLOW_LOGIC_OPS[key])),
-          ),
-        ));
-      }
+        } else if (node.type === "logic") {
+          fields.push(e(
+            "label",
+            { key: "op", className: "d32-flow-field" },
+            e("span", null, "逻辑运算"),
+            e(
+              "select",
+              { value: config.op ?? "and", onChange: (event) => updateConfig({ op: event.target.value }) },
+              Object.keys(FLOW_LOGIC_OPS).map((key) => e("option", { key: key, value: key }, FLOW_LOGIC_OPS[key])),
+            ),
+          ));
+        } else if (node.type === "map") {
+          fields.push(e(
+            "label",
+            { key: "scale", className: "d32-flow-field" },
+            e("span", null, "缩放 (×)"),
+            e("input", {
+              type: "number",
+              step: "any",
+              value: Number.isFinite(Number(config.scale)) ? String(config.scale) : "1",
+              onChange: (event) => {
+                const value = Number(event.target.value);
+                updateConfig({ scale: Number.isFinite(value) ? value : 1 });
+              },
+            }),
+          ));
+          fields.push(e(
+            "label",
+            { key: "offset", className: "d32-flow-field" },
+            e("span", null, "偏移 (+)"),
+            e("input", {
+              type: "number",
+              step: "any",
+              value: Number.isFinite(Number(config.offset)) ? String(config.offset) : "0",
+              onChange: (event) => {
+                const value = Number(event.target.value);
+                updateConfig({ offset: Number.isFinite(value) ? value : 0 });
+              },
+            }),
+          ));
+        } else if (node.type === "filter") {
+          fields.push(e(
+            "label",
+            { key: "alpha", className: "d32-flow-field" },
+            e("span", null, "平滑系数 alpha (0.01–1)"),
+            e("input", {
+              type: "number",
+              min: "0.01",
+              max: "1",
+              step: "0.05",
+              value: Number.isFinite(Number(config.alpha)) ? String(config.alpha) : "0.2",
+              onChange: (event) => {
+                const value = Number(event.target.value);
+                updateConfig({ alpha: Number.isFinite(value) ? Math.min(1, Math.max(0.01, value)) : 0.2 });
+              },
+            }),
+          ));
+        } else if (node.type === "limit") {
+          fields.push(e(
+            "label",
+            { key: "min", className: "d32-flow-field" },
+            e("span", null, "下限"),
+            e("input", {
+              type: "number",
+              step: "any",
+              value: Number.isFinite(Number(config.min)) ? String(config.min) : "0",
+              onChange: (event) => {
+                const value = Number(event.target.value);
+                updateConfig({ min: Number.isFinite(value) ? value : 0 });
+              },
+            }),
+          ));
+          fields.push(e(
+            "label",
+            { key: "max", className: "d32-flow-field" },
+            e("span", null, "上限"),
+            e("input", {
+              type: "number",
+              step: "any",
+              value: Number.isFinite(Number(config.max)) ? String(config.max) : "100",
+              onChange: (event) => {
+                const value = Number(event.target.value);
+                updateConfig({ max: Number.isFinite(value) ? value : 100 });
+              },
+            }),
+          ));
+        } else if (node.type === "func") {
+          fields.push(e(
+            "label",
+            { key: "op", className: "d32-flow-field" },
+            e("span", null, "函数"),
+            e(
+              "select",
+              { value: FLOW_FUNC_OPS[config.op] !== undefined ? config.op : "sin", onChange: (event) => updateConfig({ op: event.target.value }) },
+              Object.keys(FLOW_FUNC_OPS).map((key) => e("option", { key: key, value: key }, FLOW_FUNC_OPS[key])),
+            ),
+          ));
+          if (config.op === "clamp") {
+            fields.push(e(
+              "label",
+              { key: "funcMin", className: "d32-flow-field" },
+              e("span", null, "下限"),
+              e("input", {
+                type: "number",
+                step: "any",
+                value: Number.isFinite(Number(config.min)) ? String(config.min) : "0",
+                onChange: (event) => {
+                  const value = Number(event.target.value);
+                  updateConfig({ min: Number.isFinite(value) ? value : 0 });
+                },
+              }),
+            ));
+            fields.push(e(
+              "label",
+              { key: "funcMax", className: "d32-flow-field" },
+              e("span", null, "上限"),
+              e("input", {
+                type: "number",
+                step: "any",
+                value: Number.isFinite(Number(config.max)) ? String(config.max) : "100",
+                onChange: (event) => {
+                  const value = Number(event.target.value);
+                  updateConfig({ max: Number.isFinite(value) ? value : 100 });
+                },
+              }),
+            ));
+          }
+        } else if (node.type === "trigger") {
+          fields.push(e(
+            "label",
+            { key: "triggerModeNode", className: "d32-flow-field" },
+            e("span", null, "触发方向"),
+            e(
+              "select",
+              { value: config.mode === "falling" ? "falling" : "rising", onChange: (event) => updateConfig({ mode: event.target.value === "falling" ? "falling" : "rising" }) },
+              Object.keys(FLOW_TRIGGER_MODES).map((key) => e("option", { key: key, value: key }, FLOW_TRIGGER_MODES[key])),
+            ),
+          ));
+          fields.push(e(
+            "label",
+            { key: "triggerThresholdNode", className: "d32-flow-field" },
+            e("span", null, "阈值"),
+            e("input", {
+              type: "number",
+              step: "any",
+              value: Number.isFinite(Number(config.threshold)) ? String(config.threshold) : "0",
+              onChange: (event) => {
+                const value = Number(event.target.value);
+                updateConfig({ threshold: Number.isFinite(value) ? value : 0 });
+              },
+            }),
+          ));
+        }
       return e(
         "div",
         { className: "d32-flow-inspector" },
@@ -20115,6 +20492,7 @@ const FLOW_HEADER_H = 28;
                   || multiSelected.indexOf(node.id) >= 0,
                 state: result.values[node.id] ?? null,
                 history: result.histories[node.id] ?? [],
+                logs: result.logs?.[node.id] ?? [],
                 trigger: triggerStatus,
                 triggerIndex: triggerIndex,
                 symbolById: symbolById,
