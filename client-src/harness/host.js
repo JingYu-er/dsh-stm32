@@ -144,6 +144,7 @@ const monitorMock = (() => {
   };
   const status = () => ({
     state: state.mode,
+    mode: "direct",
     active: state.mode !== "idle",
     intervalMs: state.intervalMs,
     lastReadMs: 7,
@@ -155,6 +156,10 @@ const monitorMock = (() => {
     actualIntervalMs: state.intervalMs,
     dropped: 0,
     variables: state.variables,
+    armed: false,
+    trigger: null,
+    accessPort: 0,
+    targetName: "",
   });
   const nextSample = () => {
     state.seq += 1;
@@ -325,6 +330,12 @@ const answer = (url, requestBody) => {
     monitorMock.state.samples = [];
     monitorMock.state.seq = 0;
     return { ok: true, monitor: { status: monitorMock.status() } };
+  }
+  if (path === "/monitor/probe-test") {
+    return {
+      ok: true,
+      probeTest: { ok: true, message: "OpenOCD Tcl 已就绪", target: "harness.mock", elapsedMs: 12 },
+    };
   }
   if (path === "/debug/backends") {
     return {

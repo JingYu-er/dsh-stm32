@@ -2265,3 +2265,16 @@ test("S425：Monitor 增加探针配置、ELF 配置与变量组配置节点", (
   assert.ok(client.includes("变量节点「"), "变量组缺少变量时给出明确提示");
   assert.ok(client.includes("d32-flow-node-badge"), "配置节点有配置标记");
 });
+
+test("S426：Monitor 支持触发、快照、多核访问端口与探针连接测试", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('triggerMode: triggerMode'), "变量组保存触发方式");
+  assert.ok(client.includes('triggerThreshold: Number.isFinite(threshold) ? threshold : 0'), "变量组保存触发阈值");
+  assert.ok(client.includes('mode: source.mode === "snapshot" ? "snapshot" : "direct"'), "变量组保存采集模式");
+  assert.ok(client.includes("上升沿：前值 < 阈值且当前值 ≥ 阈值"), "触发边沿语义有说明");
+  assert.ok(client.includes("快照读取会在每次采样时短暂 halt 目标"), "快照模式说明");
+  assert.ok(client.includes('accessPort: Number.isInteger(port) && port >= 0 && port <= 255 ? port : 0'), "探针保存访问端口");
+  assert.ok(client.includes('targetName'), "探针保存目标核名称");
+  assert.ok(client.includes('monitor/probe-test'), "探针连接测试接口");
+  assert.ok(client.includes('testProbe: testProbe'), "useMonitor 暴露连接测试");
+});

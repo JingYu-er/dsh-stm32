@@ -567,6 +567,7 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/monitor/resume",
   WEB_API_PREFIX + "/monitor/stop",
   WEB_API_PREFIX + "/monitor/clear",
+  WEB_API_PREFIX + "/monitor/probe-test",
   WEB_API_PREFIX + "/watch-recording",
   WEB_API_PREFIX + "/watch-recording/start",
   WEB_API_PREFIX + "/watch-recording/stop",
@@ -1808,6 +1809,29 @@ export async function handleWebApi(input: {
     const backend = typeof parsed.value["backend"] === "string" && parsed.value["backend"] !== "" ? parsed.value["backend"] : undefined;
     const elfPath = typeof parsed.value["elfPath"] === "string" ? parsed.value["elfPath"].trim() : "";
     const configFile = typeof parsed.value["configFile"] === "string" ? parsed.value["configFile"].trim() : "";
+    const mode = parsed.value["mode"] === undefined ? "direct" : parsed.value["mode"];
+    if (mode !== "direct" && mode !== "snapshot") return fail(400, "mode 必须是 direct 或 snapshot");
+    const rawTrigger = parsed.value["trigger"];
+    let trigger: { variable: string; mode: "rising" | "falling"; threshold: number } | undefined;
+    if (rawTrigger !== undefined && rawTrigger !== null) {
+      if (typeof rawTrigger !== "object") return fail(400, "trigger 必须是对象");
+      const record = rawTrigger as Record<string, unknown>;
+      if (record["mode"] !== "rising" && record["mode"] !== "falling") {
+        return fail(400, "trigger.mode 必须是 rising 或 falling");
+      }
+      trigger = {
+        variable: typeof record["variable"] === "string" ? record["variable"] : "",
+        mode: record["mode"],
+        threshold: Number(record["threshold"]),
+      };
+    }
+    let accessPort: number | undefined;
+    if (parsed.value["accessPort"] !== undefined && parsed.value["accessPort"] !== null && parsed.value["accessPort"] !== "") {
+      const rawPort = Number(parsed.value["accessPort"]);
+      if (!Number.isInteger(rawPort) || rawPort < 0 || rawPort > 255) return fail(400, "accessPort 必须是 0–255 的整数");
+      accessPort = rawPort;
+    }
+    const targetName = typeof parsed.value["targetName"] === "string" ? parsed.value["targetName"].trim() : "";
     let adapterSpeed: number | undefined;
     if (parsed.value["adapterSpeed"] !== undefined && parsed.value["adapterSpeed"] !== null && parsed.value["adapterSpeed"] !== "") {
       const rawSpeed = Number(parsed.value["adapterSpeed"]);
@@ -1822,6 +1846,10 @@ export async function handleWebApi(input: {
       ...(elfPath === "" ? {} : { elfPath }),
       ...(configFile === "" ? {} : { configFile }),
       ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
+      mode,
+      ...(trigger === undefined ? {} : { trigger }),
+      ...(accessPort === undefined ? {} : { accessPort }),
+      ...(targetName === "" ? {} : { targetName }),
     });
     if (!started.ok) return fail(409, started.error);
     return ok({ monitor: { status: started.status } });
@@ -1837,6 +1865,37 @@ export async function handleWebApi(input: {
   }
   if (path === WEB_API_PREFIX + "/monitor/clear") {
     return ok({ monitor: { status: monitorService.clear() } });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/probe-test") {
+    const requested = typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"] : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
+    const configFile = typeof parsed.value["configFile"] === "string" ? parsed.value["configFile"].trim() : "";
+    let adapterSpeed: number | undefined;
+    if (parsed.value["adapterSpeed"] !== undefined && parsed.value["adapterSpeed"] !== null && parsed.value["adapterSpeed"] !== "") {
+      const rawSpeed = Number(parsed.value["adapterSpeed"]);
+      if (!Number.isFinite(rawSpeed) || rawSpeed <= 0) return fail(400, "adapterSpeed 必须是正数（kHz）");
+      adapterSpeed = rawSpeed;
+    }
+    let accessPort: number | undefined;
+    if (parsed.value["accessPort"] !== undefined && parsed.value["accessPort"] !== null && parsed.value["accessPort"] !== "") {
+      const rawPort = Number(parsed.value["accessPort"]);
+      if (!Number.isInteger(rawPort) || rawPort < 0 || rawPort > 255) return fail(400, "accessPort 必须是 0–255 的整数");
+      accessPort = rawPort;
+    }
+    const targetName = typeof parsed.value["targetName"] === "string" ? parsed.value["targetName"].trim() : "";
+    const elfPath = typeof parsed.value["elfPath"] === "string" ? parsed.value["elfPath"].trim() : "";
+    const result = await monitorService.testConnection({
+      projectDir,
+      variables: [],
+      ...(configFile === "" ? {} : { configFile }),
+      ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
+      ...(accessPort === undefined ? {} : { accessPort }),
+      ...(targetName === "" ? {} : { targetName }),
+      ...(elfPath === "" ? {} : { elfPath }),
+    });
+    return ok({ probeTest: result });
   }
   if (path === WEB_API_PREFIX + "/debug/touch") {
     // 续租：只重置空闲计时，总时长上限不变（面板轮询不该无限延长一次调试）。

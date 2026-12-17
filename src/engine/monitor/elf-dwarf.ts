@@ -185,7 +185,106 @@ export function parseElfSymbolsFromReadelf(text: string, pointerSize: 4 | 8): Mo
     }
   };
 
+  interface LeafSymbol {
+    suffix: string;
+    offset: number;
+    size: number;
+    typeName: string;
+    kind: "scalar" | "pointer";
+    scalarKind: MonitorScalarKind;
+  }
+
+  const MAX_LEAF_SYMBOLS = 4000;
+  const collectLeaves = (
+    typeOffset: number | null,
+    baseOffset: number,
+    suffix: string,
+    out: LeafSymbol[],
+    depth: number,
+    seen: Set<number>,
+    typeHint = "",
+  ): void => {
+    if (typeOffset === null || out.length >= MAX_LEAF_SYMBOLS || depth > 8 || seen.has(typeOffset)) return;
+    const die = byOffset.get(typeOffset);
+    if (die === undefined) return;
+    const nextSeen = new Set(seen);
+    nextSeen.add(typeOffset);
+    const tag = die.tag;
+    if (tag === "DW_TAG_typedef" || tag === "DW_TAG_const_type" || tag === "DW_TAG_volatile_type" || tag === "DW_TAG_restrict_type" || tag === "DW_TAG_atomic_type") {
+      const typedefName = tag === "DW_TAG_typedef" ? attributeName(die.attrs.get("DW_AT_name")) : "";
+      collectLeaves(attributeOffset(die.attrs.get("DW_AT_type")), baseOffset, suffix, out, depth, nextSeen, typedefName !== "" ? typedefName : typeHint);
+      return;
+    }
+    if (tag === "DW_TAG_base_type" || tag === "DW_TAG_enumeration_type" || tag === "DW_TAG_pointer_type") {
+      const description = describeType(typeOffset, seen);
+      if (description.scalarKind === undefined || description.size <= 0) return;
+      out.push({
+        suffix,
+        offset: baseOffset,
+        size: description.size,
+        typeName: tag === "DW_TAG_pointer_type" ? description.typeName : (typeHint !== "" ? typeHint : description.typeName),
+        kind: tag === "DW_TAG_pointer_type" ? "pointer" : "scalar",
+        scalarKind: description.scalarKind,
+      });
+      return;
+    }
+    if (tag === "DW_TAG_array_type") {
+      const elementOffset = attributeOffset(die.attrs.get("DW_AT_type"));
+      const element = describeType(elementOffset, nextSeen);
+      if (element.size <= 0) return;
+      const dimensions: number[] = [];
+      for (const child of die.children) {
+        if (child.tag !== "DW_TAG_subrange_type") continue;
+        const explicit = attributeNumber(child.attrs.get("DW_AT_count"));
+        const upper = attributeNumber(child.attrs.get("DW_AT_upper_bound"));
+        const count = explicit !== null ? Math.max(0, explicit) : upper !== null ? Math.max(0, upper + 1) : 0;
+        if (count > 0) dimensions.push(count);
+      }
+      if (dimensions.length === 0) {
+        const byteSize = attributeNumber(die.attrs.get("DW_AT_byte_size"));
+        if (byteSize !== null && byteSize > 0) dimensions.push(Math.floor(byteSize / element.size));
+      }
+      if (dimensions.length === 0) return;
+      let total = 1;
+      for (const dimension of dimensions) {
+        if (total > MAX_LEAF_SYMBOLS || dimension > MAX_LEAF_SYMBOLS) return;
+        total *= dimension;
+      }
+      const limit = Math.min(total, MAX_LEAF_SYMBOLS - out.length);
+      for (let linear = 0; linear < limit; linear += 1) {
+        let remainder = linear;
+        const indices: number[] = new Array(dimensions.length).fill(0);
+        for (let index = dimensions.length - 1; index >= 0; index -= 1) {
+          const dimension = dimensions[index] ?? 1;
+          indices[index] = remainder % dimension;
+          remainder = Math.floor(remainder / dimension);
+        }
+        const part = indices.map((index) => "[" + String(index) + "]").join("");
+        collectLeaves(elementOffset, baseOffset + linear * element.size, suffix + part, out, depth + 1, nextSeen);
+      }
+      return;
+    }
+    if (tag === "DW_TAG_structure_type" || tag === "DW_TAG_union_type" || tag === "DW_TAG_class_type") {
+      for (const child of die.children) {
+        if (child.tag !== "DW_TAG_member") continue;
+        const memberName = attributeName(child.attrs.get("DW_AT_name"));
+        if (memberName === "") continue;
+        if (child.attrs.has("DW_AT_bit_size") || child.attrs.has("DW_AT_bit_offset")) continue;
+        const location = child.attrs.get("DW_AT_data_member_location") ?? "";
+        let memberOffset = attributeNumber(location);
+        if (memberOffset === null) {
+          const expression = /DW_OP_plus_uconst:\s*([0-9a-fA-F]+)/u.exec(location);
+          if (expression !== null) memberOffset = Number.parseInt(expression[1] ?? "", 16);
+        }
+        if (memberOffset === null) memberOffset = 0;
+        const memberType = attributeOffset(child.attrs.get("DW_AT_type"));
+        collectLeaves(memberType, baseOffset + memberOffset, suffix + "." + memberName, out, depth + 1, nextSeen);
+      }
+    }
+  };
+
   const found: MonitorSymbol[] = [];
+  const rootEntries: Array<{ symbol: MonitorSymbol; typeOffset: number | null; declLine: number | null }> = [];
   const nameCount = new Map<string, number>();
   const seen = new Set<string>();
   for (const die of all) {
@@ -197,7 +296,8 @@ export function parseElfSymbolsFromReadelf(text: string, pointerSize: 4 | 8): Mo
     if (addressMatch === null) continue;
     const address = Number.parseInt(addressMatch[1] ?? "", 16);
     if (!Number.isFinite(address)) continue;
-    const description = describeType(attributeOffset(die.attrs.get("DW_AT_type")));
+    const typeOffset = attributeOffset(die.attrs.get("DW_AT_type"));
+    const description = describeType(typeOffset);
     if (description.size <= 0 || description.kind === "unknown") continue;
     const addressHex = "0x" + address.toString(16).padStart(pointerSize * 2, "0");
     const key = name + "@" + addressHex;
@@ -206,7 +306,7 @@ export function parseElfSymbolsFromReadelf(text: string, pointerSize: 4 | 8): Mo
     nameCount.set(name, (nameCount.get(name) ?? 0) + 1);
     const declLine = attributeNumber(die.attrs.get("DW_AT_decl_line"));
     const selectable = (description.kind === "scalar" || description.kind === "pointer") && description.scalarKind !== undefined;
-    found.push({
+    const symbol: MonitorSymbol = {
       id: "",
       name,
       address,
@@ -217,13 +317,38 @@ export function parseElfSymbolsFromReadelf(text: string, pointerSize: 4 | 8): Mo
       ...(description.scalarKind === undefined ? {} : { scalarKind: description.scalarKind }),
       selectable,
       ...(declLine === null ? {} : { declLine }),
-    });
+    };
+    found.push(symbol);
+    rootEntries.push({ symbol, typeOffset, declLine });
   }
   for (const symbol of found) {
     const duplicate = (nameCount.get(symbol.name) ?? 0) > 1;
     symbol.id = duplicate ? symbol.name + "@" + symbol.addressHex : symbol.name;
     if (duplicate) symbol.name = symbol.name + "@" + symbol.addressHex.slice(-6);
   }
+  const expanded: MonitorSymbol[] = [];
+  for (const root of rootEntries) {
+    const description = describeType(root.typeOffset);
+    if (description.kind !== "array" && description.kind !== "struct") continue;
+    const leaves: LeafSymbol[] = [];
+    collectLeaves(root.typeOffset, root.symbol.address, "", leaves, 0, new Set());
+    for (const leaf of leaves) {
+      const address = leaf.offset;
+      expanded.push({
+        id: root.symbol.id + leaf.suffix,
+        name: root.symbol.name + leaf.suffix,
+        address,
+        addressHex: "0x" + address.toString(16).padStart(pointerSize * 2, "0"),
+        size: leaf.size,
+        typeName: leaf.typeName,
+        kind: leaf.kind,
+        scalarKind: leaf.scalarKind,
+        selectable: true,
+        ...(root.declLine === null ? {} : { declLine: root.declLine }),
+      });
+    }
+  }
+  found.push(...expanded);
   found.sort((left, right) => left.address - right.address || left.name.localeCompare(right.name));
   return found;
 }

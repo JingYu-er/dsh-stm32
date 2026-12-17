@@ -16899,9 +16899,12 @@ function installLspUi(view, api, propsRef, note) {
       const source = extra !== null && typeof extra === "object" ? extra : {};
       if (type === "probe") {
         const speed = Number(source.adapterSpeed);
+        const port = Number(source.accessPort);
         return {
           configFile: typeof source.configFile === "string" ? source.configFile.trim() : "",
           adapterSpeed: Number.isFinite(speed) && speed > 0 ? Math.round(speed) : 0,
+          accessPort: Number.isInteger(port) && port >= 0 && port <= 255 ? port : 0,
+          targetName: typeof source.targetName === "string" ? source.targetName.trim() : "",
         };
       }
       if (type === "elf") {
@@ -16917,10 +16920,16 @@ function installLspUi(view, api, propsRef, note) {
           }
         }
         const interval = Number(source.intervalMs);
+        const threshold = Number(source.triggerThreshold);
+        const triggerMode = source.triggerMode === "rising" || source.triggerMode === "falling" ? source.triggerMode : "off";
         return {
           name: typeof source.name === "string" ? source.name : "",
           intervalMs: Number.isFinite(interval) ? Math.min(60000, Math.max(50, Math.round(interval))) : 200,
           variables: variables,
+          mode: source.mode === "snapshot" ? "snapshot" : "direct",
+          triggerMode: triggerMode,
+          triggerVariable: typeof source.triggerVariable === "string" ? source.triggerVariable.trim() : "",
+          triggerThreshold: Number.isFinite(threshold) ? threshold : 0,
         };
       }
       if (type === "variable") return { symbolId: typeof source.symbolId === "string" ? source.symbolId : "" };
@@ -17076,6 +17085,18 @@ function installLspUi(view, api, propsRef, note) {
           if (symbol === undefined) return "变量组引用的变量不在当前 ELF：" + symbolId;
           if (symbol.selectable !== true) return "变量「" + symbol.name + "」暂不支持采样";
         }
+        const triggerMode = groupNode.config?.triggerMode === "rising" || groupNode.config?.triggerMode === "falling"
+          ? groupNode.config.triggerMode
+          : "off";
+        if (triggerMode !== "off") {
+          const triggerVariable = String(groupNode.config?.triggerVariable ?? "").trim();
+          if (triggerVariable === "") return "变量组配置了触发，但未选择触发变量";
+          if (groupVars.indexOf(triggerVariable) < 0) return "触发变量必须先在变量组中勾选";
+          const triggerSymbol = byId.get(triggerVariable);
+          if (triggerSymbol === undefined) return "触发变量不在当前 ELF：" + triggerVariable;
+          if (triggerSymbol.selectable !== true) return "触发变量「" + triggerSymbol.name + "」暂不支持采样";
+          if (!Number.isFinite(Number(groupNode.config?.triggerThreshold))) return "触发阈值必须是数字";
+        }
       }
       for (const node of variableNodes) {
         const symbolId = String(node.config?.symbolId ?? "");
@@ -17146,11 +17167,23 @@ function installLspUi(view, api, propsRef, note) {
       const elf = flowElfNode(flow);
       const group = flowGroupNode(flow);
       const speed = Number(probe?.config?.adapterSpeed);
+      const port = Number(probe?.config?.accessPort);
+      const triggerMode = group?.config?.triggerMode === "rising" || group?.config?.triggerMode === "falling"
+        ? group.config.triggerMode
+        : "off";
+      const triggerVariable = typeof group?.config?.triggerVariable === "string" ? group.config.triggerVariable.trim() : "";
+      const triggerThreshold = Number(group?.config?.triggerThreshold);
       return {
         elfPath: typeof elf?.config?.elfPath === "string" ? elf.config.elfPath.trim() : "",
         configFile: typeof probe?.config?.configFile === "string" ? probe.config.configFile.trim() : "",
         adapterSpeed: Number.isFinite(speed) && speed > 0 ? speed : 0,
+        accessPort: probe === undefined ? null : (Number.isInteger(port) && port >= 0 && port <= 255 ? port : 0),
+        targetName: typeof probe?.config?.targetName === "string" ? probe.config.targetName.trim() : "",
         intervalMs: group === undefined ? undefined : flowIntervalValue(group.config?.intervalMs),
+        mode: group?.config?.mode === "snapshot" ? "snapshot" : "direct",
+        trigger: triggerMode !== "off" && triggerVariable !== "" && Number.isFinite(triggerThreshold)
+          ? { variable: triggerVariable, mode: triggerMode, threshold: triggerThreshold }
+          : null,
       };
     }
 
@@ -17356,9 +17389,9 @@ function installLspUi(view, api, propsRef, note) {
         edges.push(edge);
       };
       const groupVariables = symbolId === "" ? [] : [symbolId];
-      add("probe", 48, 48, { config: { configFile: "", adapterSpeed: 0 } });
+      add("probe", 48, 48, { config: { configFile: "", adapterSpeed: 0, accessPort: 0, targetName: "" } });
       add("elf", 304, 48, { config: { elfPath: "" } });
-      add("group", 560, 48, { config: { name: "变量组 1", intervalMs: 200, variables: groupVariables } });
+      add("group", 560, 48, { config: { name: "变量组 1", intervalMs: 200, variables: groupVariables, mode: "direct", triggerMode: "off", triggerVariable: "", triggerThreshold: 0 } });
       if (kind === "threshold") {
         const source = add("variable", 48, 230, { config: { symbolId } });
         const limit = add("constant", 48, 410, { config: { value: 100 } });
@@ -17496,6 +17529,19 @@ function installLspUi(view, api, propsRef, note) {
         const useIntervalMs = Number.isFinite(optionInterval) && optionInterval >= 50
           ? Math.min(60000, Math.round(optionInterval))
           : intervalRef.current;
+        const useMode = options.mode === "snapshot" ? "snapshot" : "direct";
+        const useTrigger = options.trigger !== null && typeof options.trigger === "object"
+          && (options.trigger.mode === "rising" || options.trigger.mode === "falling")
+          && typeof options.trigger.variable === "string" && options.trigger.variable.trim() !== ""
+          && Number.isFinite(Number(options.trigger.threshold))
+          ? { variable: options.trigger.variable.trim(), mode: options.trigger.mode, threshold: Number(options.trigger.threshold) }
+          : null;
+        const rawPort = options.accessPort;
+        const portNumber = Number(rawPort);
+        const useAccessPort = rawPort !== undefined && rawPort !== null && rawPort !== "" && Number.isInteger(portNumber) && portNumber >= 0 && portNumber <= 255
+          ? portNumber
+          : null;
+        const useTargetName = typeof options.targetName === "string" ? options.targetName.trim() : "";
         setError("");
         setSamples([]);
         sinceRef.current = 0;
@@ -17506,6 +17552,10 @@ function installLspUi(view, api, propsRef, note) {
           ...(useElfPath === "" ? {} : { elfPath: useElfPath }),
           ...(useConfigFile === "" ? {} : { configFile: useConfigFile }),
           ...(useAdapterSpeed > 0 ? { adapterSpeed: useAdapterSpeed } : {}),
+          mode: useMode,
+          ...(useTrigger === null ? {} : { trigger: useTrigger }),
+          ...(useAccessPort === null ? {} : { accessPort: useAccessPort }),
+          ...(useTargetName === "" ? {} : { targetName: useTargetName }),
         });
         if (!result.ok) {
           setError(result.error);
@@ -17514,6 +17564,32 @@ function installLspUi(view, api, propsRef, note) {
         setStatus(result.value.monitor?.status ?? null);
         setPollKick((value) => value + 1);
         return true;
+      }, [projectDir, elfPath, configFile, adapterSpeed]);
+      const testProbe = useCallback(async (options) => {
+        const opt = options !== null && typeof options === "object" ? options : {};
+        const useElfPath = typeof opt.elfPath === "string" && opt.elfPath.trim() !== "" ? opt.elfPath.trim() : elfPath;
+        const useConfigFile = typeof opt.configFile === "string" ? opt.configFile.trim() : configFile;
+        const optionSpeed = Number(opt.adapterSpeed);
+        const useAdapterSpeed = Number.isFinite(optionSpeed) && optionSpeed > 0 ? optionSpeed : adapterSpeed;
+        const rawPort = opt.accessPort;
+        const portNumber = Number(rawPort);
+        const useAccessPort = rawPort !== undefined && rawPort !== null && rawPort !== "" && Number.isInteger(portNumber) && portNumber >= 0 && portNumber <= 255
+          ? portNumber
+          : null;
+        const useTargetName = typeof opt.targetName === "string" ? opt.targetName.trim() : "";
+        const result = await callApi("POST", "monitor/probe-test", {
+          projectDir,
+          ...(useElfPath === "" ? {} : { elfPath: useElfPath }),
+          ...(useConfigFile === "" ? {} : { configFile: useConfigFile }),
+          ...(useAdapterSpeed > 0 ? { adapterSpeed: useAdapterSpeed } : {}),
+          ...(useAccessPort === null ? {} : { accessPort: useAccessPort }),
+          ...(useTargetName === "" ? {} : { targetName: useTargetName }),
+        });
+        if (!result.ok) return { ok: false, message: result.error, target: "", elapsedMs: 0 };
+        const report = result.value?.probeTest;
+        return report !== null && typeof report === "object"
+          ? report
+          : { ok: false, message: "探针连接测试没有返回结果", target: "", elapsedMs: 0 };
       }, [projectDir, elfPath, configFile, adapterSpeed]);
       const action = useCallback(async (name) => {
         const result = await callApi("POST", "monitor/" + name, {});
@@ -17539,6 +17615,7 @@ function installLspUi(view, api, propsRef, note) {
         intervalMs: intervalMs,
         setIntervalMs: setIntervalMs,
         startWith: startWith,
+        testProbe: testProbe,
         pause: () => action("pause"),
         resume: () => action("resume"),
         stop: () => action("stop"),
@@ -17760,10 +17837,14 @@ function installLspUi(view, api, propsRef, note) {
       if (node.type === "probe") {
         const speed = Number(node.config?.adapterSpeed);
         const configFile = typeof node.config?.configFile === "string" ? node.config.configFile.trim() : "";
+        const accessPort = Number(node.config?.accessPort);
+        const targetName = typeof node.config?.targetName === "string" ? node.config.targetName.trim() : "";
         preview = e(
           "div",
           { className: "d32-flow-node-preview", title: configFile === "" ? "自动使用工程 OpenOCD 配置" : configFile },
-          (configFile === "" ? "自动配置" : configFile.split(/[\\/]/u).pop()) + (Number.isFinite(speed) && speed > 0 ? " · " + String(Math.round(speed)) + " kHz" : ""),
+          (configFile === "" ? "自动配置" : configFile.split(/[\\/]/u).pop())
+            + (Number.isFinite(speed) && speed > 0 ? " · " + String(Math.round(speed)) + " kHz" : "")
+            + (targetName !== "" ? " · " + targetName : (Number.isInteger(accessPort) && accessPort > 0 ? " · AP" + String(accessPort) : "")),
         );
       } else if (node.type === "elf") {
         const raw = typeof node.config?.elfPath === "string" ? node.config.elfPath.trim() : "";
@@ -17780,10 +17861,12 @@ function installLspUi(view, api, propsRef, note) {
       } else if (node.type === "group") {
         const count = Array.isArray(node.config?.variables) ? node.config.variables.length : 0;
         const groupName = typeof node.config?.name === "string" && node.config.name.trim() !== "" ? node.config.name.trim() + " · " : "";
+        const modeTag = node.config?.mode === "snapshot" ? " · 快照" : "";
+        const triggerTag = node.config?.triggerMode === "rising" || node.config?.triggerMode === "falling" ? " · 触发" : "";
         preview = e(
           "div",
           { className: "d32-flow-node-preview", title: groupName + String(count) + " 个变量" },
-          groupName + String(count) + " 个变量 · " + String(flowIntervalValue(node.config?.intervalMs)) + " ms",
+          groupName + String(count) + " 个变量 · " + String(flowIntervalValue(node.config?.intervalMs)) + " ms" + modeTag + triggerTag,
         );
       } else if (node.type === "variable") {
         preview = e(
@@ -17871,6 +17954,8 @@ function installLspUi(view, api, propsRef, note) {
       const flow = props.flow;
       const selected = flow.selected;
       const [groupFilter, setGroupFilter] = React.useState("");
+      const [probeNotice, setProbeNotice] = React.useState(null);
+      const [probeBusy, setProbeBusy] = React.useState(false);
       const node = selected !== null && selected.kind === "node" ? flow.flow.nodes.find((item) => item.id === selected.id) : undefined;
       const edge = selected !== null && selected.kind === "edge" ? flow.flow.edges.find((item) => item.id === selected.id) : undefined;
       if (node === undefined && edge === undefined) {
@@ -17906,6 +17991,7 @@ function installLspUi(view, api, propsRef, note) {
       const config = node.config ?? {};
       const updateConfig = (patch) => flow.updateConfig(node.id, patch);
       const fields = [];
+      const active = props.monitor.status !== null && props.monitor.status !== undefined && props.monitor.status.active === true;
       if (node.type === "variable") {
         fields.push(e(
           "label",
@@ -17929,6 +18015,7 @@ function installLspUi(view, api, propsRef, note) {
         }
       } else if (node.type === "probe") {
         const speed = Number(config.adapterSpeed);
+        const accessPort = Number(config.accessPort);
         fields.push(e(
           "label",
           { key: "configFile", className: "d32-flow-field" },
@@ -17957,7 +18044,65 @@ function installLspUi(view, api, propsRef, note) {
             },
           }),
         ));
-        fields.push(e("div", { key: "probe-note", className: "d32-flow-hint" }, "当前后端：OpenOCD Tcl；配置路径相对程序目录解析，留空自动查找工程 openocd.cfg 与探针。"));
+        fields.push(e(
+          "label",
+          { key: "accessPort", className: "d32-flow-field" },
+          e("span", null, "访问端口 / AP 编号"),
+          e("input", {
+            type: "number",
+            min: "0",
+            max: "255",
+            step: "1",
+            value: Number.isInteger(accessPort) && accessPort >= 0 && accessPort <= 255 ? String(accessPort) : "0",
+            placeholder: "0",
+            onChange: (event) => {
+              const raw = event.target.value.trim();
+              const next = Number(raw);
+              updateConfig({ accessPort: raw === "" || !Number.isInteger(next) || next < 0 || next > 255 ? 0 : next });
+            },
+          }),
+        ));
+        fields.push(e(
+          "label",
+          { key: "targetName", className: "d32-flow-field" },
+          e("span", null, "目标核名称（可选）"),
+          e("input", {
+            type: "text",
+            value: typeof config.targetName === "string" ? config.targetName : "",
+            placeholder: "如 stm32h7x.cpu1；留空按访问端口匹配",
+            onChange: (event) => updateConfig({ targetName: event.target.value }),
+          }),
+        ));
+        fields.push(e("div", { key: "probe-note", className: "d32-flow-hint" }, "当前后端：OpenOCD Tcl；配置路径相对程序目录解析，留空自动查找工程 openocd.cfg 与探针。多核目标优先按目标核名称选择，其次按访问端口匹配 target 的 AP 编号。"));
+        fields.push(e(
+          "div",
+          { key: "probe-test", className: "d32-flow-inspector-actions" },
+          e("button", {
+            type: "button",
+            className: "d32-btn",
+            style: MONITOR_BUTTON,
+            disabled: probeBusy || active,
+            title: active ? "先停止 Monitor 再测试探针连接" : "启动临时 OpenOCD 会话测试探针连接",
+            onClick: async () => {
+              if (probeBusy) return;
+              setProbeBusy(true);
+              setProbeNotice("正在测试探针连接…");
+              try {
+                const result = await props.monitor.testProbe(flowMonitorConfig(flow.flow));
+                setProbeNotice(result?.ok === true
+                  ? "连接成功 · " + (result.message || "OpenOCD Tcl 已就绪") + (result.target ? " · " + result.target : "")
+                  : "连接失败 · " + (result?.message || "未知错误"));
+              } catch (error) {
+                setProbeNotice("连接失败 · " + describeError(error));
+              } finally {
+                setProbeBusy(false);
+              }
+            },
+          }, probeBusy ? "测试中…" : "测试连接"),
+        ));
+        if (probeNotice !== null && probeNotice !== "") {
+          fields.push(e("div", { key: "probe-result", className: "d32-flow-hint", style: { color: probeNotice.startsWith("连接失败") ? "var(--d32-err)" : "var(--d32-text-2)" } }, probeNotice));
+        }
       } else if (node.type === "elf") {
         fields.push(e(
           "label",
@@ -18023,6 +18168,78 @@ function installLspUi(view, api, propsRef, note) {
             onChange: (event) => updateConfig({ intervalMs: flowIntervalValue(event.target.value) }),
           }),
         ));
+        fields.push(e(
+          "label",
+          { key: "acquisitionMode", className: "d32-flow-field" },
+          e("span", null, "采集模式"),
+          e(
+            "select",
+            {
+              value: config.mode === "snapshot" ? "snapshot" : "direct",
+              onChange: (event) => updateConfig({ mode: event.target.value === "snapshot" ? "snapshot" : "direct" }),
+            },
+            e("option", { value: "direct" }, "直接读取（非侵入）"),
+            e("option", { value: "snapshot" }, "快照读取（短暂暂停目标）"),
+          ),
+        ));
+        const triggerMode = config.triggerMode === "rising" || config.triggerMode === "falling" ? config.triggerMode : "off";
+        fields.push(e(
+          "label",
+          { key: "triggerMode", className: "d32-flow-field" },
+          e("span", null, "触发方式"),
+          e(
+            "select",
+            {
+              value: triggerMode,
+              onChange: (event) => updateConfig({ triggerMode: event.target.value }),
+            },
+            e("option", { value: "off" }, "关闭（立即开始采集）"),
+            e("option", { value: "rising" }, "上升沿触发"),
+            e("option", { value: "falling" }, "下降沿触发"),
+          ),
+        ));
+        if (triggerMode !== "off") {
+          const triggerVariable = typeof config.triggerVariable === "string" ? config.triggerVariable : "";
+          const triggerChoices = groupVars.slice();
+          if (triggerVariable !== "" && triggerChoices.indexOf(triggerVariable) < 0) triggerChoices.push(triggerVariable);
+          const symbolName = (id) => {
+            const found = (props.monitor.image?.symbols ?? []).find((symbol) => symbol.id === id);
+            return found === undefined ? id : found.name;
+          };
+          fields.push(e(
+            "label",
+            { key: "triggerVariable", className: "d32-flow-field" },
+            e("span", null, "触发变量"),
+            e(
+              "select",
+              {
+                value: triggerVariable,
+                onChange: (event) => updateConfig({ triggerVariable: event.target.value }),
+              },
+              [e("option", { key: "__empty", value: "" }, "选择变量…")].concat(
+                triggerChoices.map((id) => e("option", { key: id, value: id }, symbolName(id))),
+              ),
+            ),
+          ));
+          fields.push(e(
+            "label",
+            { key: "triggerThreshold", className: "d32-flow-field" },
+            e("span", null, "触发阈值"),
+            e("input", {
+              type: "number",
+              step: "any",
+              value: Number.isFinite(Number(config.triggerThreshold)) ? String(config.triggerThreshold) : "0",
+              onChange: (event) => {
+                const value = Number(event.target.value);
+                updateConfig({ triggerThreshold: Number.isFinite(value) ? value : 0 });
+              },
+            }),
+          ));
+          fields.push(e("div", { key: "trigger-note", className: "d32-flow-hint" }, "上升沿：前值 < 阈值且当前值 ≥ 阈值；下降沿：前值 > 阈值且当前值 ≤ 阈值。触发变量必须先在变量组中勾选。"));
+        }
+        if (config.mode === "snapshot") {
+          fields.push(e("div", { key: "snapshot-note", className: "d32-flow-hint" }, "快照读取会在每次采样时短暂 halt 目标、批量读取后 resume；不复用 ST 的 Snapshot FW，也不需要 Header 地址。"));
+        }
         fields.push(e(
           "div",
           { key: "group-search", className: "d32-flow-field" },
@@ -18179,6 +18396,7 @@ function installLspUi(view, api, propsRef, note) {
       const active = state !== "idle";
       const running = state === "running";
       const paused = state === "paused";
+      const armed = running && status !== null && status.armed === true;
       const groupNode = flowGroupNode(flow.flow);
       const intervalValue = groupNode === undefined ? monitor.intervalMs : flowIntervalValue(groupNode.config?.intervalMs);
       const intervalOptions = MONITOR_INTERVAL_OPTIONS.indexOf(intervalValue) >= 0
@@ -18221,7 +18439,7 @@ function installLspUi(view, api, propsRef, note) {
           { className: "d32-monitor-side-row" },
           e("span", { className: "d32-monitor-status" },
             e("span", { className: "d32-monitor-dot", "data-on": running ? "1" : "0", "data-paused": paused ? "1" : "0" }),
-            running ? "运行中" : paused ? "已暂停" : "未开始",
+            running ? (armed ? "等待触发" : "运行中") : paused ? "已暂停" : "未开始",
           ),
           e("span", { style: { flex: "1 1 auto" } }),
           e("button", {
@@ -18366,13 +18584,17 @@ function installLspUi(view, api, propsRef, note) {
                       },
                       e("span", { className: "d32-flow-var-main" },
                         e("span", { className: "d32-flow-var-name" }, symbol.name),
-                        e("span", { className: "d32-flow-var-meta" }, symbol.typeName + (symbol.selectable === true ? "" : " · 暂不支持采样")),
+                        e("span", { className: "d32-flow-var-meta" }, symbol.typeName + (symbol.selectable === true
+                          ? ""
+                          : (symbol.kind === "array" || symbol.kind === "struct" ? " · 已展开为标量成员" : " · 暂不支持采样"))),
                       ),
                       e("button", {
                         type: "button",
                         className: "d32-flow-var-add",
                         disabled: symbol.selectable !== true,
-                        title: symbol.selectable === true ? "添加变量读取节点" : "该变量类型暂不支持采样",
+                        title: symbol.selectable === true
+                          ? "添加变量读取节点"
+                          : (symbol.kind === "array" || symbol.kind === "struct" ? "请选择下面展开的标量成员" : "该变量类型暂不支持采样"),
                         "aria-label": "添加变量读取节点 " + symbol.name,
                         onClick: () => flow.addNode("variable", { symbolId: symbol.id }),
                       }, "+"),
@@ -18382,7 +18604,7 @@ function installLspUi(view, api, propsRef, note) {
         e(
           "div",
           { className: "d32-flow-hint" },
-          "变量来自当前 ELF 的全局变量；仅标量、枚举、指针可接入流程。运行前至少需要一个已绑定变量的变量读取节点。",
+          "变量来自当前 ELF 的全局变量；标量、枚举、指针可直接接入，数组和结构体会展开为标量成员。运行前至少需要一个已绑定变量的变量读取节点。",
         ),
       );
     }
@@ -18565,7 +18787,9 @@ function installLspUi(view, api, propsRef, note) {
         setNotice("");
       };
       const state = monitor.status !== null && typeof monitor.status.state === "string" ? monitor.status.state : "idle";
-      const stateText = state === "running" ? "运行中" : state === "paused" ? "已暂停" : "未开始";
+      const stateText = state === "running"
+        ? (monitor.status !== null && monitor.status.armed === true ? "等待触发" : "运行中")
+        : state === "paused" ? "已暂停" : "未开始";
       const elfName = image !== null && typeof image.elfPath === "string" ? image.elfPath.split(/[\\/]/u).pop() : "";
       const edgesSvg = [];
       for (const edge of flow.flow.edges) {
@@ -18705,7 +18929,12 @@ function installLspUi(view, api, propsRef, note) {
               ].map((text, index) => e("span", { key: "flow-foot-" + String(index) }, text))
             : [e("span", { key: "flow-foot-idle" }, "未运行")],
           e("span", { style: { flex: "1 1 auto" } }),
-          e("span", { key: "flow-foot-note" }, "非侵入读取 · 不暂停目标 · Delete 删除选中"),
+          e("span", { key: "flow-foot-note" },
+            (monitor.status !== null && monitor.status.mode === "snapshot" ? "快照读取 · 读取时短暂暂停目标" : "非侵入读取 · 不暂停目标")
+            + (monitor.status !== null && typeof monitor.status.targetName === "string" && monitor.status.targetName !== ""
+              ? " · 目标 " + monitor.status.targetName
+              : "")
+            + " · Delete 删除选中"),
         ),
       );
     }

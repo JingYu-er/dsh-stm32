@@ -13,6 +13,18 @@ export type MonitorScalarKind = "u8" | "i8" | "u16" | "i16" | "u32" | "i32" | "u
 
 export type MonitorSymbolKind = "scalar" | "pointer" | "array" | "struct" | "unknown";
 
+export type MonitorAcquisitionMode = "direct" | "snapshot";
+
+export type MonitorTriggerMode = "rising" | "falling";
+
+export interface MonitorTrigger {
+  /** 触发变量的符号 id。 */
+  variable: string;
+  /** 上升沿：前值 < 阈值且当前值 >= 阈值；下降沿：前值 > 阈值且当前值 <= 阈值。 */
+  mode: MonitorTriggerMode;
+  threshold: number;
+}
+
 export interface MonitorSymbol {
   /** 变量在 ELF 内的唯一展示 id；普通变量就是变量名，重名时追加 @地址。 */
   id: string;
@@ -23,7 +35,7 @@ export interface MonitorSymbol {
   typeName: string;
   kind: MonitorSymbolKind;
   scalarKind?: MonitorScalarKind;
-  /** 标量与指针可直接采样；数组/结构体先保留在变量表里，后续扩展成员与元素监视。 */
+  /** 标量与指针可直接采样；数组/结构体容器保留展示，成员会展开为独立标量符号。 */
   selectable: boolean;
   declLine?: number;
 }
@@ -63,6 +75,8 @@ export interface MonitorConnection {
   target: string;
   readMemory(address: number, size: number, signal?: AbortSignal): Promise<Buffer>;
   readRegions(regions: readonly MonitorMemoryRegion[], signal?: AbortSignal): Promise<Map<string, Buffer>>;
+  /** 可选：快照读取（OpenOCD 后端会短暂 halt 目标、读取后 resume）。缺省回退到 readRegions。 */
+  readSnapshotRegions?(regions: readonly MonitorMemoryRegion[], signal?: AbortSignal): Promise<Map<string, Buffer>>;
   writeMemory?(address: number, data: Buffer, signal?: AbortSignal): Promise<void>;
   isAlive(): boolean;
   close(): Promise<void>;
@@ -77,6 +91,10 @@ export interface MonitorOpenContext {
   configFile?: string;
   /** 可选：覆盖适配器时钟（kHz）；缺省沿用 OpenOCD 配置。 */
   adapterSpeed?: number;
+  /** 可选：多核目标的访问端口/AP 编号；0 表示 AP0，按 OpenOCD target 的 -ap-num 匹配。 */
+  accessPort?: number;
+  /** 可选：直接指定 OpenOCD target 名称（例如 stm32h7x.cpu1），优先于 accessPort。 */
+  targetName?: string;
   signal?: AbortSignal;
 }
 
@@ -109,6 +127,7 @@ export interface MonitorStatus {
   running: boolean;
   paused: boolean;
   state: "idle" | "running" | "paused";
+  mode: MonitorAcquisitionMode;
   provider: string;
   backend: string;
   target: string;
@@ -130,10 +149,18 @@ export interface MonitorStatus {
   actualIntervalMs: number;
   lastError: string;
   note: string;
+  /** 是否正在等待触发条件（仅在配置了触发时可能为 true）。 */
+  armed: boolean;
+  /** 当前触发配置与状态；未配置触发时为 null。 */
+  trigger: (MonitorTrigger & { armed: boolean; triggeredAt: number }) | null;
+  accessPort: number | null;
+  targetName: string;
   capabilities: {
     nonIntrusive: boolean;
     write: boolean;
     trigger: boolean;
+    snapshot: boolean;
+    multiCore: boolean;
   };
 }
 
@@ -147,6 +174,14 @@ export interface MonitorStartRequest {
   configFile?: string;
   /** 可选：适配器时钟（kHz）。 */
   adapterSpeed?: number;
+  /** 采集模式：direct 非侵入普通读取；snapshot 快照读取（OpenOCD 下会短暂 halt 后 resume）。缺省 direct。 */
+  mode?: MonitorAcquisitionMode;
+  /** 可选：触发开始采集。 */
+  trigger?: MonitorTrigger;
+  /** 可选：多核访问端口（AP 编号）。 */
+  accessPort?: number;
+  /** 可选：OpenOCD target 名称。 */
+  targetName?: string;
   /** 可选：指定变量提供器/内存后端，缺省使用当前默认 ELF/DWARF 与 OpenOCD Tcl。 */
   provider?: string;
   backend?: string;

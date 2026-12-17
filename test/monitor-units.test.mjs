@@ -6,7 +6,13 @@ import { join } from "node:path";
 
 import { decodeMonitorValue } from "../lib/engine/monitor/decode.js";
 import { parseElfSymbolsFromReadelf } from "../lib/engine/monitor/elf-dwarf.js";
-import { buildMdbCommands, parseMdbReply } from "../lib/engine/monitor/openocd.js";
+import {
+  buildMdbCommands,
+  parseMdbReply,
+  parseTargetApNumber,
+  parseTargetNames,
+  targetNameForAccessPort,
+} from "../lib/engine/monitor/openocd.js";
 import {
   getMonitorBackend,
   getMonitorSymbolProvider,
@@ -86,6 +92,10 @@ test("M3：DWARF 变量表解析标量/数组/结构体/重名与声明行", () 
     " <2><10>: Abbrev Number: 10 (DW_TAG_structure_type)",
     "    <12>   DW_AT_name        : (indirect string, offset: 0x20): rtt_up_t",
     "    <13>   DW_AT_byte_size   : 72",
+    " <3><20>: Abbrev Number: 5 (DW_TAG_member)",
+    "    <21>   DW_AT_name        : up_buffer",
+    "    <22>   DW_AT_type        : <0x5>",
+    "    <23>   DW_AT_data_member_location: 8",
     " <2><11>: Abbrev Number: 11 (DW_TAG_variable)",
     "    <12>   DW_AT_name        : g_rtt",
     "    <13>   DW_AT_location    : 5 byte block: 3 64 00 00 20 \t(DW_OP_addr: 20000064)",
@@ -111,6 +121,11 @@ test("M3：DWARF 变量表解析标量/数组/结构体/重名与声明行", () 
   assert.equal(array.typeName, "uint32_t[4]");
   assert.equal(array.size, 16);
   assert.equal(array.selectable, false);
+  const arrayElements = symbols.filter((symbol) => symbol.id.startsWith("g_arr["));
+  assert.equal(arrayElements.length, 4, "数组要展开为 4 个标量成员");
+  assert.equal(arrayElements[0].addressHex, "0x2000049c");
+  assert.equal(arrayElements[0].selectable, true);
+  assert.equal(arrayElements[3].addressHex, "0x200004a8");
   const pointer = byName.get("g_ptr");
   assert.equal(pointer.kind, "pointer");
   assert.equal(pointer.typeName, "uint32_t *");
@@ -120,6 +135,11 @@ test("M3：DWARF 变量表解析标量/数组/结构体/重名与声明行", () 
   assert.equal(structure.typeName, "rtt_up_t");
   assert.equal(structure.size, 72);
   assert.equal(structure.selectable, false);
+  const member = symbols.find((symbol) => symbol.id === "g_rtt.up_buffer[0]");
+  assert.ok(member, "结构体里的数组成员要展开为标量");
+  assert.equal(member.addressHex, "0x2000006c");
+  assert.equal(member.selectable, true);
+  assert.equal(member.typeName, "uint32_t");
   const duplicates = symbols.filter((symbol) => symbol.name.startsWith("g_dup"));
   assert.equal(duplicates.length, 2);
   assert.notEqual(duplicates[0].id, duplicates[1].id, "同名不同地址要有唯一 id");
@@ -283,4 +303,192 @@ test("M5：Monitor 支持显式 ELF 路径并透传探针配置到后端", async
     await monitorService.stop("test cleanup");
     rmSync(projectDir, { recursive: true, force: true });
   }
+});
+
+test("M6：Monitor 上升沿/下降沿触发，触发前不记录、命中后从首个样本开始", async () => {
+  const projectDir = mkdtempSync(join(tmpdir(), "dsh-monitor-trigger-"));
+  let sequence = [];
+  let index = 0;
+  try {
+    mkdirSync(join(projectDir, "build", "Debug"), { recursive: true });
+    writeFileSync(join(projectDir, "CMakeLists.txt"), "cmake_minimum_required(VERSION 3.20)\n");
+    writeFileSync(join(projectDir, "build", "Debug", "CMakeCache.txt"), "CMAKE_PROJECT_NAME:STATIC=demo\n");
+    writeFileSync(join(projectDir, "build", "Debug", "demo.elf"), "fake elf");
+    registerMonitorSymbolProvider({
+      id: "test-provider-trigger",
+      label: "Test Trigger ELF",
+      async load(elfPath) {
+        return {
+          provider: "test-provider-trigger",
+          elfPath,
+          elfMtimeMs: 1,
+          elfSize: 8,
+          pointerSize: 4,
+          endian: "little",
+          symbols: [
+            { id: "g_trigger", name: "g_trigger", address: 0x20000000, addressHex: "0x20000000", size: 4, typeName: "uint32_t", kind: "scalar", scalarKind: "u32", selectable: true },
+          ],
+        };
+      },
+    });
+    registerMonitorBackend({
+      id: "test-backend-trigger",
+      label: "Test Trigger Backend",
+      async open() {
+        return {
+          backend: "test-backend-trigger",
+          target: projectDir,
+          async readMemory() { return Buffer.alloc(4); },
+          async readRegions(regions) {
+            const value = sequence[Math.min(index, Math.max(0, sequence.length - 1))] ?? 0;
+            index += 1;
+            const result = new Map();
+            for (const region of regions) {
+              const buffer = Buffer.alloc(region.size);
+              if (region.size >= 4) buffer.writeUInt32LE(value, 0);
+              result.set(region.name, buffer);
+            }
+            return result;
+          },
+          isAlive() { return true; },
+          async close() {},
+        };
+      },
+    });
+    monitorService.configure({ spawn() { throw new Error("not used"); }, async resolveExecutable() { return ""; } }, []);
+
+    sequence = [10, 20, 40, 60, 70, 80];
+    index = 0;
+    const rising = await monitorService.start({
+      projectDir,
+      variables: ["g_trigger"],
+      intervalMs: 50,
+      provider: "test-provider-trigger",
+      backend: "test-backend-trigger",
+      trigger: { variable: "g_trigger", mode: "rising", threshold: 50 },
+    });
+    assert.equal(rising.ok, true, rising.error);
+    assert.equal(rising.status.armed, true);
+    assert.equal(rising.status.trigger?.mode, "rising");
+    assert.equal(monitorService.state(0).samples.length, 0, "触发前不应有样本");
+    await new Promise((resolve) => setTimeout(resolve, 360));
+    const afterRising = monitorService.state(0);
+    assert.equal(afterRising.status.armed, false, "上升沿命中后应退出等待触发");
+    assert.ok(afterRising.samples.length >= 1);
+    assert.equal(afterRising.samples[0].values.g_trigger.value, 60, "触发样本应为跨过阈值的那个值");
+    assert.ok(afterRising.status.trigger.triggeredAt > 0);
+    await monitorService.stop("rising test done");
+
+    sequence = [100, 80, 60, 40, 30];
+    index = 0;
+    const falling = await monitorService.start({
+      projectDir,
+      variables: ["g_trigger"],
+      intervalMs: 50,
+      provider: "test-provider-trigger",
+      backend: "test-backend-trigger",
+      trigger: { variable: "g_trigger", mode: "falling", threshold: 50 },
+    });
+    assert.equal(falling.ok, true, falling.error);
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    const afterFalling = monitorService.state(0);
+    assert.ok(afterFalling.samples.length >= 1);
+    assert.equal(afterFalling.samples[0].values.g_trigger.value, 40, "下降沿应在 40 命中");
+  } finally {
+    await monitorService.stop("trigger test cleanup");
+    rmSync(projectDir, { recursive: true, force: true });
+  }
+});
+
+test("M7：快照模式调用 readSnapshotRegions，并透传多核访问端口与目标核名称", async () => {
+  const projectDir = mkdtempSync(join(tmpdir(), "dsh-monitor-snapshot-"));
+  let snapshotCalls = 0;
+  let directCalls = 0;
+  let seenContext = null;
+  try {
+    mkdirSync(join(projectDir, "build", "Debug"), { recursive: true });
+    writeFileSync(join(projectDir, "CMakeLists.txt"), "cmake_minimum_required(VERSION 3.20)\n");
+    writeFileSync(join(projectDir, "build", "Debug", "CMakeCache.txt"), "CMAKE_PROJECT_NAME:STATIC=demo\n");
+    writeFileSync(join(projectDir, "build", "Debug", "demo.elf"), "fake elf");
+    registerMonitorSymbolProvider({
+      id: "test-provider-snapshot",
+      label: "Test Snapshot ELF",
+      async load(elfPath) {
+        return {
+          provider: "test-provider-snapshot",
+          elfPath,
+          elfMtimeMs: 1,
+          elfSize: 8,
+          pointerSize: 4,
+          endian: "little",
+          symbols: [
+            { id: "g_snap", name: "g_snap", address: 0x20000000, addressHex: "0x20000000", size: 4, typeName: "uint32_t", kind: "scalar", scalarKind: "u32", selectable: true },
+          ],
+        };
+      },
+    });
+    registerMonitorBackend({
+      id: "test-backend-snapshot",
+      label: "Test Snapshot Backend",
+      async open(context) {
+        seenContext = context;
+        const read = (regions) => {
+          const result = new Map();
+          for (const region of regions) {
+            const buffer = Buffer.alloc(region.size);
+            if (region.size >= 4) buffer.writeUInt32LE(7, 0);
+            result.set(region.name, buffer);
+          }
+          return result;
+        };
+        return {
+          backend: "test-backend-snapshot",
+          target: "stm32h7x.cpu1",
+          async readMemory() { return Buffer.alloc(4); },
+          async readRegions(regions) { directCalls += 1; return read(regions); },
+          async readSnapshotRegions(regions) { snapshotCalls += 1; return read(regions); },
+          isAlive() { return true; },
+          async close() {},
+        };
+      },
+    });
+    monitorService.configure({ spawn() { throw new Error("not used"); }, async resolveExecutable() { return ""; } }, []);
+    const started = await monitorService.start({
+      projectDir,
+      variables: ["g_snap"],
+      intervalMs: 50,
+      provider: "test-provider-snapshot",
+      backend: "test-backend-snapshot",
+      mode: "snapshot",
+      accessPort: 3,
+      targetName: "stm32h7x.cpu1",
+    });
+    assert.equal(started.ok, true, started.error);
+    assert.equal(seenContext.accessPort, 3);
+    assert.equal(seenContext.targetName, "stm32h7x.cpu1");
+    assert.equal(started.status.mode, "snapshot");
+    assert.equal(started.status.accessPort, 3);
+    assert.equal(started.status.targetName, "stm32h7x.cpu1");
+    assert.equal(started.status.capabilities.nonIntrusive, false);
+    await new Promise((resolve) => setTimeout(resolve, 130));
+    assert.ok(snapshotCalls >= 1, "快照模式应走 readSnapshotRegions");
+    assert.equal(directCalls, 0, "快照模式不应走普通 readRegions");
+    const state = monitorService.state(0);
+    assert.ok(state.samples.length >= 1);
+    assert.equal(state.samples[0].values.g_snap.value, 7);
+  } finally {
+    await monitorService.stop("snapshot test cleanup");
+    rmSync(projectDir, { recursive: true, force: true });
+  }
+});
+
+test("M8：多核访问端口 Tcl 回复解析与目标核名称匹配", () => {
+  assert.deepEqual(parseTargetNames("{stm32h7x.cpu0} stm32h7x.cpu1"), ["stm32h7x.cpu0", "stm32h7x.cpu1"]);
+  assert.deepEqual(parseTargetNames(""), []);
+  assert.equal(parseTargetApNumber("3"), 3);
+  assert.equal(parseTargetApNumber("0x3"), 3);
+  assert.equal(parseTargetApNumber("Error: invalid command"), null);
+  assert.equal(targetNameForAccessPort(["stm32h7x.cpu0", "stm32h7x.cpu1"], 0), "stm32h7x.cpu0");
+  assert.equal(targetNameForAccessPort(["stm32h7x.cpu0", "stm32h7x.cpu1"], 1), "stm32h7x.cpu1");
+  assert.equal(targetNameForAccessPort(["stm32f1x.cpu"], 0), "stm32f1x.cpu");
 });

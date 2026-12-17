@@ -5,12 +5,16 @@ Monitor 是调试台左侧活动栏里的独立视图，采用类似 LabVIEW / S
 ## 能力
 
 - 从构建产物读取全局变量表（当前实现：ELF / DWARF，`arm-none-eabi-readelf --debug-dump=info`）。
-- 通过 OpenOCD Tcl RPC 批量读取选中变量的内存，采样过程不暂停目标。
-- 流程画布：节点库提供变量读取、常量、数学运算（加/减/乘/除/取小/取大）、比较、逻辑运算（与/或/异或）、数值显示、实时曲线；另提供三个配置节点：探针配置（OpenOCD 配置路径、适配器速率）、ELF 配置（显式符号文件路径，留空自动查找构建产物）、变量组（采样变量集合与采样间隔）。支持拖动节点、输出端口拖到输入端口或“点输出再点输入”连线、Delete 删除选中节点/连线、Esc 取消连线。
+- 通过 OpenOCD Tcl RPC 批量读取选中变量的内存；默认 direct 模式不暂停目标，snapshot 模式读取时短暂暂停目标。
+- 流程画布：节点库提供变量读取、常量、数学运算（加/减/乘/除/取小/取大）、比较、逻辑运算（与/或/异或）、数值显示、实时曲线；另提供三个配置节点：探针配置（OpenOCD 配置路径、适配器速率、访问端口/AP、可选目标核名称）、ELF 配置（显式符号文件路径，留空自动查找构建产物）、变量组（采样变量集合、采样间隔、采集模式 direct/snapshot、触发方式 off/rising/falling、触发变量与阈值）。支持拖动节点、输出端口拖到输入端口或“点输出再点输入”连线、Delete 删除选中节点/连线、Esc 取消连线。
 - 运行流程：存在变量组节点时由变量组决定采样变量和采样间隔；没有变量组节点时沿用旧流程行为，按流程中的变量读取节点汇总。支持暂停/继续/停止、清空采样、CSV 导出；流程结构与节点位置按工程保存到浏览器本地存储，支持导入/导出流程 JSON。
 - 示例流程：变量 → 曲线、阈值判断（变量与常量比较 → 数值显示）、线性缩放（变量乘常量 → 数值显示）；示例同时附带探针配置、ELF 配置与变量组节点。
-- 运行前校验：至少一个变量读取节点、变量存在于当前 ELF 且可采样、变量节点引用的变量已加入变量组（存在变量组时）、变量组至少选择一个变量、同一类配置节点最多一个、无循环依赖、所有节点输入均已连接。
-- 目前只采样标量、枚举与指针；数组、结构体仍出现在变量表里但标为暂不支持。
+- 运行前校验：至少一个变量读取节点、变量存在于当前 ELF 且可采样、变量节点引用的变量已加入变量组（存在变量组时）、变量组至少选择一个变量、触发变量属于变量组且可采样、触发阈值是数字、同一类配置节点最多一个、无循环依赖、所有节点输入均已连接。
+- ELF/DWARF 变量表中的数组、结构体会展开为标量成员（例如 `g_arr[0]`、`g_rtt.acID[0]`、`g_buf[i].field`）；容器本身仍保留在变量表里但不可直接采样，标量/枚举/指针成员可接入流程。每棵容器最多展开 4000 个成员，位域成员暂不展开。
+- 触发：上升沿为“前值 < 阈值且当前值 ≥ 阈值”，下降沿为“前值 > 阈值且当前值 ≤ 阈值”；等待触发期间不记录样本，命中后把触发样本记为第一条（seq=1），清空采样会重新等待触发。触发变量必须已加入变量组。
+- 快照模式：`direct` 为常规非侵入读取；`snapshot` 在 OpenOCD 后端每次采样时短暂 `halt` 目标、读取后 `resume`，适合需要一致快照的场合。它不复用 CubeMonitor 的 ST Snapshot FW，也不需要 Header 地址。
+- 多核访问端口：探针配置可填 `accessPort`（AP 编号 0–255）或直接填 OpenOCD 目标核名称；目标核名称优先，否则通过 target 的 `-ap-num` 匹配，匹配不到时按 `cpuN` 命名回退，仍找不到会把可用 target 列表报出来。
+- 探针连接测试：属性面板的「测试连接」会起一个临时 OpenOCD 会话验证配置/探针/Tcl/目标核，完成后立即释放；Monitor 正在运行时不可测试。
 
 ## 流程求值
 
@@ -44,7 +48,8 @@ Monitor 是调试台左侧活动栏里的独立视图，采用类似 LabVIEW / S
 
 - `GET /monitor/symbols?projectDir=...&elfPath=...`：解析当前 ELF 变量表，返回 `{monitor: MonitorSymbolImage & {projectDir}}`；`elfPath` 可选，相对程序目录或绝对路径。
 - `GET /monitor/state?since=<seq>`：增量拉取采样；返回 `{monitor: {status, samples}}`，`since` 是上次最大序号，清空后 seq 归零。
-- `POST /monitor/start`：`{projectDir, variables: string[], intervalMs?, elfPath?, configFile?, adapterSpeed?}`，经 `firmwareProject()` 解析程序目录后打开会话；显式 `elfPath` 覆盖自动查找，`configFile` 传 OpenOCD 配置，`adapterSpeed` 为适配器时钟（kHz）。
+- `POST /monitor/start`：`{projectDir, variables: string[], intervalMs?, elfPath?, configFile?, adapterSpeed?, mode?, trigger?, accessPort?, targetName?}`，经 `firmwareProject()` 解析程序目录后打开会话；`mode` 为 `direct`/`snapshot`，`trigger` 为 `{variable, mode:"rising"|"falling", threshold}`，`accessPort` 为 AP 编号，`targetName` 覆盖 AP 匹配。
+- `POST /monitor/probe-test`：`{projectDir, configFile?, adapterSpeed?, elfPath?, accessPort?, targetName?}`，起临时 OpenOCD 会话测试连接，返回 `{probeTest:{ok,message,target,elapsedMs}}`。
 - `POST /monitor/pause` / `POST /monitor/resume`：暂停/继续，探针保持连接。
 - `POST /monitor/stop`：关闭 monitor 持有的 OpenOCD 会话并释放探针。
 - `POST /monitor/clear`：清空服务端缓冲并让序号归零。
@@ -58,7 +63,7 @@ Monitor 是调试台左侧活动栏里的独立视图，采用类似 LabVIEW / S
 
 ## 测试
 
-- `test/monitor-units.test.mjs`：解码、mdb 解析、DWARF 变量表解析、服务状态机/可替换 provider 与 backend、显式 ELF 路径与探针配置透传（M5）。
-- `test/client-debug-units.test.mjs` S424/S425：Monitor 入口、流程侧栏、流程求值器、节点/画布/连线组件、配置节点、API 调用与 CSV 导出代码存在性。
+- `test/monitor-units.test.mjs`：解码、mdb 解析、DWARF 变量表解析与成员展开（M3）、服务状态机/可替换 provider 与 backend（M4）、显式 ELF 路径与探针配置透传（M5）、触发（M6）、快照与多核配置透传（M7）、多核 target 解析（M8）。
+- `test/client-debug-units.test.mjs` S424/S425/S426：Monitor 入口、流程侧栏、流程求值器、节点/画布/连线组件、配置节点、触发/快照/多核/连接测试界面代码存在性。
 - harness 内置 Monitor 桩（5 个演示变量、可启动/暂停/停止的合成采样），用于在无硬件环境验证节点添加、连线、示例流程、运行与持久化。
 - 真机验证脚本（临时、不进包）：ST-Link + STM32F103C8T6，选中 `g_work_loops`/`g_led_blink_count`，200 ms 周期下固件继续运行、变量递增，暂停/继续/清空/停止均正常。

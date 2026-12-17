@@ -21,6 +21,7 @@ import { elfDwarfProvider } from "./elf-dwarf.js";
 import { MONITOR_OWNER, openOcdTclBackend } from "./openocd.js";
 import { getMonitorBackend, getMonitorSymbolProvider, registerMonitorBackend, registerMonitorSymbolProvider } from "./registry.js";
 import type {
+  MonitorAcquisitionMode,
   MonitorConnection,
   MonitorSample,
   MonitorSampleValue,
@@ -29,6 +30,7 @@ import type {
   MonitorStatus,
   MonitorSymbol,
   MonitorSymbolImage,
+  MonitorTrigger,
 } from "./types.js";
 
 const MAX_BUFFER_SAMPLES = 1200;
@@ -39,6 +41,7 @@ const MAX_CONSECUTIVE_ERRORS = 3;
 
 interface RuntimeState {
   state: "idle" | "running" | "paused";
+  mode: MonitorAcquisitionMode;
   image: MonitorSymbolImage;
   symbols: MonitorSymbol[];
   selected: string[];
@@ -57,6 +60,12 @@ interface RuntimeState {
   actualIntervalMs: number;
   lastError: string;
   note: string;
+  armed: boolean;
+  trigger: MonitorTrigger | null;
+  triggerPrev: number | null;
+  triggeredAt: number;
+  accessPort: number | null;
+  targetName: string;
 }
 
 function blankImage(elfPath = ""): MonitorSymbolImage {
@@ -74,6 +83,7 @@ function blankImage(elfPath = ""): MonitorSymbolImage {
 function runtimeEmpty(projectDir = ""): RuntimeState {
   return {
     state: "idle",
+    mode: "direct",
     image: blankImage(),
     symbols: [],
     selected: [],
@@ -92,6 +102,12 @@ function runtimeEmpty(projectDir = ""): RuntimeState {
     actualIntervalMs: 0,
     lastError: "",
     note: "",
+    armed: false,
+    trigger: null,
+    triggerPrev: null,
+    triggeredAt: 0,
+    accessPort: null,
+    targetName: "",
   };
 }
 
@@ -139,6 +155,7 @@ export class MonitorService {
       running: runtime.state === "running",
       paused: runtime.state === "paused",
       state: runtime.state,
+      mode: runtime.mode,
       provider: runtime.image.provider,
       backend: runtime.backend,
       target: runtime.target,
@@ -160,7 +177,21 @@ export class MonitorService {
       actualIntervalMs: runtime.actualIntervalMs,
       lastError: runtime.lastError,
       note: runtime.note,
-      capabilities: { nonIntrusive: true, write: false, trigger: false },
+      armed: runtime.armed,
+      trigger: runtime.trigger === null ? null : {
+        ...runtime.trigger,
+        armed: runtime.armed,
+        triggeredAt: runtime.triggeredAt,
+      },
+      accessPort: runtime.accessPort,
+      targetName: runtime.targetName,
+      capabilities: {
+        nonIntrusive: runtime.mode === "direct",
+        write: false,
+        trigger: true,
+        snapshot: true,
+        multiCore: true,
+      },
     };
   }
 
@@ -183,6 +214,45 @@ export class MonitorService {
       return { ok: true, image, error: "" };
     } catch (error) {
       return { ok: false, image: null, error: errorMessage(error) };
+    }
+  }
+
+  /** 探针连接测试：起一个临时 OpenOCD 会话，确认配置/探针/Tcl/目标核可用后立即释放。 */
+  async testConnection(request: MonitorStartRequest): Promise<{ ok: boolean; message: string; target: string; elapsedMs: number }> {
+    const startedAt = Date.now();
+    const projectDir = resolveMonitorProjectDir(request.projectDir);
+    if (projectDir === "") return { ok: false, message: "缺少 projectDir", target: "", elapsedMs: 0 };
+    if (this.runtime.state !== "idle") {
+      return { ok: false, message: "Monitor 正在运行：先停止采集，再测试探针连接", target: "", elapsedMs: Date.now() - startedAt };
+    }
+    if (this.configuredSubprocess === null) {
+      return { ok: false, message: "插件未取得 subprocess 服务", target: "", elapsedMs: Date.now() - startedAt };
+    }
+    if (debugSessions.isActive()) {
+      return { ok: false, message: "探针正被调试会话或 RTT 占用：先关闭它们，再测试探针连接", target: "", elapsedMs: Date.now() - startedAt };
+    }
+    let connection: MonitorConnection | null = null;
+    try {
+      const configFile = typeof request.configFile === "string" ? request.configFile.trim() : "";
+      const adapterSpeed = typeof request.adapterSpeed === "number" && Number.isFinite(request.adapterSpeed) && request.adapterSpeed > 0
+        ? request.adapterSpeed
+        : undefined;
+      connection = await openOcdTclBackend.open({
+        projectDir,
+        elfPath: typeof request.elfPath === "string" ? request.elfPath.trim() : "",
+        subprocess: this.configuredSubprocess,
+        binDirs: this.configuredBinDirs,
+        ...(configFile === "" ? {} : { configFile }),
+        ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
+        ...(request.accessPort === undefined ? {} : { accessPort: request.accessPort }),
+        ...(typeof request.targetName === "string" && request.targetName.trim() !== "" ? { targetName: request.targetName.trim() } : {}),
+      });
+      const target = connection.target;
+      return { ok: true, message: "OpenOCD Tcl 已就绪", target, elapsedMs: Date.now() - startedAt };
+    } catch (error) {
+      return { ok: false, message: errorMessage(error), target: "", elapsedMs: Date.now() - startedAt };
+    } finally {
+      if (connection !== null) await connection.close().catch(() => undefined);
     }
   }
 
@@ -257,6 +327,31 @@ export class MonitorService {
     const missing = wanted.filter((id) => !selectable.some((symbol) => symbol.id === id));
     if (missing.length > 0) return this.failStart(projectDir, "变量不可采样或不在当前 ELF：" + missing.join("、"));
     const intervalMs = Math.min(MAX_INTERVAL_MS, Math.max(MIN_INTERVAL_MS, Math.round(Number(request.intervalMs ?? 200) || 200)));
+    const mode: MonitorAcquisitionMode = request.mode === "snapshot" ? "snapshot" : "direct";
+    let trigger: MonitorTrigger | null = null;
+    if (request.trigger !== undefined && request.trigger !== null) {
+      const raw = request.trigger;
+      const variable = typeof raw.variable === "string" ? raw.variable.trim() : "";
+      const threshold = Number(raw.threshold);
+      if (raw.mode !== "rising" && raw.mode !== "falling") {
+        return this.failStart(projectDir, "触发模式必须是 rising 或 falling");
+      }
+      if (variable === "") return this.failStart(projectDir, "触发变量不能为空");
+      if (!Number.isFinite(threshold)) return this.failStart(projectDir, "触发阈值必须是数字");
+      if (!selectable.some((symbol) => symbol.id === variable)) {
+        return this.failStart(projectDir, "触发变量必须在采样变量中且可采样：" + variable);
+      }
+      trigger = { variable, mode: raw.mode, threshold };
+    }
+    let accessPort: number | null = null;
+    if (request.accessPort !== undefined && request.accessPort !== null) {
+      const port = Number(request.accessPort);
+      if (!Number.isInteger(port) || port < 0 || port > 255) {
+        return this.failStart(projectDir, "访问端口必须是 0–255 的整数");
+      }
+      accessPort = port;
+    }
+    const targetName = typeof request.targetName === "string" ? request.targetName.trim() : "";
     const backendId = request.backend ?? "openocd-tcl";
     const backend = getMonitorBackend(backendId);
     if (backend === undefined) return this.failStart(projectDir, "没有注册 Monitor 内存后端：" + backendId);
@@ -274,6 +369,8 @@ export class MonitorService {
         binDirs: this.configuredBinDirs,
         ...(configFile === "" ? {} : { configFile }),
         ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
+        ...(accessPort === null ? {} : { accessPort }),
+        ...(targetName === "" ? {} : { targetName }),
       });
     } catch (error) {
       await connection?.close().catch(() => undefined);
@@ -282,6 +379,7 @@ export class MonitorService {
 
     this.runtime = {
       state: "running",
+      mode,
       image,
       symbols: selectable,
       selected: selectable.map((symbol) => symbol.id),
@@ -299,7 +397,17 @@ export class MonitorService {
       lastReadMs: 0,
       actualIntervalMs: 0,
       lastError: "",
-      note: "Monitor 已开始采集（非侵入读取，不暂停目标）",
+      note: trigger !== null
+        ? "Monitor 已就绪，等待触发"
+        : mode === "snapshot"
+          ? "Monitor 已开始快照采集（读取时短暂暂停目标）"
+          : "Monitor 已开始采集（非侵入读取，不暂停目标）",
+      armed: trigger !== null,
+      trigger,
+      triggerPrev: null,
+      triggeredAt: 0,
+      accessPort,
+      targetName,
     };
     this.consecutiveErrors = 0;
     void this.tick();
@@ -337,6 +445,10 @@ export class MonitorService {
     const connection = runtime.connection;
     runtime.connection = null;
     runtime.state = "idle";
+    runtime.armed = false;
+    runtime.trigger = null;
+    runtime.triggerPrev = null;
+    runtime.triggeredAt = 0;
     runtime.note = reason;
     if (connection !== null) {
       await connection.close().catch(() => undefined);
@@ -354,6 +466,10 @@ export class MonitorService {
     const connection = runtime.connection;
     runtime.connection = null;
     runtime.state = "idle";
+    runtime.armed = false;
+    runtime.trigger = null;
+    runtime.triggerPrev = null;
+    runtime.triggeredAt = 0;
     runtime.note = reason;
     if (connection !== null) void connection.close().catch(() => undefined);
   }
@@ -366,8 +482,16 @@ export class MonitorService {
     runtime.dropped = 0;
     runtime.lastSampleAt = 0;
     runtime.actualIntervalMs = 0;
-    runtime.startedAt = runtime.state === "idle" ? 0 : Date.now();
-    runtime.note = "已清空采样缓冲";
+    if (runtime.trigger !== null && runtime.state !== "idle") {
+      runtime.armed = true;
+      runtime.triggerPrev = null;
+      runtime.triggeredAt = 0;
+      runtime.startedAt = 0;
+      runtime.note = "已清空采样，重新等待触发";
+    } else {
+      runtime.startedAt = runtime.state === "idle" ? 0 : Date.now();
+      runtime.note = "已清空采样缓冲";
+    }
     return this.status();
   }
 
@@ -388,7 +512,9 @@ export class MonitorService {
     const started = Date.now();
     try {
       const regions = runtime.symbols.map((symbol) => ({ name: symbol.id, address: symbol.address, size: symbol.size }));
-      const buffers = await runtime.connection.readRegions(regions);
+      const buffers = runtime.mode === "snapshot" && runtime.connection.readSnapshotRegions !== undefined
+        ? await runtime.connection.readSnapshotRegions(regions)
+        : await runtime.connection.readRegions(regions);
       const at = Date.now();
       const values: Record<string, MonitorSampleValue> = {};
       let firstError = "";
@@ -401,6 +527,37 @@ export class MonitorService {
         if (!decoded.ok && firstError === "") firstError = decoded.error ?? "解码失败";
       }
       if (runtime.state !== "running") return;
+      if (runtime.trigger !== null && runtime.armed) {
+        const triggerValue = values[runtime.trigger.variable];
+        const current = triggerValue !== undefined && triggerValue.ok ? triggerValue.value : undefined;
+        runtime.lastReadMs = Date.now() - started;
+        runtime.lastError = firstError;
+        if (current === undefined || !Number.isFinite(current)) {
+          runtime.note = "等待触发，但触发变量读取失败：" + (triggerValue?.error ?? "没有读到数值");
+          return;
+        }
+        const previous = runtime.triggerPrev;
+        runtime.triggerPrev = current;
+        const threshold = runtime.trigger.threshold;
+        const hit = previous !== null && (runtime.trigger.mode === "rising"
+          ? previous < threshold && current >= threshold
+          : previous > threshold && current <= threshold);
+        if (!hit) {
+          runtime.note = "等待触发（" + runtime.trigger.variable + " "
+            + (runtime.trigger.mode === "rising" ? "上升沿" : "下降沿") + " " + String(threshold) + "，当前 " + String(current) + "）";
+          this.consecutiveErrors = 0;
+          return;
+        }
+        runtime.armed = false;
+        runtime.triggeredAt = at;
+        runtime.startedAt = at;
+        runtime.seq = 0;
+        runtime.samples = [];
+        runtime.totalSamples = 0;
+        runtime.dropped = 0;
+        runtime.lastSampleAt = 0;
+        runtime.actualIntervalMs = 0;
+      }
       runtime.seq += 1;
       const sample: MonitorSample = { seq: runtime.seq, t: at - runtime.startedAt, at, values };
       runtime.samples.push(sample);
@@ -413,7 +570,13 @@ export class MonitorService {
       runtime.lastSampleAt = at;
       runtime.lastReadMs = Date.now() - started;
       runtime.lastError = firstError;
-      runtime.note = firstError === "" ? "Monitor 采集中（非侵入读取）" : "部分变量解码失败：" + firstError;
+      runtime.note = firstError === ""
+        ? (runtime.mode === "snapshot"
+          ? "Monitor 快照采集中（读取时短暂暂停目标）"
+          : runtime.trigger !== null
+            ? "Monitor 采集中（触发已命中）"
+            : "Monitor 采集中（非侵入读取）")
+        : "部分变量解码失败：" + firstError;
       this.consecutiveErrors = 0;
     } catch (error) {
       this.consecutiveErrors += 1;

@@ -6,13 +6,16 @@
 
 - **Monitor 非侵入变量监视（流程画布版）**：调试台左侧 `Monitor` 活动视图改为类似 LabVIEW / Simulink 的流程画布；从 ELF/DWARF 读取全局变量表，未暂停目标的情况下通过 OpenOCD Tcl 批量读 RAM。节点库提供变量读取、常量、数学运算、比较、逻辑运算、数值显示与实时曲线；支持拖动节点、端口连线、选中删除、节点属性面板、三种示例流程、暂停/继续/停止/清空、CSV 导出与流程 JSON 导入导出。流程按工程保存到浏览器本地存储，运行前执行变量、连线与循环依赖校验。
 - **可扩展的监视层**：把符号提供器、内存后端、连接、解码与采样服务拆成独立契约；当前内置 `elf-dwarf` + `openocd-tcl`，后续芯片/调试器实现 `MonitorSymbolProvider` / `MonitorBackend` 并注册即可，页面无需改动。文档见 `docs/monitor.md`。
-- **Web API**：新增 `/monitor/symbols`、`/monitor/state`、`/monitor/start`、`/monitor/pause`、`/monitor/resume`、`/monitor/stop`、`/monitor/clear`。
+- **Monitor 配置节点**：流程画布新增探针配置（OpenOCD 配置、适配器速率、访问端口/AP、目标核名称）、ELF 配置（显式 ELF 路径与重新解析）、变量组（变量搜索/勾选、采样间隔、采集模式、触发方式、触发变量与阈值）；旧流程无变量组时保持按变量读取节点汇总的兼容行为。
+- **Monitor 采集扩展**：支持上升沿/下降沿触发（等待触发期间不记录，命中后从触发样本开始）、snapshot 快照模式（OpenOCD 下短暂 halt/读取/resume）、多核访问端口/目标核选择，以及探针连接测试按钮；测试通过临时 OpenOCD 会话验证连接后立即释放。
+- **ELF/DWARF 成员展开**：全局数组与结构体展开为可采样的标量成员（如 `g_rtt.acID[0]`、`g_arr[i].field`），容器本体保留但不可直接采样；位域暂不展开。
+- **Web API**：新增 `/monitor/symbols`、`/monitor/state`、`/monitor/start`、`/monitor/pause`、`/monitor/resume`、`/monitor/stop`、`/monitor/clear`、`/monitor/probe-test`；`/monitor/start` 增加 `mode`、`trigger`、`accessPort`、`targetName` 字段，`/monitor/symbols` 增加 `elfPath`。
 
 ### 验证
 
-- `npm run build`、`node test/run-units.mjs` 通过（含新增 `monitor-units` 与更新后的 client S424 流程画布断言）。
+- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1460 fail=0；含 monitor M3 成员展开、M6 触发、M7 快照/多核、M8 target 解析与 client S424/S425/S426）。
 - harness 内置 Monitor 桩验证：变量读取 → 实时曲线、阈值判断、变量/常量/数学运算/数值显示手工连线、运行/暂停、示例替换与刷新后流程持久化均通过。
-- 真机（ST-Link + STM32F103C8T6）：变量表解析出 20 个全局变量（14 个可采样）；`g_work_loops`/`g_led_blink_count` 以 200 ms 周期持续递增，采样不暂停固件；暂停、继续、清空、停止与路由级 `handleWebApi` 调用均通过。
+- 真机（ST-Link + STM32F103C8T6）：探针连接测试成功（target `stm32f1x.cpu`）；ELF 变量表展开 858 个符号（852 个可采样），含 `g_rtt.acID[0]`；快照模式采样时 `g_work_loops`/`g_led_blink_count` 递增，触发模式在阈值穿越后命中并开始记录；`g_work_loops` 在读取时继续运行，快照读取后目标恢复运行。
 - 文件操作与界面验证所用的临时脚本不入库；正式界面/后端改动已通过 harness 重建与包体护栏检查。
 
 ## 0.1.14 — 2026-12-16
