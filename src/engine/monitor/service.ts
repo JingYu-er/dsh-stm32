@@ -58,6 +58,11 @@ interface RuntimeState {
   lastSampleAt: number;
   lastReadMs: number;
   actualIntervalMs: number;
+  readCount: number;
+  readTotalMs: number;
+  readMaxMs: number;
+  intervalMinMs: number;
+  intervalMaxMs: number;
   lastError: string;
   note: string;
   armed: boolean;
@@ -100,6 +105,11 @@ function runtimeEmpty(projectDir = ""): RuntimeState {
     lastSampleAt: 0,
     lastReadMs: 0,
     actualIntervalMs: 0,
+    readCount: 0,
+    readTotalMs: 0,
+    readMaxMs: 0,
+    intervalMinMs: 0,
+    intervalMaxMs: 0,
     lastError: "",
     note: "",
     armed: false,
@@ -175,6 +185,11 @@ export class MonitorService {
       lastSampleAt: runtime.lastSampleAt,
       lastReadMs: runtime.lastReadMs,
       actualIntervalMs: runtime.actualIntervalMs,
+      avgReadMs: runtime.readCount > 0 ? Math.round((runtime.readTotalMs / runtime.readCount) * 10) / 10 : 0,
+      maxReadMs: runtime.readMaxMs,
+      minIntervalMs: runtime.intervalMinMs,
+      maxIntervalMs: runtime.intervalMaxMs,
+      jitterMs: runtime.intervalMinMs > 0 ? runtime.intervalMaxMs - runtime.intervalMinMs : 0,
       lastError: runtime.lastError,
       note: runtime.note,
       armed: runtime.armed,
@@ -396,6 +411,11 @@ export class MonitorService {
       lastSampleAt: 0,
       lastReadMs: 0,
       actualIntervalMs: 0,
+      readCount: 0,
+      readTotalMs: 0,
+      readMaxMs: 0,
+      intervalMinMs: 0,
+      intervalMaxMs: 0,
       lastError: "",
       note: trigger !== null
         ? "Monitor 已就绪，等待触发"
@@ -482,6 +502,11 @@ export class MonitorService {
     runtime.dropped = 0;
     runtime.lastSampleAt = 0;
     runtime.actualIntervalMs = 0;
+    runtime.readCount = 0;
+    runtime.readTotalMs = 0;
+    runtime.readMaxMs = 0;
+    runtime.intervalMinMs = 0;
+    runtime.intervalMaxMs = 0;
     if (runtime.trigger !== null && runtime.state !== "idle") {
       runtime.armed = true;
       runtime.triggerPrev = null;
@@ -512,9 +537,14 @@ export class MonitorService {
     const started = Date.now();
     try {
       const regions = runtime.symbols.map((symbol) => ({ name: symbol.id, address: symbol.address, size: symbol.size }));
+      const readStarted = Date.now();
       const buffers = runtime.mode === "snapshot" && runtime.connection.readSnapshotRegions !== undefined
         ? await runtime.connection.readSnapshotRegions(regions)
         : await runtime.connection.readRegions(regions);
+      const readMs = Date.now() - readStarted;
+      runtime.readCount += 1;
+      runtime.readTotalMs += readMs;
+      if (readMs > runtime.readMaxMs) runtime.readMaxMs = readMs;
       const at = Date.now();
       const values: Record<string, MonitorSampleValue> = {};
       let firstError = "";
@@ -557,6 +587,8 @@ export class MonitorService {
         runtime.dropped = 0;
         runtime.lastSampleAt = 0;
         runtime.actualIntervalMs = 0;
+        runtime.intervalMinMs = 0;
+        runtime.intervalMaxMs = 0;
       }
       runtime.seq += 1;
       const sample: MonitorSample = { seq: runtime.seq, t: at - runtime.startedAt, at, values };
@@ -566,7 +598,12 @@ export class MonitorService {
         runtime.samples.shift();
         runtime.dropped += 1;
       }
-      if (runtime.lastSampleAt > 0) runtime.actualIntervalMs = at - runtime.lastSampleAt;
+      if (runtime.lastSampleAt > 0) {
+        const interval = at - runtime.lastSampleAt;
+        runtime.actualIntervalMs = interval;
+        runtime.intervalMinMs = runtime.intervalMinMs > 0 ? Math.min(runtime.intervalMinMs, interval) : interval;
+        runtime.intervalMaxMs = Math.max(runtime.intervalMaxMs, interval);
+      }
       runtime.lastSampleAt = at;
       runtime.lastReadMs = Date.now() - started;
       runtime.lastError = firstError;

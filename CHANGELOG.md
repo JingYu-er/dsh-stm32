@@ -10,11 +10,12 @@
 - **Monitor 采集扩展**：支持上升沿/下降沿触发（等待触发期间不记录，命中后从触发样本开始）、snapshot 快照模式（OpenOCD 下短暂 halt/读取/resume）、多核访问端口/目标核选择，以及探针连接测试按钮；测试通过临时 OpenOCD 会话验证连接后立即释放。
 - **ELF/DWARF 成员展开**：全局数组与结构体展开为可采样的标量成员（如 `g_rtt.acID[0]`、`g_arr[i].field`），容器本体保留但不可直接采样；位域暂不展开。
 - **流程画布视图操作**：空白处左键拖拽平移画布；空白处滚轮以鼠标指针为中心缩放（40%–250%），网格背景同步移动与缩放，状态栏显示当前缩放比例；节点、连线与属性面板上的鼠标操作不受影响。
+- **批量读取优化**：OpenOCD 后端合并连续/重叠内存区域后发送 `mdb`，按原始变量切分返回字节；状态新增平均/最大读取耗时、采样间隔范围与抖动统计，界面状态栏展示。
 - **Web API**：新增 `/monitor/symbols`、`/monitor/state`、`/monitor/start`、`/monitor/pause`、`/monitor/resume`、`/monitor/stop`、`/monitor/clear`、`/monitor/probe-test`；`/monitor/start` 增加 `mode`、`trigger`、`accessPort`、`targetName` 字段，`/monitor/symbols` 增加 `elfPath`。
 
 ### 验证
 
-- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1461 fail=0；含 monitor M3 成员展开、M6 触发、M7 快照/多核、M8 target 解析与 client S424/S425/S426/S427）。
+- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1462 fail=0；含 monitor M2b 区域合并、M3 成员展开、M6 触发、M7 快照/多核、M8 target 解析与 client S424/S425/S426/S427）。
 - harness 内置 Monitor 桩验证：变量读取 → 实时曲线、阈值判断、变量/常量/数学运算/数值显示手工连线、运行/暂停、示例替换与刷新后流程持久化均通过。
 - 真机（ST-Link + STM32F103C8T6）：探针连接测试成功（target `stm32f1x.cpu`）；ELF 变量表展开 858 个符号（852 个可采样），含 `g_rtt.acID[0]`；快照模式采样时 `g_work_loops`/`g_led_blink_count` 递增，触发模式在阈值穿越后命中并开始记录；`g_work_loops` 在读取时继续运行，快照读取后目标恢复运行。
 - 文件操作与界面验证所用的临时脚本不入库；正式界面/后端改动已通过 harness 重建与包体护栏检查。

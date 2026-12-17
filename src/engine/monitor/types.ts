@@ -147,6 +147,14 @@ export interface MonitorStatus {
   lastSampleAt: number;
   lastReadMs: number;
   actualIntervalMs: number;
+  /** 最近一次采集会话的平均读取耗时（毫秒）。 */
+  avgReadMs?: number;
+  /** 最近一次采集会话的最大读取耗时（毫秒）。 */
+  maxReadMs?: number;
+  /** 最近一次采集会话的最短/最长实际采样间隔（毫秒）与抖动差值。 */
+  minIntervalMs?: number;
+  maxIntervalMs?: number;
+  jitterMs?: number;
   lastError: string;
   note: string;
   /** 是否正在等待触发条件（仅在配置了触发时可能为 true）。 */

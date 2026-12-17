@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { decodeMonitorValue } from "../lib/engine/monitor/decode.js";
 import { parseElfSymbolsFromReadelf } from "../lib/engine/monitor/elf-dwarf.js";
 import {
+  buildMdbBatches,
   buildMdbCommands,
   parseMdbReply,
   parseTargetApNumber,
@@ -57,6 +58,43 @@ test("M2：OpenOCD mdb 批量命令与应答解析", () => {
   assert.deepEqual([...parseMdbReply("0x20000238: 99 03 00 00\r\n", 2)], [0x99, 0x03]);
   assert.equal(parseMdbReply("0x20000238: 99 03\n", 4), null);
   assert.equal(parseMdbReply("invalid command name \"mdb\"", 4), null);
+});
+
+test("M2b：连续/重叠内存区域合并为单条 mdb 并保留切片偏移", () => {
+  const adjacent = buildMdbBatches([
+    { name: "a", address: 0x20000000, size: 4 },
+    { name: "b", address: 0x20000004, size: 2 },
+  ]);
+  assert.equal(adjacent.length, 1);
+  assert.equal(adjacent[0].command, "mdb 0x20000000 6");
+  assert.deepEqual(adjacent[0].regions.map((region) => [region.name, region.offset, region.size]), [
+    ["a", 0, 4],
+    ["b", 4, 2],
+  ]);
+
+  const overlapping = buildMdbBatches([
+    { name: "right", address: 0x20000002, size: 4 },
+    { name: "left", address: 0x20000000, size: 4 },
+  ]);
+  assert.equal(overlapping.length, 1);
+  assert.equal(overlapping[0].size, 6);
+  assert.deepEqual(overlapping[0].regions.map((region) => [region.name, region.offset]), [
+    ["left", 0],
+    ["right", 2],
+  ]);
+
+  const gap = buildMdbBatches([
+    { name: "a", address: 0x20000000, size: 4 },
+    { name: "b", address: 0x20000005, size: 4 },
+  ]);
+  assert.equal(gap.length, 2, "默认不跨空隙读取");
+  const mergedGap = buildMdbBatches([
+    { name: "a", address: 0x20000000, size: 4 },
+    { name: "b", address: 0x20000005, size: 4 },
+  ], 1);
+  assert.equal(mergedGap.length, 1);
+  assert.equal(mergedGap[0].command, "mdb 0x20000000 9");
+  assert.deepEqual(mergedGap[0].regions.map((region) => region.offset), [0, 5]);
 });
 
 test("M3：DWARF 变量表解析标量/数组/结构体/重名与声明行", () => {

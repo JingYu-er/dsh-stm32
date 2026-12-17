@@ -21,6 +21,20 @@ export interface MonitorReadCommand {
   command: string;
 }
 
+export interface MonitorMdbBatchRegion {
+  name: string;
+  offset: number;
+  size: number;
+  address: number;
+}
+
+export interface MonitorMdbBatch {
+  address: number;
+  size: number;
+  command: string;
+  regions: MonitorMdbBatchRegion[];
+}
+
 export function buildMdbCommands(regions: readonly MonitorMemoryRegion[]): MonitorReadCommand[] {
   return regions.map((region) => ({
     name: region.name,
@@ -28,6 +42,43 @@ export function buildMdbCommands(regions: readonly MonitorMemoryRegion[]): Monit
     size: region.size,
     command: "mdb 0x" + region.address.toString(16) + " " + String(region.size),
   }));
+}
+
+/**
+ * 合并重叠或相邻的内存区域，减少 OpenOCD mdb 命令数量。
+ * maxGap 是两个区域之间允许跳过的最大空闲字节数；默认 0，只合并真正连续或重叠的区域，
+ * 避免为了少量收益读取未映射地址。返回的每个 region 都带在合并缓冲区里的偏移。
+ */
+export function buildMdbBatches(
+  regions: readonly MonitorMemoryRegion[],
+  maxGap = 0,
+): MonitorMdbBatch[] {
+  const valid = regions
+    .filter((region) => Number.isFinite(region.address) && region.address >= 0 && Number.isInteger(region.size) && region.size > 0)
+    .slice()
+    .sort((left, right) => left.address - right.address || left.size - right.size);
+  const batches: MonitorMdbBatch[] = [];
+  for (const region of valid) {
+    const end = region.address + region.size;
+    const last = batches[batches.length - 1];
+    if (last !== undefined && region.address <= last.address + last.size + Math.max(0, maxGap)) {
+      const offset = region.address - last.address;
+      const needed = end - last.address;
+      if (needed > last.size) {
+        last.size = needed;
+        last.command = "mdb 0x" + last.address.toString(16) + " " + String(last.size);
+      }
+      last.regions.push({ name: region.name, offset, size: region.size, address: region.address });
+      continue;
+    }
+    batches.push({
+      address: region.address,
+      size: region.size,
+      command: "mdb 0x" + region.address.toString(16) + " " + String(region.size),
+      regions: [{ name: region.name, offset: 0, size: region.size, address: region.address }],
+    });
+  }
+  return batches;
 }
 
 export function parseMdbReply(reply: string, expectedBytes: number): Buffer | null {
@@ -193,18 +244,24 @@ export const openOcdTclBackend: MonitorBackend = {
 
     const readRegions = async (regions: readonly MonitorMemoryRegion[], signal?: AbortSignal): Promise<Map<string, Buffer>> => {
       if (regions.length === 0) return new Map();
-      const commands = buildMdbCommands(regions);
-      const round = await tclRoundTrip(tclPort, commands.map((item) => item.command), 5_000, signal);
+      const batches = buildMdbBatches(regions);
+      const round = await tclRoundTrip(tclPort, batches.map((item) => item.command), 5_000, signal);
       if (!round.ok) throw new Error(round.error ?? "Tcl 内存读取失败");
       const result = new Map<string, Buffer>();
-      for (let index = 0; index < commands.length; index += 1) {
-        const item = commands[index];
-        if (item === undefined) continue;
-        const parsed = parseMdbReply(round.replies[index] ?? "", item.size);
+      for (let index = 0; index < batches.length; index += 1) {
+        const batch = batches[index];
+        if (batch === undefined) continue;
+        const parsed = parseMdbReply(round.replies[index] ?? "", batch.size);
         if (parsed === null) {
-          throw new Error("读取 " + item.name + "（0x" + item.address.toString(16) + "）失败：" + (round.replies[index] ?? "").trim().slice(0, 120));
+          const names = batch.regions.map((item) => item.name).join("、");
+          throw new Error(
+            "读取 " + names + "（0x" + batch.address.toString(16) + "，" + String(batch.size) + " 字节）失败："
+            + (round.replies[index] ?? "").trim().slice(0, 120),
+          );
         }
-        result.set(item.name, parsed);
+        for (const region of batch.regions) {
+          result.set(region.name, Buffer.from(parsed.subarray(region.offset, region.offset + region.size)));
+        }
       }
       debugSessions.touch();
       return result;
