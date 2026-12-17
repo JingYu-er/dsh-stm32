@@ -1371,9 +1371,9 @@ test("引用按钮在图上，选区与鼠标同源，引用后变成可删除�
 
 test("波形引用按钮加芯片并打开对话栏（S356）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes("const appendWaveQuote = (from, to, summary, origin) => {"), "引用要落到芯片");
+  assert.ok(client.includes("const appendWaveQuote = (from, to, summary, origin, kind) => {"), "引用要落到芯片");
   assert.ok(client.includes("function waveQuoteLabel(origin, from, to)"), "区间标签要转成相对秒");
-  assert.ok(client.includes("name: waveQuoteLabel(origin, a, b)"), "芯片名称用相对秒，不显示 13 位毫秒");
+  assert.ok(client.includes("name: waveQuoteChipLabel(kind, origin, a, b)"), "芯片名称用相对秒，不显示 13 位毫秒");
   assert.ok(client.includes("callApi(\"POST\", \"wave/range?render=1"), "区间取数要 POST，宿主按 POST 校验");
   assert.ok(client.includes("onQuoteRange: (bounds) => void addWaveQuote(bounds)"), "画布回调走加芯片路径");
   assert.ok(client.includes("setRangeNote(\"已加入引用\")"), "加了引用要有可见回执");

@@ -4,7 +4,7 @@
 
 ### 新增
 
-- **通道页图形种类补齐**：波形画布新增条形图（按时间分桶，支持平均/最大/最小聚合与分桶数选择）、直方图（按幅值分箱，可调分箱数）与真实频域图（基-2 FFT、Hann/Hamming/Blackman/矩形窗、256–4096 点、线性/dB 幅度）；与波形共用通道隐藏、X/Y 轴小数位、网格、字号、线宽、截图和清空数据等设置。
+- **通道页图形种类补齐**：波形画布新增条形图（按时间分桶，支持平均/最大/最小聚合与分桶数选择）、直方图（按幅值分箱，可调分箱数）与真实频域图（基-2 FFT、Hann/Hamming/Blackman/矩形窗、256–4096 点、线性/dB 幅度）；与波形共用通道隐藏、X/Y 轴小数位、网格、字号、线宽、截图和清空数据等设置。四种图形均可引用到对话：条形图与波形拖拽选区，直方图/频域一键引用当前可见窗口；芯片标签按图形种类显示，摘要带图形种类与当前参数，非波形引用附带同一时间窗的时域波形图。
 - **探针接口自动识别**：烧录、调试会话、`stm32_debug_run`、寄存器读取和 Monitor 在启动 OpenOCD 前探测当前 USB 探针，自动把工程 `openocd.cfg` 的 `interface/...` 行覆盖为对应接口（ST-Link → `stlink-dap.cfg`，DAPLink/CMSIS-DAP → `cmsis-dap.cfg`，J-Link → `jlink.cfg` 并补 `transport select swd`），运行时配置写到工程 `.dsh-stm32/tmp/`，工程原 `openocd.cfg` 保持不变；换探针后无需手改配置。
 - **多探针选择与工程级优先级**：状态页探针卡片新增「探针选择」，默认自动，也可按序列号选择指定探针；选择按工程保存到 `.dsh-stm32/probe-selection.json`，只对当前工程生效，该工程的烧录、调试会话、`stm32_debug_run`、寄存器读取、Monitor、RTT 等所有探针入口统一读取；OpenOCD 运行时配置写入 `adapter serial`，probe-rs 命令写入 `--probe VID:PID:Serial`。手动选择的探针不在线或缺少序列号时给出明确错误，不会静默切换到别的探针。
 - **探针选择器界面统一**：状态页探针选择改为与 DSH 深色/浅色令牌一致的自绘下拉，不再使用 Windows 原生 `select` 的白色弹层和蓝色高亮；支持点击外部关闭、Escape 关闭、方向键/Enter 操作与选中勾选。
@@ -27,11 +27,15 @@
 - **多核/多探针扩展**：探针配置可「列出目标核」并直接选择 OpenOCD target（显示 AP 编号与当前目标）；Monitor 增加控制会话互斥，首个开始采集的会话控制探针，其它会话只读查看并显示提示、禁用控制按钮。
 - **Web API**：新增 `/monitor/symbols`、`/monitor/state`、`/monitor/start`、`/monitor/pause`、`/monitor/resume`、`/monitor/stop`、`/monitor/clear`、`/monitor/probe-test`；`/monitor/start` 增加 `mode`、`trigger`、`accessPort`、`targetName` 字段，`/monitor/symbols` 增加 `elfPath`。
 
+### 修复
+
+- **通道页引用与 RTT 状态**：修复 probe-rs RTT 打开后左侧仍显示「RTT 未打开」且关闭按钮不可用的问题（启动响应 `started` 视为已打开）；条形图引用芯片不再误写「波形」，直方图/频域图也可直接引用到对话。
+
 ### 验证
 
-- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1504 fail=0；含 monitor M2b 区域合并、M3 成员展开、M6 触发增强、M7 快照/多核、M8 target 解析、M9 目标核列表、stability S1–S4、write W1–W4、recording R1–R3、flow-store F1–F4、monitor-access A1–A2、client S424–S439 与探针接口自动覆盖/多探针选择单测）。
+- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1505 fail=0；含 monitor M2b 区域合并、M3 成员展开、M6 触发增强、M7 快照/多核、M8 target 解析、M9 目标核列表、stability S1–S4、write W1–W4、recording R1–R3、flow-store F1–F4、monitor-access A1–A2、client S424–S439、通道 S440 与探针接口自动覆盖/多探针选择单测）。
 - harness 内置 Monitor 桩验证：变量读取 → 实时曲线、阈值判断、变量/常量/数学运算/数值显示手工连线、运行/暂停、示例替换与刷新后流程持久化均通过。
-- 通道页图形种类已在浏览器桥接 harness 实测：波形、条形图、直方图、频域切换，分桶/聚合/分箱/FFT 点数/窗函数/dB 设置以及刷新后视图恢复均正常。
+- 通道页图形种类已通过插件浏览器桥接真实调试台 + RTT（ST-Link / STM32F103C8）实测：波形、条形图、直方图、频域切换正常，RTT 实时数据约 4 Hz 更新；四种图形引用到对话的芯片标签分别为波形/条形图/直方图/频域，提要带图形参数和统计表；probe-rs RTT 打开/关闭按钮状态正常。
 - 真机（ST-Link + STM32F103C8T6）：探针连接测试成功（target `stm32f1x.cpu`）；ELF 变量表展开 858 个符号（852 个可采样），含 `g_rtt.acID[0]`；快照模式采样时 `g_work_loops`/`g_led_blink_count` 递增，触发模式在阈值穿越后命中并开始记录；`g_work_loops` 在读取时继续运行，快照读取后目标恢复运行。
 - 文件操作与界面验证所用的临时脚本不入库；正式界面/后端改动已通过 harness 重建与包体护栏检查。
 - 探针选择器已在插件浏览器桥接调试台实测：深色自绘下拉外观、选择指定探针、切回自动与 Escape 关闭均正常；探针选择按工程 `.dsh-stm32/probe-selection.json` 保存并通过单元测试验证工程隔离。

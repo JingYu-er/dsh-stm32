@@ -88,3 +88,13 @@ test("S439：通道页包含三种新图形与对应设置项", () => {
   }
   assert.ok(source.includes('waveViewLabel(view.kind) + " · "'), "工具栏提示应显示当前图形种类");
 });
+
+test("S440：条形图、直方图、频域都能引用到对话，芯片标签按图形种类显示", () => {
+  assert.ok(source.includes("function waveQuoteChipLabel(kind, origin, from, to)"), "引用芯片标签要接收图形种类");
+  assert.ok(source.includes("const nonTimeQuote = view.kind !== \"wave\" && view.kind !== \"bar\";"), "直方图/频域使用当前窗口直接引用");
+  assert.ok(source.includes("if (nonTimeQuote) {"), "引用按钮要处理直方图/频域");
+  assert.ok(!source.includes("view.kind !== \"wave\" && view.kind !== \"bar\"\n            ? null"), "引用按钮不能再对直方图/频域隐藏");
+  assert.ok(source.includes("name: waveQuoteChipLabel(kind, origin, a, b)"), "芯片名称要带当前图形种类");
+  assert.ok(source.includes("图（同一时间窗的时域波形）："), "非波形引用明确标注附带时域图");
+  assert.ok(source.includes("running: value.opened === true || value.running === true || value.started === true,"), "RTT 启动响应 started=true 也要显示为已打开");
+});
