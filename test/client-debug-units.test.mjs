@@ -2350,7 +2350,7 @@ test("S431：Monitor 自动记录、历史回放与 CSV/JSON 导出界面", () =
   assert.ok(client.includes("useMonitorRecording(projectDir, monitor)"), "App 创建共享记录状态");
 });
 
-test("S432：Monitor 监视表与仪表盘视图（含拖拽布局持久化）", () => {
+test("S432：Monitor 监视表与仪表盘视图（含自由布局持久化）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("function MonitorTableView(props)"), "监视表组件");
   assert.ok(client.includes("function MonitorDashboardView(props)"), "仪表盘组件");
@@ -2359,10 +2359,12 @@ test("S432：Monitor 监视表与仪表盘视图（含拖拽布局持久化）",
   assert.ok(client.includes("当前值") && client.includes("变化") && client.includes("地址") && client.includes("类型"), "监视表列");
   assert.ok(client.includes("d32-dash-switch"), "开关组件");
   assert.ok(client.includes("d32-dash-progress-bar"), "进度条组件");
-  assert.ok(client.includes("draggable: true"), "卡片可拖拽");
-  assert.ok(client.includes("onDragStart") && client.includes("onDrop"), "拖拽事件");
-  assert.ok(client.includes("dsh-stm32:monitor-dashboard:"), "按工程保存仪表盘布局");
-  assert.ok(client.includes("readMonitorDashboardOrder"), "读取已保存布局");
+  assert.ok(client.includes("monitorDashboardLayoutKey") && client.includes("dsh-stm32:monitor-dashboard-layout:"), "自由布局按工程保存");
+  assert.ok(client.includes("readMonitorDashboardLayout") && client.includes("writeMonitorDashboardLayout"), "读取/保存卡片位置与宽高");
+  assert.ok(client.includes("position: \"absolute\"") && client.includes("left: layout.x + \"px\"") && client.includes("width: layout.w + \"px\""), "卡片绝对定位与自定义宽度");
+  assert.ok(client.includes("onPointerDown: startMove") && client.includes("onPointerDown: startResize"), "拖动移动与右下角调整大小");
+  assert.ok(client.includes('className: "d32-dash-resize"'), "调整大小手柄");
+  assert.ok(client.includes("重置布局"), "重置布局按钮");
   assert.ok(client.includes("table: {") && client.includes('label: "监视表"'), "监视表节点");
   assert.ok(client.includes("e(MonitorTableView, { symbols: Array.isArray(props.symbols) ? props.symbols : [], samples: Array.isArray(props.samples) ? props.samples : [] })"), "监视表节点接入采样");
   assert.ok(!client.includes('["table", "监视表"]'), "不再有独立监视表页面");
