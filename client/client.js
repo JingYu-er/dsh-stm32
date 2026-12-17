@@ -16764,7 +16764,8 @@ function installLspUi(view, api, propsRef, note) {
     const FLOW_VERSION = 1;
 const FLOW_WORLD = { width: 2200, height: 1400 };
 const FLOW_ZOOM_MIN = 0.4;
-const FLOW_ZOOM_MAX = 2.5;
+    const FLOW_ZOOM_MAX = 2.5;
+    const FLOW_SNAP_GRID = 16;
 const FLOW_HEADER_H = 28;
     const FLOW_BORDER = 1;
     const FLOW_PORT_PAD = 4;
@@ -19324,6 +19325,66 @@ const FLOW_HEADER_H = 28;
       );
     }
 
+    function FlowMiniMap(props) {
+      const nodes = props.nodes;
+      const view = props.view;
+      const viewport = props.viewport;
+      const mapWidth = 180;
+      const mapHeight = 115;
+      const vx = -view.x / view.scale;
+      const vy = -view.y / view.scale;
+      const vw = viewport.width / view.scale;
+      const vh = viewport.height / view.scale;
+      const centerView = (event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const worldX = ((event.clientX - rect.left) / rect.width) * FLOW_WORLD.width;
+        const worldY = ((event.clientY - rect.top) / rect.height) * FLOW_WORLD.height;
+        props.onCenter(worldX, worldY);
+      };
+      return e(
+        "div",
+        {
+          className: "d32-flow-minimap",
+          style: {
+            position: "absolute", right: "10px", bottom: "10px", width: mapWidth + "px", height: mapHeight + "px",
+            border: "1px solid var(--d32-line)", background: "rgba(0, 0, 0, 0.45)", zIndex: 3, opacity: "0.92",
+          },
+        },
+        e(
+          "svg",
+          {
+            width: mapWidth,
+            height: mapHeight,
+            viewBox: "0 0 " + FLOW_WORLD.width + " " + FLOW_WORLD.height,
+            style: { cursor: "pointer", display: "block" },
+            onClick: centerView,
+            onPointerDown: centerView,
+          },
+          nodes.map((node) => e("rect", {
+            key: "mm-" + node.id,
+            x: node.x,
+            y: node.y,
+            width: flowNodeWidth(node),
+            height: 64,
+            fill: node.type === "variable" ? "#4f8cff" : (FLOW_CATALOG[node.type]?.config === true ? "#9a7b4f" : "#7a7f8a"),
+            opacity: "0.75",
+            rx: "4",
+          })),
+          e("rect", {
+            x: vx,
+            y: vy,
+            width: vw,
+            height: vh,
+            fill: "none",
+            stroke: "#f5c542",
+            strokeWidth: "2",
+            vectorEffect: "non-scaling-stroke",
+          }),
+        ),
+      );
+    }
+
     function MonitorPage(props) {
       const monitor = props.monitor;
       const flow = props.flow;
@@ -19378,6 +19439,11 @@ const FLOW_HEADER_H = 28;
       const [notice, setNotice] = useState("");
       const [view, setView] = useState({ x: 0, y: 0, scale: 1 });
       const [panning, setPanning] = useState(false);
+      const [snapGrid, setSnapGrid] = useState(true);
+      const [multiSelected, setMultiSelected] = useState([]);
+      const [marquee, setMarquee] = useState(null);
+      const [canvasSize, setCanvasSize] = useState({ width: 900, height: 520 });
+      const flowClipboardRef = React.useRef(null);
       const pendingActive = pending !== null;
       const connectRef = React.useRef(flow.connect);
       connectRef.current = flow.connect;
@@ -19388,6 +19454,154 @@ const FLOW_HEADER_H = 28;
         const scale = rect.width > 0 ? rect.width / FLOW_WORLD.width : 1;
         return { x: (clientX - rect.left) / scale, y: (clientY - rect.top) / scale };
       };
+      useEffect(() => {
+        const node = canvasRef.current;
+        if (node === null || node === undefined) return undefined;
+        const update = () => {
+          const rect = node.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            setCanvasSize({ width: rect.width, height: rect.height });
+          }
+        };
+        update();
+        if (typeof ResizeObserver !== "function") {
+          window.addEventListener("resize", update);
+          return () => window.removeEventListener("resize", update);
+        }
+        const observer = new ResizeObserver(update);
+        observer.observe(node);
+        return () => observer.disconnect();
+      }, [viewMode]);
+      function flowSelectedNodeIds() {
+        if (multiSelected.length > 0) return multiSelected.slice();
+        if (flow.selected !== null && flow.selected.kind === "node") return [flow.selected.id];
+        return [];
+      }
+      function copySelectedNodes() {
+        const ids = flowSelectedNodeIds();
+        if (ids.length === 0) {
+          setNotice("先选中节点再复制");
+          return;
+        }
+        const chosen = new Set(ids);
+        const nodes = flow.flow.nodes.filter((node) => chosen.has(node.id)).map((node) => JSON.parse(JSON.stringify(node)));
+        const edges = flow.flow.edges.filter((edge) => chosen.has(edge.from.nodeId) && chosen.has(edge.to.nodeId))
+          .map((edge) => JSON.parse(JSON.stringify(edge)));
+        flowClipboardRef.current = { nodes: nodes, edges: edges };
+        setNotice("已复制 " + String(nodes.length) + " 个节点");
+      }
+      function pasteCopiedNodes() {
+        const clipboard = flowClipboardRef.current;
+        if (clipboard === null || clipboard.nodes.length === 0) {
+          setNotice("剪贴板里还没有节点");
+          return;
+        }
+        const takenNodes = new Set(flow.flow.nodes.map((node) => node.id));
+        const takenEdges = new Set(flow.flow.edges.map((edge) => edge.id));
+        const idMap = new Map();
+        const pastedNodes = clipboard.nodes.map((node) => {
+          const nextId = flowUniqueId("node", takenNodes);
+          takenNodes.add(nextId);
+          idMap.set(node.id, nextId);
+          return Object.assign({}, node, { id: nextId, x: node.x + 32, y: node.y + 32 });
+        });
+        const pastedEdges = clipboard.edges.map((edge) => {
+          const nextId = flowUniqueId("edge", takenEdges);
+          takenEdges.add(nextId);
+          return Object.assign({}, edge, {
+            id: nextId,
+            from: { nodeId: idMap.get(edge.from.nodeId), port: edge.from.port },
+            to: { nodeId: idMap.get(edge.to.nodeId), port: edge.to.port },
+          });
+        });
+        flow.load({ nodes: flow.flow.nodes.concat(pastedNodes), edges: flow.flow.edges.concat(pastedEdges) });
+        setMultiSelected(pastedNodes.map((node) => node.id));
+        setNotice("已粘贴 " + String(pastedNodes.length) + " 个节点");
+      }
+      function zoomViewBy(factor) {
+        const cx = canvasSize.width / 2;
+        const cy = canvasSize.height / 2;
+        setView((previous) => {
+          const nextScale = Math.min(FLOW_ZOOM_MAX, Math.max(FLOW_ZOOM_MIN, previous.scale * factor));
+          const worldX = (cx - previous.x) / previous.scale;
+          const worldY = (cy - previous.y) / previous.scale;
+          return {
+            x: cx - worldX * nextScale,
+            y: cy - worldY * nextScale,
+            scale: Math.round(nextScale * 1000) / 1000,
+          };
+        });
+      }
+      function resetView() {
+        setView({ x: 0, y: 0, scale: 1 });
+      }
+      function fitFlowView(nodesArg) {
+        const nodes = Array.isArray(nodesArg) ? nodesArg : flow.flow.nodes;
+        if (nodes.length === 0) {
+          resetView();
+          return;
+        }
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const node of nodes) {
+          minX = Math.min(minX, node.x);
+          minY = Math.min(minY, node.y);
+          maxX = Math.max(maxX, node.x + flowNodeWidth(node));
+          maxY = Math.max(maxY, node.y + 110);
+        }
+        const padding = 48;
+        const width = Math.max(1, maxX - minX);
+        const height = Math.max(1, maxY - minY);
+        const scale = Math.min(FLOW_ZOOM_MAX, Math.max(FLOW_ZOOM_MIN, Math.min(
+          (canvasSize.width - padding * 2) / width,
+          (canvasSize.height - padding * 2) / height,
+        )));
+        setView({
+          x: (canvasSize.width - width * scale) / 2 - minX * scale,
+          y: (canvasSize.height - height * scale) / 2 - minY * scale,
+          scale: Math.round(scale * 1000) / 1000,
+        });
+      }
+      function autoLayoutFlow() {
+        const nodes = flow.flow.nodes;
+        if (nodes.length === 0) return;
+        const levels = new Map();
+        for (const node of nodes) levels.set(node.id, 0);
+        const nodeIds = new Set(nodes.map((node) => node.id));
+        for (let round = 0; round < nodes.length; round += 1) {
+          let changed = false;
+          for (const edge of flow.flow.edges) {
+            if (!nodeIds.has(edge.from.nodeId) || !nodeIds.has(edge.to.nodeId)) continue;
+            const next = Math.min(nodes.length - 1, (levels.get(edge.from.nodeId) ?? 0) + 1);
+            if (next > (levels.get(edge.to.nodeId) ?? 0)) {
+              levels.set(edge.to.nodeId, next);
+              changed = true;
+            }
+          }
+          if (!changed) break;
+        }
+        const grouped = new Map();
+        for (const node of nodes) {
+          const level = levels.get(node.id) ?? 0;
+          if (!grouped.has(level)) grouped.set(level, []);
+          grouped.get(level).push(node);
+        }
+        const nextNodes = nodes.map((node) => {
+          const level = levels.get(node.id) ?? 0;
+          const list = grouped.get(level) ?? [];
+          const row = list.findIndex((item) => item.id === node.id);
+          return Object.assign({}, node, {
+            x: 48 + level * 276,
+            y: 48 + row * 128,
+          });
+        });
+        flow.load({ nodes: nextNodes, edges: flow.flow.edges });
+        setMultiSelected([]);
+        fitFlowView(nextNodes);
+        setNotice("已自动整理流程布局");
+      }
       const clearPending = () => {
         pendingRef.current = null;
         setPending(null);
@@ -19476,22 +19690,39 @@ const FLOW_HEADER_H = 28;
               setNotice("流程已保存");
               return;
             }
+            if (key === "c") {
+              event.preventDefault();
+              copySelectedNodes();
+              return;
+            }
+            if (key === "v") {
+              event.preventDefault();
+              pasteCopiedNodes();
+              return;
+            }
           }
           if (event.key === "Escape") {
             if (pendingRef.current !== null) clearPending();
             else flow.setSelected(null);
             return;
           }
-          if ((event.key === "Delete" || event.key === "Backspace") && flow.selected !== null) {
+          if (event.key === "Delete" || event.key === "Backspace") {
             event.preventDefault();
-            if (flow.selected.kind === "node") flow.removeNode(flow.selected.id);
-            else flow.removeEdge(flow.selected.id);
-            flow.setSelected(null);
+            if (multiSelected.length > 0) {
+              for (const id of multiSelected) flow.removeNode(id);
+              setMultiSelected([]);
+              return;
+            }
+            if (flow.selected !== null) {
+              if (flow.selected.kind === "node") flow.removeNode(flow.selected.id);
+              else flow.removeEdge(flow.selected.id);
+              flow.setSelected(null);
+            }
           }
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-      }, [flow.selected, flow.removeNode, flow.removeEdge, flow.setSelected, flow.undo, flow.redo, flow.save]);
+      }, [flow.selected, flow.flow, flow.removeNode, flow.removeEdge, flow.setSelected, flow.undo, flow.redo, flow.save, multiSelected]);
       const startDrag = (event, node) => {
         if (event.button !== 0) return;
         const target = event.target;
@@ -19503,10 +19734,14 @@ const FLOW_HEADER_H = 28;
         const worldRect = world === null || world === undefined ? null : world.getBoundingClientRect();
         const dragScale = worldRect !== null && worldRect.width > 0 ? worldRect.width / FLOW_WORLD.width : 1;
         const origin = { x: event.clientX, y: event.clientY, nodeX: node.x, nodeY: node.y };
+        const snapPosition = (value) => {
+          const rounded = Math.max(0, Math.round(value));
+          return snapGrid === true ? Math.round(rounded / FLOW_SNAP_GRID) * FLOW_SNAP_GRID : rounded;
+        };
         const onMove = (moveEvent) => {
           flow.updateNode(node.id, {
-            x: Math.max(0, Math.round(origin.nodeX + (moveEvent.clientX - origin.x) / dragScale)),
-            y: Math.max(0, Math.round(origin.nodeY + (moveEvent.clientY - origin.y) / dragScale)),
+            x: snapPosition(origin.nodeX + (moveEvent.clientX - origin.x) / dragScale),
+            y: snapPosition(origin.nodeY + (moveEvent.clientY - origin.y) / dragScale),
           });
         };
         const onUp = () => {
@@ -19517,13 +19752,67 @@ const FLOW_HEADER_H = 28;
         window.addEventListener("pointerup", onUp);
       };
       const beginPan = (event) => {
-        if (event.button !== 0) return;
+        if (event.button !== 0 && event.button !== 1) return;
         const target = event.target;
+        const overNodeOrEdge = target !== null && target !== undefined && target.closest !== undefined
+          && (target.closest(".d32-flow-node") !== null || target.closest(".d32-flow-edge-hit") !== null);
         if (target !== null && target !== undefined && target.closest !== undefined
-          && (target.closest(".d32-flow-node") !== null || target.closest(".d32-flow-edge-hit") !== null)) return;
-        flow.setSelected(null);
-        if (pendingRef.current !== null) clearPending();
+          && (target.closest(".d32-flow-toolbar") !== null || target.closest(".d32-flow-minimap") !== null
+            || target.closest("button, input, select, textarea") !== null)) return;
+        if (event.button === 0 && overNodeOrEdge) return;
         event.preventDefault();
+        if (event.button === 0) {
+          flow.setSelected(null);
+          setMultiSelected([]);
+          if (pendingRef.current !== null) clearPending();
+        }
+        if (event.button === 0 && event.shiftKey === true) {
+          const canvasNode = canvasRef.current;
+          if (canvasNode === null || canvasNode === undefined) return;
+          const canvasRect = canvasNode.getBoundingClientRect();
+          const origin = { x: event.clientX - canvasRect.left, y: event.clientY - canvasRect.top };
+          setMarquee({ x0: origin.x, y0: origin.y, x1: origin.x, y1: origin.y });
+          const onMove = (moveEvent) => {
+            setMarquee({
+              x0: origin.x,
+              y0: origin.y,
+              x1: moveEvent.clientX - canvasRect.left,
+              y1: moveEvent.clientY - canvasRect.top,
+            });
+          };
+          const onUp = (upEvent) => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onUp);
+            const localRect = {
+              left: Math.min(origin.x, upEvent.clientX - canvasRect.left),
+              right: Math.max(origin.x, upEvent.clientX - canvasRect.left),
+              top: Math.min(origin.y, upEvent.clientY - canvasRect.top),
+              bottom: Math.max(origin.y, upEvent.clientY - canvasRect.top),
+            };
+            const clientRect = {
+              left: canvasRect.left + localRect.left,
+              right: canvasRect.left + localRect.right,
+              top: canvasRect.top + localRect.top,
+              bottom: canvasRect.top + localRect.bottom,
+            };
+            const picked = [];
+            canvasNode.querySelectorAll("[data-flow-node]").forEach((element) => {
+              const rect = element.getBoundingClientRect();
+              if (rect.left < clientRect.right && rect.right > clientRect.left && rect.top < clientRect.bottom && rect.bottom > clientRect.top) {
+                const id = element.getAttribute("data-flow-node");
+                if (typeof id === "string" && id !== "") picked.push(id);
+              }
+            });
+            setMultiSelected(picked);
+            setMarquee(null);
+            if (picked.length > 0) setNotice("已框选 " + String(picked.length) + " 个节点");
+          };
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+          window.addEventListener("pointercancel", onUp);
+          return;
+        }
         const origin = { x: event.clientX, y: event.clientY, viewX: view.x, viewY: view.y };
         setPanning(true);
         const onMove = (moveEvent) => {
@@ -19763,6 +20052,55 @@ const FLOW_HEADER_H = 28;
             },
             e(
               "div",
+              {
+                className: "d32-flow-toolbar",
+                style: { position: "absolute", left: "10px", top: "10px", zIndex: 3, display: "flex", flexWrap: "wrap", gap: "4px", maxWidth: "calc(100% - 20px)" },
+              },
+              e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "缩小画布", onClick: () => zoomViewBy(1 / 1.2) }, "缩小"),
+              e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "放大画布", onClick: () => zoomViewBy(1.2) }, "放大"),
+              e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "适应全部节点", onClick: fitFlowView }, "适应"),
+              e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "重置到 100% 并回到原点", onClick: resetView }, "100%"),
+              e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "自动整理流程布局", onClick: autoLayoutFlow }, "整理"),
+              e("button", {
+                type: "button",
+                className: "d32-btn",
+                style: Object.assign({}, MONITOR_BUTTON, snapGrid === true ? { borderColor: "var(--d32-accent)", color: "var(--d32-text)" } : {}),
+                title: "节点拖动吸附到 16px 网格",
+                onClick: () => setSnapGrid((value) => !value),
+              }, snapGrid ? "网格 ✓" : "网格"),
+              e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "复制选中节点（Ctrl+C）", onClick: copySelectedNodes }, "复制"),
+              e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "粘贴节点（Ctrl+V）", onClick: pasteCopiedNodes }, "粘贴"),
+            ),
+            marquee === null
+              ? null
+              : e("div", {
+                  className: "d32-flow-marquee",
+                  style: {
+                    position: "absolute",
+                    left: Math.min(marquee.x0, marquee.x1) + "px",
+                    top: Math.min(marquee.y0, marquee.y1) + "px",
+                    width: Math.abs(marquee.x1 - marquee.x0) + "px",
+                    height: Math.abs(marquee.y1 - marquee.y0) + "px",
+                    border: "1px dashed var(--d32-accent)",
+                    background: "rgba(79, 140, 255, 0.12)",
+                    pointerEvents: "none",
+                    zIndex: "2",
+                  },
+                }),
+            flow.flow.nodes.length === 0
+              ? null
+              : e(FlowMiniMap, {
+                  nodes: flow.flow.nodes,
+                  view: view,
+                  viewport: canvasSize,
+                  onCenter: (worldX, worldY) => setView((previous) => ({
+                    ...previous,
+                    x: canvasSize.width / 2 - worldX * previous.scale,
+                    y: canvasSize.height / 2 - worldY * previous.scale,
+                  })),
+                }),
+            e(
+              "div",
               { className: "d32-flow-world", ref: worldRef, style: { width: FLOW_WORLD.width + "px", height: FLOW_WORLD.height + "px", transform: "translate(" + view.x + "px, " + view.y + "px) scale(" + view.scale + ")", transformOrigin: "0 0" } },
               e(
                 "svg",
@@ -19773,7 +20111,8 @@ const FLOW_HEADER_H = 28;
               flow.flow.nodes.map((node) => e(FlowNodeCard, {
                 key: node.id,
                 node: node,
-                selected: flow.selected !== null && flow.selected.kind === "node" && flow.selected.id === node.id,
+                selected: (flow.selected !== null && flow.selected.kind === "node" && flow.selected.id === node.id)
+                  || multiSelected.indexOf(node.id) >= 0,
                 state: result.values[node.id] ?? null,
                 history: result.histories[node.id] ?? [],
                 trigger: triggerStatus,
@@ -19782,7 +20121,10 @@ const FLOW_HEADER_H = 28;
                 image: displayImage,
                 connectedInputs: connectedInputs,
                 connectedOutputs: connectedOutputs,
-                onSelect: (picked) => flow.setSelected({ kind: "node", id: picked.id }),
+                onSelect: (picked) => {
+                  setMultiSelected([]);
+                  flow.setSelected({ kind: "node", id: picked.id });
+                },
                 onDragStart: startDrag,
                 onPortStart: startWire,
                 onInputClick: inputClick,

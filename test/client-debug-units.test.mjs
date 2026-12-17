@@ -2376,3 +2376,24 @@ test("S433：Monitor 流程支持撤销/重做、未保存保护与快捷键", (
   assert.ok(client.includes("flow.canUndo") && client.includes("flow.canRedo"), "撤销/重做按钮状态");
   assert.ok(client.includes("flow.dirty === true" ) && client.includes("保存 *"), "未保存标记与保存按钮");
 });
+
+test("S434：Monitor 画布操作增强（缩放/适应/小地图/框选/复制粘贴/吸附/整理/中键平移）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function zoomViewBy(factor)"), "缩放函数");
+  assert.ok(client.includes("function fitFlowView(nodesArg)"), "适应画布函数");
+  assert.ok(client.includes("function resetView()"), "重置 100% 函数");
+  assert.ok(client.includes("function autoLayoutFlow()"), "自动整理布局");
+  assert.ok(client.includes("function FlowMiniMap(props)"), "小地图组件");
+  assert.ok(client.includes('className: "d32-flow-minimap"'), "小地图容器");
+  assert.ok(client.includes("const FLOW_SNAP_GRID = 16;"), "网格吸附尺寸");
+  assert.ok(client.includes("const snapPosition = (value) =>"), "节点位置吸附");
+  assert.ok(client.includes("const [multiSelected, setMultiSelected] = useState([]);"), "多选状态");
+  assert.ok(client.includes("const [marquee, setMarquee] = useState(null);"), "框选矩形状态");
+  assert.ok(client.includes('className: "d32-flow-marquee"'), "框选可视框");
+  assert.ok(client.includes('event.button !== 0 && event.button !== 1'), "支持中键平移");
+  assert.ok(client.includes("function copySelectedNodes()"), "复制节点");
+  assert.ok(client.includes("function pasteCopiedNodes()"), "粘贴节点");
+  assert.ok(client.includes('key === "c"') && client.includes('key === "v"'), "Ctrl+C/Ctrl+V");
+  assert.ok(client.includes('"适应"') && client.includes('"100%"') && client.includes('"整理"'), "工具栏按钮");
+  assert.ok(client.includes('"网格 ✓"'), "网格吸附开关");
+});
