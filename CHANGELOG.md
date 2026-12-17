@@ -4,13 +4,14 @@
 
 ### 新增
 
-- **Monitor 非侵入变量监视**：调试台左侧新增 `Monitor` 活动视图；从 ELF/DWARF 读取全局变量表，未暂停目标的情况下通过 OpenOCD Tcl 批量读 RAM，提供数值卡、实时折线图、采样间隔、暂停/继续/停止/清空与 CSV 导出。
+- **Monitor 非侵入变量监视（流程画布版）**：调试台左侧 `Monitor` 活动视图改为类似 LabVIEW / Simulink 的流程画布；从 ELF/DWARF 读取全局变量表，未暂停目标的情况下通过 OpenOCD Tcl 批量读 RAM。节点库提供变量读取、常量、数学运算、比较、逻辑运算、数值显示与实时曲线；支持拖动节点、端口连线、选中删除、节点属性面板、三种示例流程、暂停/继续/停止/清空、CSV 导出与流程 JSON 导入导出。流程按工程保存到浏览器本地存储，运行前执行变量、连线与循环依赖校验。
 - **可扩展的监视层**：把符号提供器、内存后端、连接、解码与采样服务拆成独立契约；当前内置 `elf-dwarf` + `openocd-tcl`，后续芯片/调试器实现 `MonitorSymbolProvider` / `MonitorBackend` 并注册即可，页面无需改动。文档见 `docs/monitor.md`。
 - **Web API**：新增 `/monitor/symbols`、`/monitor/state`、`/monitor/start`、`/monitor/pause`、`/monitor/resume`、`/monitor/stop`、`/monitor/clear`。
 
 ### 验证
 
-- `npm run build`、`node test/run-units.mjs` 通过（含新增 `monitor-units` 与 client S424）。
+- `npm run build`、`node test/run-units.mjs` 通过（含新增 `monitor-units` 与更新后的 client S424 流程画布断言）。
+- harness 内置 Monitor 桩验证：变量读取 → 实时曲线、阈值判断、变量/常量/数学运算/数值显示手工连线、运行/暂停、示例替换与刷新后流程持久化均通过。
 - 真机（ST-Link + STM32F103C8T6）：变量表解析出 20 个全局变量（14 个可采样）；`g_work_loops`/`g_led_blink_count` 以 200 ms 周期持续递增，采样不暂停固件；暂停、继续、清空、停止与路由级 `handleWebApi` 调用均通过。
 - 文件操作与界面验证所用的临时脚本不入库；正式界面/后端改动已通过 harness 重建与包体护栏检查。
 

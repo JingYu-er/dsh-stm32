@@ -1449,9 +1449,9 @@ window.__ModuleLoader__.load({
   ".d32-page ::-webkit-scrollbar-thumb:hover, .d32-page .d32-app ::-webkit-scrollbar-thumb:hover { background: var(--d32-text-3); background-clip: content-box; border: 3px solid transparent; }",
   /* Monitor（非侵入变量监视）：左侧变量选择，右侧实时曲线与数值卡。 */
   ".d32-monitor { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--d32-bg); }",
-  ".d32-monitor-head { flex: 0 0 40px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--d32-line); }",
-  ".d32-monitor-head-title { font-family: var(--d32-font); font-size: 12px; color: var(--d32-text-2); letter-spacing: 0.02em; }",
-  ".d32-monitor-head-meta { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 11px; color: var(--d32-text-3); }",
+  ".d32-monitor-head { flex: 0 0 40px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--d32-line); white-space: nowrap; overflow-x: auto; }",
+  ".d32-monitor-head-title { flex: 0 0 auto; white-space: nowrap; font-family: var(--d32-font); font-size: 12px; color: var(--d32-text-2); letter-spacing: 0.02em; }",
+  ".d32-monitor-head-meta { flex: 1 1 80px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 11px; color: var(--d32-text-3); }",
   ".d32-monitor-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }",
   ".d32-monitor-status { display: flex; align-items: center; gap: 7px; font-family: var(--d32-font); font-size: 11px; color: var(--d32-text-2); }",
   ".d32-monitor-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--d32-text-3); flex: 0 0 auto; }",
@@ -1488,6 +1488,61 @@ window.__ModuleLoader__.load({
   ".d32-monitor-var-addr { flex: 0 0 auto; font-family: var(--d32-font-code); font-size: 10px; color: var(--d32-text-3); }",
   ".d32-monitor-list { display: flex; flex-direction: column; gap: 1px; }",
   ".d32-monitor-note { font-size: 11px; line-height: 1.6; color: var(--d32-text-3); }",
+  /* Monitor FLOW：节点画布、端口连线、属性面板。 */
+  ".d32-flow-body { flex: 1 1 auto; min-height: 0; display: flex; min-width: 0; position: relative; }",
+  ".d32-monitor-head > .d32-btn { flex: 0 0 auto; white-space: nowrap; }",
+  ".d32-monitor-head .d32-monitor-status { flex: 0 0 auto; white-space: nowrap; }",
+  ".d32-flow-canvas { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; position: relative; background-color: var(--d32-bg); background-image: radial-gradient(circle, var(--d32-line) 1px, transparent 1px); background-size: 18px 18px; }",
+  ".d32-flow-world { position: relative; min-width: 100%; min-height: 100%; }",
+  ".d32-flow-node { position: absolute; box-sizing: border-box; border: 1px solid var(--d32-line-2); border-radius: 6px; background: var(--d32-panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); color: var(--d32-text); }",
+  ".d32-flow-node[data-selected='1'] { border-color: var(--d32-accent); box-shadow: 0 0 0 1px var(--d32-accent), 0 4px 14px rgba(0, 0, 0, 0.22); }",
+  ".d32-flow-node-head { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 8px; box-sizing: border-box; border-bottom: 1px solid var(--d32-line); cursor: grab; background: var(--d32-raise); border-radius: 5px 5px 0 0; user-select: none; }",
+  ".d32-flow-node-head:active { cursor: grabbing; }",
+  ".d32-flow-node-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font); font-size: 11.5px; color: var(--d32-text); }",
+  ".d32-flow-node-close { flex: 0 0 auto; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--d32-text-3); cursor: pointer; font-size: 13px; line-height: 1; }",
+  ".d32-flow-node-close:hover { color: var(--d32-err); background: transparent; }",
+  ".d32-flow-node-body { padding: 4px 0 6px; }",
+  ".d32-flow-port-row { display: flex; align-items: center; height: 20px; position: relative; padding: 0 11px; box-sizing: border-box; font-family: var(--d32-font-code); font-size: 10px; color: var(--d32-text-3); }",
+  ".d32-flow-port { position: absolute; top: 5px; width: 10px; height: 10px; box-sizing: border-box; padding: 0; border-radius: 50%; border: 1px solid var(--d32-panel); background: var(--d32-accent); cursor: crosshair; z-index: 2; }",
+  ".d32-flow-port[data-flow-port='input'] { left: -5px; background: var(--d32-text-2); }",
+  ".d32-flow-port[data-flow-port='output'] { right: -5px; background: var(--d32-accent); }",
+  ".d32-flow-port[data-type='bool'] { background: #e0b84a; }",
+  ".d32-flow-port[data-connected='1'] { box-shadow: 0 0 0 2px color-mix(in srgb, var(--d32-accent) 38%, transparent); }",
+  ".d32-flow-port:hover { transform: scale(1.25); }",
+  ".d32-flow-node-preview { padding: 4px 10px 2px; font-family: var(--d32-font-code); font-size: 10.5px; color: var(--d32-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+  ".d32-flow-node-value { padding: 5px 10px 2px; font-family: var(--d32-font-code); font-size: 22px; line-height: 1.15; color: var(--d32-text); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+  ".d32-flow-node-value.d32-flow-node-small { font-size: 14px; color: var(--d32-text-2); }",
+  ".d32-flow-node-chart { padding: 2px 10px 0; }",
+  ".d32-flow-node-error { padding: 2px 10px 0; font-family: var(--d32-font); font-size: 10px; line-height: 1.35; color: var(--d32-err); overflow-wrap: anywhere; }",
+  ".d32-flow-edge { fill: none; stroke: var(--d32-accent); stroke-width: 1.5; pointer-events: none; }",
+  ".d32-flow-edge[data-selected='1'] { stroke: #f5c542; stroke-width: 2.2; }",
+  ".d32-flow-edge-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; }",
+  ".d32-flow-edge-pending { fill: none; stroke: var(--d32-warn); stroke-width: 1.2; stroke-dasharray: 4 4; pointer-events: none; }",
+  ".d32-flow-inspector-column { position: absolute; right: 0; top: 0; bottom: 0; z-index: 4; width: 236px; min-width: 0; border-left: 1px solid var(--d32-line); background: var(--d32-panel); overflow: auto; box-shadow: -2px 0 8px rgba(0, 0, 0, 0.18); }",
+  ".d32-flow-inspector { padding: 10px 12px; box-sizing: border-box; }",
+  ".d32-flow-inspector-title { font-family: var(--d32-font); font-size: 12px; color: var(--d32-text-2); margin-bottom: 8px; }",
+  ".d32-flow-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 9px; font-family: var(--d32-font); font-size: 11px; color: var(--d32-text-2); }",
+  ".d32-flow-field input, .d32-flow-field select { width: 100%; height: 26px; box-sizing: border-box; padding: 0 6px; background: var(--d32-bg); border: 1px solid var(--d32-line-2); border-radius: 4px; color: var(--d32-text); font-family: var(--d32-font); font-size: 11.5px; }",
+  ".d32-flow-empty { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: 290px; padding: 18px; box-sizing: border-box; border: 1px dashed var(--d32-line-2); border-radius: 8px; text-align: center; background: var(--d32-panel); color: var(--d32-text-3); font-family: var(--d32-font); font-size: 12px; line-height: 1.7; }",
+  ".d32-flow-notice { position: absolute; right: 10px; top: 10px; max-width: 320px; padding: 6px 9px; border: 1px solid color-mix(in srgb, var(--d32-accent) 45%, transparent); border-radius: 5px; background: var(--d32-panel); color: var(--d32-text-2); font-family: var(--d32-font); font-size: 11px; line-height: 1.5; z-index: 5; }",
+  ".d32-flow-pending-hint { position: absolute; left: 10px; top: 10px; padding: 4px 8px; border-radius: 4px; background: var(--d32-panel); border: 1px solid var(--d32-line-2); color: var(--d32-text-3); font-family: var(--d32-font); font-size: 10.5px; z-index: 5; }",
+  ".d32-flow-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-family: var(--d32-font); }",
+  ".d32-flow-section-title { font-family: var(--d32-font); font-size: 11px; color: var(--d32-text-3); margin: 2px 0 0; }",
+  ".d32-flow-palette { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }",
+  ".d32-flow-palette button { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 6px; border: 1px solid var(--d32-line); border-radius: 4px; background: var(--d32-panel); color: var(--d32-text-2); font-family: var(--d32-font); font-size: 11px; text-align: left; cursor: pointer; }",
+  ".d32-flow-palette button:hover { border-color: var(--d32-line-2); color: var(--d32-text); }",
+  ".d32-flow-palette button .codicon { font-size: 13px; }",
+  ".d32-flow-var { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 4px; border-radius: 4px; }",
+  ".d32-flow-var:hover { background: var(--d32-hover); }",
+  ".d32-flow-var-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }",
+  ".d32-flow-var-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 11px; color: var(--d32-text); }",
+  ".d32-flow-var-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 9.5px; color: var(--d32-text-3); }",
+  ".d32-flow-var-add { flex: 0 0 auto; width: 22px; height: 22px; padding: 0; border: 1px solid var(--d32-line); border-radius: 4px; background: transparent; color: var(--d32-text-2); cursor: pointer; font-size: 14px; line-height: 1; }",
+  ".d32-flow-var-add:hover:not(:disabled) { color: var(--d32-text); border-color: var(--d32-line-2); background: var(--d32-hover); }",
+  ".d32-flow-var-add:disabled { opacity: 0.35; cursor: not-allowed; }",
+  ".d32-flow-search { flex: 1 1 auto; width: 100%; height: 26px; padding: 0 7px; box-sizing: border-box; color: var(--d32-text); background: var(--d32-bg); border: 1px solid var(--d32-line-2); border-radius: 5px; font-family: var(--d32-font); font-size: 11.5px; }",
+  ".d32-flow-hint { font-family: var(--d32-font); font-size: 11px; line-height: 1.6; color: var(--d32-text-3); }",
+  ".d32-flow-status { flex: 0 0 26px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-top: 1px solid var(--d32-line); font-family: var(--d32-font-code); font-size: 10.5px; color: var(--d32-text-3); white-space: nowrap; overflow: hidden; }",
 ];
 
 function ensureDebugStyleTag() {
@@ -10134,6 +10189,7 @@ function waveRobustRange(rows, channelCount) {
         capacity: waveCfg.capacity,
       });
       const monitor = useMonitor(projectDir);
+      const flow = useFlow(projectDir);
       const toggleWaveChannel = (index) => {
         setWaveView((previous) => {
           const hidden = Object.assign({}, previous.hidden ?? {});
@@ -10457,7 +10513,7 @@ function waveRobustRange(rows, channelCount) {
               }),
             })
           : activity === "monitor"
-          ? e(MonitorSidebar, { key: "monitor-side", monitor: monitor })
+          ? e(FlowSidebar, { key: "monitor-side", monitor: monitor, flow: flow })
           : activity === "debug"
           ? e(DebugPage, { key: "debug-page", projectDir: (typeof files.rootDir === "string" && files.rootDir !== "" ? files.rootDir : projectDir) })
           : activity === "files"
@@ -10544,7 +10600,7 @@ function waveRobustRange(rows, channelCount) {
               { key: "status", label: "状态", title: "连接、会话、探针、构建", icon: "pulse" },
               { key: "channels", label: "通道", title: "串口波形工作台：配置、画布、发送", icon: "pulse" },
               { key: "debug", label: "调试", title: "构建、调试、烧录", icon: "debug" },
-              { key: "monitor", label: "Monitor", title: "非侵入变量监视：实时曲线、数值与 CSV", icon: "graph-line" },
+        { key: "monitor", label: "Monitor", title: "流程式实时监视：变量节点、运算、曲线与 CSV", icon: "graph-line" },
             ],
           }),
           e(
@@ -10646,7 +10702,7 @@ function waveRobustRange(rows, channelCount) {
             },
             [
             activity === "monitor"
-              ? e(MonitorPage, { key: "monitor-page", monitor: monitor })
+              ? e(MonitorPage, { key: "monitor-page", monitor: monitor, flow: flow })
               : activity === "channels"
               ? e(WaveCanvas, { viewKey: waveViewKey,
                   key: "wave",
@@ -16692,27 +16748,75 @@ function installLspUi(view, api, propsRef, note) {
 
     const MONITOR_COLORS = ["#4ea1ff", "#f5c542", "#58d68d", "#ff7a7a", "#b58cff", "#f09f5b", "#5fd0d8", "#d16dd1"];
     const MONITOR_INTERVAL_OPTIONS = [50, 100, 200, 500, 1000];
-    const MONITOR_VARS_KEY = (projectDir) => "dsh-stm32:monitor-vars:" + String(projectDir ?? "");
     const MONITOR_INTERVAL_KEY = "dsh-stm32:monitor-interval";
     const MONITOR_BUTTON = Object.assign({}, D32_BUTTON, { height: "24px", padding: "0 9px", fontSize: "11.5px" });
-
-    function readMonitorVars(projectDir) {
-      try {
-        const raw = window.localStorage.getItem(MONITOR_VARS_KEY(projectDir));
-        const parsed = raw === null ? [] : JSON.parse(raw);
-        return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
-      } catch (error) {
-        return [];
-      }
-    }
-
-    function writeMonitorVars(projectDir, ids) {
-      try {
-        window.localStorage.setItem(MONITOR_VARS_KEY(projectDir), JSON.stringify(ids));
-      } catch (error) {
-        /* 存不下不影响采样 */
-      }
-    }
+    const FLOW_STORAGE_PREFIX = "dsh-stm32:flow:";
+    const FLOW_VERSION = 1;
+    const FLOW_WORLD = { width: 2200, height: 1400 };
+    const FLOW_HEADER_H = 28;
+    const FLOW_BORDER = 1;
+    const FLOW_PORT_PAD = 4;
+    const FLOW_PORT_ROW = 20;
+    const FLOW_PORT_DOT = 10;
+    const FLOW_NODE_W = 196;
+    const FLOW_GRAPH_W = 236;
+    const FLOW_HISTORY_LIMIT = 180;
+    const FLOW_MATH_OPS = { add: "A + B", sub: "A − B", mul: "A × B", div: "A ÷ B", min: "min(A, B)", max: "max(A, B)" };
+    const FLOW_COMPARE_OPS = { gt: "A > B", gte: "A ≥ B", lt: "A < B", lte: "A ≤ B", eq: "A = B", ne: "A ≠ B" };
+    const FLOW_LOGIC_OPS = { and: "A 与 B", or: "A 或 B", xor: "A 异或 B" };
+    const FLOW_CATALOG = {
+      variable: {
+        label: "变量读取",
+        icon: "symbol-variable",
+        hint: "读取 ELF 全局变量的实时值",
+        inputs: [],
+        outputs: [{ id: "value", label: "值", type: "number" }],
+      },
+      constant: {
+        label: "常量",
+        icon: "symbol-number",
+        hint: "输出固定数值",
+        inputs: [],
+        outputs: [{ id: "value", label: "值", type: "number" }],
+      },
+      math: {
+        label: "数学运算",
+        icon: "symbol-operator",
+        hint: "两路数值输入，输出运算结果",
+        inputs: [{ id: "a", label: "A", type: "number" }, { id: "b", label: "B", type: "number" }],
+        outputs: [{ id: "value", label: "结果", type: "number" }],
+      },
+      compare: {
+        label: "比较",
+        icon: "comparison",
+        hint: "比较 A、B，输出布尔值",
+        inputs: [{ id: "a", label: "A", type: "number" }, { id: "b", label: "B", type: "number" }],
+        outputs: [{ id: "value", label: "布尔", type: "bool" }],
+      },
+      logic: {
+        label: "逻辑运算",
+        icon: "circuit-board",
+        hint: "布尔与、或、异或",
+        inputs: [{ id: "a", label: "A", type: "bool" }, { id: "b", label: "B", type: "bool" }],
+        outputs: [{ id: "value", label: "布尔", type: "bool" }],
+      },
+      display: {
+        label: "数值显示",
+        icon: "output",
+        hint: "显示输入的最新值",
+        inputs: [{ id: "in", label: "输入", type: "number" }],
+        outputs: [],
+      },
+      graph: {
+        label: "实时曲线",
+        icon: "graph-line",
+        hint: "记录输入数值的历史曲线",
+        width: FLOW_GRAPH_W,
+        inputs: [{ id: "in", label: "输入", type: "number" }],
+        outputs: [],
+      },
+    };
+    const FLOW_PALETTE_ORDER = ["variable", "constant", "math", "compare", "logic", "display", "graph"];
 
     function readMonitorInterval() {
       try {
@@ -16732,26 +16836,437 @@ function installLspUi(view, api, propsRef, note) {
       }
     }
 
-    /**
-     * Monitor 状态钩子：解析变量表、按增量轮询采样、执行开始/暂停/继续/停止/清空。
-     * `since` 只带上次拿到的最大 seq；服务端清空后 seq 归零，这里会丢掉本地旧曲线重来。
-     */
+    function flowEmpty() {
+      return { nodes: [], edges: [] };
+    }
+
+    function flowUniqueId(prefix, taken) {
+      let id = "";
+      do {
+        id = prefix + "-" + Math.random().toString(36).slice(2, 8);
+      } while (taken !== undefined && taken.has(id));
+      return id;
+    }
+
+    function flowNodeWidth(node) {
+      const catalog = FLOW_CATALOG[node.type];
+      return catalog !== undefined && typeof catalog.width === "number" ? catalog.width : FLOW_NODE_W;
+    }
+
+    function flowNodeTitle(node) {
+      const custom = typeof node.label === "string" ? node.label.trim() : "";
+      if (custom !== "") return custom;
+      const catalog = FLOW_CATALOG[node.type];
+      return catalog === undefined ? "节点" : catalog.label;
+    }
+
+    function flowDefaultConfig(type, extra) {
+      const source = extra !== null && typeof extra === "object" ? extra : {};
+      if (type === "variable") return { symbolId: typeof source.symbolId === "string" ? source.symbolId : "" };
+      if (type === "constant") {
+        const value = Number(source.value);
+        return { value: Number.isFinite(value) ? value : 0 };
+      }
+      if (type === "math") return { op: FLOW_MATH_OPS[source.op] !== undefined ? source.op : "add" };
+      if (type === "compare") return { op: FLOW_COMPARE_OPS[source.op] !== undefined ? source.op : "gt" };
+      if (type === "logic") return { op: FLOW_LOGIC_OPS[source.op] !== undefined ? source.op : "and" };
+      return {};
+    }
+
+    function flowCreateNode(type, x, y, extra, id) {
+      const catalog = FLOW_CATALOG[type];
+      const source = extra !== null && typeof extra === "object" ? extra : {};
+      return {
+        id: typeof id === "string" && id !== "" ? id : flowUniqueId("node", undefined),
+        type: type,
+        x: Number.isFinite(Number(x)) ? Math.round(Number(x)) : 60,
+        y: Number.isFinite(Number(y)) ? Math.round(Number(y)) : 60,
+        label: typeof source.label === "string" ? source.label : "",
+        config: flowDefaultConfig(type, source.config !== null && typeof source.config === "object" ? source.config : source),
+      };
+    }
+
+    function flowSanitize(raw) {
+      if (raw === null || typeof raw !== "object" || !Array.isArray(raw.nodes) || !Array.isArray(raw.edges)) return flowEmpty();
+      const takenNodes = new Set();
+      const nodes = [];
+      for (const item of raw.nodes) {
+        if (item === null || typeof item !== "object") continue;
+        if (typeof item.id !== "string" || item.id === "" || FLOW_CATALOG[item.type] === undefined) continue;
+        if (takenNodes.has(item.id)) continue;
+        if (!Number.isFinite(Number(item.x)) || !Number.isFinite(Number(item.y))) continue;
+        takenNodes.add(item.id);
+        nodes.push(flowCreateNode(item.type, Number(item.x), Number(item.y), item, item.id));
+      }
+      const byId = new Map(nodes.map((node) => [node.id, node]));
+      const takenEdges = new Set();
+      const takenInputs = new Set();
+      const edges = [];
+      for (const item of raw.edges) {
+        if (item === null || typeof item !== "object") continue;
+        if (typeof item.id !== "string" || item.id === "" || takenEdges.has(item.id)) continue;
+        const from = item.from;
+        const to = item.to;
+        if (from === null || typeof from !== "object" || to === null || typeof to !== "object") continue;
+        const fromNode = byId.get(String(from.nodeId));
+        const toNode = byId.get(String(to.nodeId));
+        if (fromNode === undefined || toNode === undefined || fromNode.id === toNode.id) continue;
+        const fromCatalog = FLOW_CATALOG[fromNode.type];
+        const toCatalog = FLOW_CATALOG[toNode.type];
+        if (!fromCatalog.outputs.some((port) => port.id === String(from.port))) continue;
+        if (!toCatalog.inputs.some((port) => port.id === String(to.port))) continue;
+        const inputKey = toNode.id + ":" + String(to.port);
+        if (takenInputs.has(inputKey)) continue;
+        takenInputs.add(inputKey);
+        takenEdges.add(item.id);
+        edges.push({
+          id: item.id,
+          from: { nodeId: fromNode.id, port: String(from.port) },
+          to: { nodeId: toNode.id, port: String(to.port) },
+        });
+      }
+      return { nodes: nodes, edges: edges };
+    }
+
+    function readFlow(projectDir) {
+      try {
+        const raw = window.localStorage.getItem(FLOW_STORAGE_PREFIX + String(projectDir ?? ""));
+        if (raw === null || raw === "") return flowEmpty();
+        return flowSanitize(JSON.parse(raw));
+      } catch (error) {
+        return flowEmpty();
+      }
+    }
+
+    function writeFlow(projectDir, flow) {
+      try {
+        window.localStorage.setItem(FLOW_STORAGE_PREFIX + String(projectDir ?? ""), JSON.stringify({ version: FLOW_VERSION, nodes: flow.nodes, edges: flow.edges }));
+      } catch (error) {
+        /* 存不下不影响本次编辑 */
+      }
+    }
+
+    function flowFindSpot(flow) {
+      const nodes = flow.nodes ?? [];
+      for (let index = 0; index < 60; index += 1) {
+        const x = 48 + (index % 4) * 260;
+        const y = 48 + Math.floor(index / 4) * 150;
+        if (!nodes.some((node) => Math.abs(node.x - x) < 60 && Math.abs(node.y - y) < 60)) return { x: x, y: y };
+      }
+      return { x: 48 + (nodes.length % 8) * 30, y: 48 + (nodes.length % 8) * 24 };
+    }
+
+    function flowPortPosition(node, side, portId) {
+      const catalog = FLOW_CATALOG[node.type];
+      if (catalog === undefined) return null;
+      const list = side === "input" ? catalog.inputs : catalog.outputs;
+      const index = list.findIndex((port) => port.id === portId);
+      if (index < 0) return null;
+      const row = side === "input" ? index : catalog.inputs.length + index;
+      return {
+        x: node.x + (side === "input" ? 0 : flowNodeWidth(node)),
+        y: node.y + FLOW_BORDER + FLOW_HEADER_H + FLOW_PORT_PAD + row * FLOW_PORT_ROW + FLOW_PORT_ROW / 2,
+      };
+    }
+
+    function flowTopo(flow) {
+      const nodes = flow.nodes ?? [];
+      const edges = flow.edges ?? [];
+      const ids = new Map(nodes.map((node) => [node.id, node]));
+      const incoming = new Map(nodes.map((node) => [node.id, 0]));
+      const next = new Map(nodes.map((node) => [node.id, []]));
+      for (const edge of edges) {
+        if (!ids.has(edge.from.nodeId) || !ids.has(edge.to.nodeId)) continue;
+        next.get(edge.from.nodeId).push(edge.to.nodeId);
+        incoming.set(edge.to.nodeId, (incoming.get(edge.to.nodeId) ?? 0) + 1);
+      }
+      const queue = nodes.filter((node) => (incoming.get(node.id) ?? 0) === 0).map((node) => node.id);
+      const order = [];
+      while (queue.length > 0) {
+        const id = queue.shift();
+        order.push(id);
+        for (const target of next.get(id) ?? []) {
+          const left = (incoming.get(target) ?? 0) - 1;
+          incoming.set(target, left);
+          if (left === 0) queue.push(target);
+        }
+      }
+      const cycleIds = nodes.filter((node) => (incoming.get(node.id) ?? 0) > 0).map((node) => node.id);
+      return { order: order, cycleIds: cycleIds };
+    }
+
+    function flowValidate(flow, image) {
+      if (!flow || !Array.isArray(flow.nodes) || flow.nodes.length === 0) return "流程为空：先从左侧添加节点";
+      const variableNodes = flow.nodes.filter((node) => node.type === "variable");
+      if (variableNodes.length === 0) return "流程中至少需要一个「变量读取」节点";
+      if (image === null || image === undefined || !Array.isArray(image.symbols)) return "变量表尚未加载，先点「刷新变量」";
+      const byId = new Map(image.symbols.map((symbol) => [symbol.id, symbol]));
+      for (const node of variableNodes) {
+        const symbolId = String(node.config?.symbolId ?? "");
+        if (symbolId === "") return "变量节点「" + flowNodeTitle(node) + "」未选择变量";
+        const symbol = byId.get(symbolId);
+        if (symbol === undefined) return "变量节点「" + flowNodeTitle(node) + "」引用的变量不在当前 ELF：" + symbolId;
+        if (symbol.selectable !== true) return "变量「" + symbol.name + "」暂不支持采样";
+      }
+      const topo = flowTopo(flow);
+      if (topo.cycleIds.length > 0) return "流程存在循环依赖，无法运行";
+      for (const node of flow.nodes) {
+        const catalog = FLOW_CATALOG[node.type];
+        if (catalog === undefined) continue;
+        for (const port of catalog.inputs) {
+          const wired = flow.edges.some((edge) => edge.to.nodeId === node.id && edge.to.port === port.id);
+          if (!wired) return "节点「" + flowNodeTitle(node) + "」的输入 " + port.label + " 未连接";
+        }
+      }
+      return "";
+    }
+
+    function flowBuildVariables(flow) {
+      const ids = [];
+      for (const node of flow.nodes ?? []) {
+        if (node.type !== "variable") continue;
+        const id = String(node.config?.symbolId ?? "");
+        if (id !== "" && ids.indexOf(id) < 0) ids.push(id);
+      }
+      return ids;
+    }
+
+    function flowAsNumber(state) {
+      if (state === null || state === undefined || state.ok !== true) return null;
+      if (typeof state.value === "boolean") return state.value ? 1 : 0;
+      const number = Number(state.value);
+      return Number.isFinite(number) ? number : null;
+    }
+
+    function flowTruth(state) {
+      if (state === null || state === undefined || state.ok !== true) return null;
+      if (typeof state.value === "boolean") return state.value;
+      const number = Number(state.value);
+      return Number.isFinite(number) ? number !== 0 : null;
+    }
+
+    function flowFormatValue(value, type) {
+      if (type === "bool" || typeof value === "boolean") return value === true ? "真" : "假";
+      const number = Number(value);
+      if (!Number.isFinite(number)) return "—";
+      if (Number.isInteger(number)) return String(number);
+      return String(Number(number.toPrecision(8)));
+    }
+
+    function evaluateFlow(flow, samples, image) {
+      const nodes = flow.nodes ?? [];
+      const edges = flow.edges ?? [];
+      const nodeById = new Map(nodes.map((node) => [node.id, node]));
+      const symbolById = new Map((image?.symbols ?? []).map((symbol) => [symbol.id, symbol]));
+      const incoming = new Map();
+      for (const edge of edges) incoming.set(edge.to.nodeId + ":" + edge.to.port, edge);
+      const topo = flowTopo(flow);
+      const cycleSet = new Set(topo.cycleIds);
+      const histories = {};
+      for (const node of nodes) if (node.type === "graph") histories[node.id] = [];
+      const list = Array.isArray(samples) ? samples : [];
+      let latest = {};
+      const getInput = (values, node, portId) => {
+        const edge = incoming.get(node.id + ":" + portId);
+        if (edge === undefined) return { ok: false, error: "输入未连接" };
+        const source = values[edge.from.nodeId];
+        if (source === undefined) return { ok: false, error: "上游节点未运行" };
+        if (source.ok !== true) return source;
+        return { ok: true, value: source.value, type: source.type };
+      };
+      for (const sample of list) {
+        const values = {};
+        for (const node of nodes) {
+          if (cycleSet.has(node.id)) values[node.id] = { ok: false, error: "流程存在循环依赖" };
+        }
+        for (const nodeId of topo.order) {
+          const node = nodeById.get(nodeId);
+          if (node === undefined) continue;
+          let output;
+          if (node.type === "variable") {
+            const symbolId = String(node.config?.symbolId ?? "");
+            const symbol = symbolById.get(symbolId);
+            if (symbolId === "") output = { ok: false, error: "未选择变量" };
+            else if (symbol === undefined) output = { ok: false, error: "变量不在当前 ELF" };
+            else {
+              const raw = sample.values !== null && typeof sample.values === "object" ? sample.values[symbolId] : null;
+              if (raw === null || raw === undefined) output = { ok: false, error: "变量未采样" };
+              else if (raw.ok !== true) output = { ok: false, error: raw.error || "读取失败" };
+              else {
+                const number = Number(raw.value);
+                output = Number.isFinite(number)
+                  ? { ok: true, value: number, type: "number", text: String(raw.text ?? number) }
+                  : { ok: false, error: "变量值不是数值" };
+              }
+            }
+          } else if (node.type === "constant") {
+            const number = Number(node.config?.value);
+            output = Number.isFinite(number) ? { ok: true, value: number, type: "number" } : { ok: false, error: "常量不是数值" };
+          } else if (node.type === "math") {
+            const a = flowAsNumber(getInput(values, node, "a"));
+            const b = flowAsNumber(getInput(values, node, "b"));
+            const missing = incoming.get(node.id + ":a") === undefined || incoming.get(node.id + ":b") === undefined;
+            if (missing) output = { ok: false, error: "输入未连接" };
+            else if (a === null || b === null) output = { ok: false, error: "输入不是有效数值" };
+            else {
+              let result;
+              switch (node.config?.op) {
+                case "sub": result = a - b; break;
+                case "mul": result = a * b; break;
+                case "div": result = b === 0 ? Number.NaN : a / b; break;
+                case "min": result = Math.min(a, b); break;
+                case "max": result = Math.max(a, b); break;
+                default: result = a + b;
+              }
+              output = Number.isFinite(result)
+                ? { ok: true, value: result, type: "number" }
+                : { ok: false, error: node.config?.op === "div" ? "除数为 0" : "运算结果不是有限数值" };
+            }
+          } else if (node.type === "compare") {
+            const a = flowAsNumber(getInput(values, node, "a"));
+            const b = flowAsNumber(getInput(values, node, "b"));
+            const missing = incoming.get(node.id + ":a") === undefined || incoming.get(node.id + ":b") === undefined;
+            if (missing) output = { ok: false, error: "输入未连接" };
+            else if (a === null || b === null) output = { ok: false, error: "输入不是有效数值" };
+            else {
+              let result;
+              switch (node.config?.op) {
+                case "gte": result = a >= b; break;
+                case "lt": result = a < b; break;
+                case "lte": result = a <= b; break;
+                case "eq": result = a === b; break;
+                case "ne": result = a !== b; break;
+                default: result = a > b;
+              }
+              output = { ok: true, value: result, type: "bool" };
+            }
+          } else if (node.type === "logic") {
+            const a = flowTruth(getInput(values, node, "a"));
+            const b = flowTruth(getInput(values, node, "b"));
+            const missing = incoming.get(node.id + ":a") === undefined || incoming.get(node.id + ":b") === undefined;
+            if (missing) output = { ok: false, error: "输入未连接" };
+            else if (a === null || b === null) output = { ok: false, error: "输入不是有效布尔值" };
+            else {
+              let result;
+              switch (node.config?.op) {
+                case "or": result = a || b; break;
+                case "xor": result = a !== b; break;
+                default: result = a && b;
+              }
+              output = { ok: true, value: result, type: "bool" };
+            }
+          } else if (node.type === "display") {
+            const input = getInput(values, node, "in");
+            output = input.ok === true
+              ? { ok: true, value: input.value, type: input.type ?? "number" }
+              : input;
+          } else if (node.type === "graph") {
+            const input = getInput(values, node, "in");
+            const number = flowAsNumber(input);
+            output = input.ok !== true
+              ? input
+              : number === null
+                ? { ok: false, error: "输入不是有效数值" }
+                : { ok: true, value: number, type: "number" };
+          } else {
+            output = { ok: false, error: "未知节点类型" };
+          }
+          values[node.id] = output;
+        }
+        for (const node of nodes) {
+          if (node.type !== "graph") continue;
+          const state = values[node.id];
+          if (state !== undefined && state.ok === true) {
+            const number = flowAsNumber(state);
+            if (number !== null) {
+              const history = histories[node.id];
+              history.push(number);
+              if (history.length > FLOW_HISTORY_LIMIT) history.shift();
+            }
+          }
+        }
+        latest = values;
+      }
+      return {
+        values: latest,
+        histories: histories,
+        cycle: topo.cycleIds.length > 0,
+        cycleIds: topo.cycleIds,
+      };
+    }
+
+    function flowPolylinePath(values, width, height) {
+      if (!Array.isArray(values) || values.length === 0) return "";
+      const min = Math.min(...values);
+      const max = Math.max(...values);
+      const span = max - min === 0 ? 1 : max - min;
+      const step = values.length > 1 ? width / (values.length - 1) : 0;
+      return values.map((value, index) => {
+        const x = values.length > 1 ? index * step : width / 2;
+        const y = max === min ? height / 2 : height - 1 - ((value - min) / span) * (height - 2);
+        return (index === 0 ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1);
+      }).join(" ");
+    }
+
+    function flowExample(kind, image) {
+      const symbol = (image?.symbols ?? []).find((item) => item.selectable === true);
+      const symbolId = symbol === undefined ? "" : symbol.id;
+      const nodes = [];
+      const edges = [];
+      const taken = new Set();
+      const add = (type, x, y, extra) => {
+        const node = flowCreateNode(type, x, y, Object.assign({}, extra ?? {}, { label: "" }), flowUniqueId("node", taken));
+        taken.add(node.id);
+        nodes.push(node);
+        return node;
+      };
+      const link = (from, fromPort, to, toPort) => {
+        const edge = {
+          id: flowUniqueId("edge", new Set(edges.map((item) => item.id))),
+          from: { nodeId: from.id, port: fromPort },
+          to: { nodeId: to.id, port: toPort },
+        };
+        edges.push(edge);
+      };
+      if (kind === "threshold") {
+        const source = add("variable", 48, 48, { config: { symbolId } });
+        const limit = add("constant", 48, 230, { config: { value: 100 } });
+        const compare = add("compare", 310, 110, { config: { op: "gt" } });
+        const display = add("display", 570, 110, {});
+        link(source, "value", compare, "a");
+        link(limit, "value", compare, "b");
+        link(compare, "value", display, "in");
+        return { nodes: nodes, edges: edges };
+      }
+      if (kind === "scale") {
+        const source = add("variable", 48, 48, { config: { symbolId } });
+        const factor = add("constant", 48, 230, { config: { value: 2 } });
+        const scale = add("math", 310, 110, { config: { op: "mul" } });
+        const display = add("display", 570, 110, {});
+        link(source, "value", scale, "a");
+        link(factor, "value", scale, "b");
+        link(scale, "value", display, "in");
+        return { nodes: nodes, edges: edges };
+      }
+      const source = add("variable", 48, 80, { config: { symbolId } });
+      const graph = add("graph", 330, 64, {});
+      link(source, "value", graph, "in");
+      return { nodes: nodes, edges: edges };
+    }
+
     function useMonitor(projectDir) {
       const [image, setImage] = useState(null);
       const [status, setStatus] = useState(null);
       const [samples, setSamples] = useState([]);
-      const [selected, setSelected] = useState([]);
       const [error, setError] = useState("");
       const [loading, setLoading] = useState(false);
       const [intervalMs, setIntervalMsState] = useState(readMonitorInterval);
       const [symbolsTick, setSymbolsTick] = useState(0);
       const [pollKick, setPollKick] = useState(0);
       const sinceRef = React.useRef(0);
-      const selectedRef = React.useRef([]);
-      selectedRef.current = selected;
       const intervalRef = React.useRef(intervalMs);
       intervalRef.current = intervalMs;
-      const setIntervalMs = React.useCallback((next) => {
+      const setIntervalMs = useCallback((next) => {
         const value = Math.min(60000, Math.max(50, Math.round(Number(next) || 200)));
         setIntervalMsState(value);
         intervalRef.current = value;
@@ -16765,7 +17280,6 @@ function installLspUi(view, api, propsRef, note) {
         sinceRef.current = 0;
         if (typeof projectDir !== "string" || projectDir === "") {
           setImage(null);
-          setSelected([]);
           return () => { cancelled = true; };
         }
         setLoading(true);
@@ -16775,17 +17289,10 @@ function installLspUi(view, api, propsRef, note) {
             setLoading(false);
             if (!result.ok) {
               setImage(null);
-              setSelected([]);
               setError(result.error);
               return;
             }
-            const nextImage = result.value.monitor;
-            setImage(nextImage);
-            const selectable = (nextImage.symbols ?? []).filter((symbol) => symbol.selectable === true).map((symbol) => symbol.id);
-            let next = readMonitorVars(projectDir).filter((id) => selectable.indexOf(id) >= 0);
-            if (next.length === 0) next = selectable.slice(0, 4);
-            setSelected(next);
-            writeMonitorVars(projectDir, next);
+            setImage(result.value.monitor);
           })
           .catch((failure) => {
             if (cancelled) return;
@@ -16839,17 +17346,11 @@ function installLspUi(view, api, propsRef, note) {
           if (timer !== null) window.clearTimeout(timer);
         };
       }, [projectDir, pollKick]);
-      const refreshSymbols = React.useCallback(() => setSymbolsTick((value) => value + 1), []);
-      const toggle = React.useCallback((id) => {
-        setSelected((previous) => {
-          const next = previous.indexOf(id) >= 0 ? previous.filter((item) => item !== id) : previous.concat([id]);
-          writeMonitorVars(projectDir, next);
-          return next;
-        });
-      }, [projectDir]);
-      const start = React.useCallback(async () => {
-        if (selectedRef.current.length === 0) {
-          setError("先在左侧勾选至少一个可采样变量");
+      const refreshSymbols = useCallback(() => setSymbolsTick((value) => value + 1), []);
+      const startWith = useCallback(async (variables) => {
+        const list = Array.isArray(variables) ? variables.filter((item) => typeof item === "string" && item !== "") : [];
+        if (list.length === 0) {
+          setError("先在流程里添加变量读取节点并选择变量");
           return false;
         }
         setError("");
@@ -16857,7 +17358,7 @@ function installLspUi(view, api, propsRef, note) {
         sinceRef.current = 0;
         const result = await callApi("POST", "monitor/start", {
           projectDir,
-          variables: selectedRef.current,
+          variables: list,
           intervalMs: intervalRef.current,
         });
         if (!result.ok) {
@@ -16868,15 +17369,14 @@ function installLspUi(view, api, propsRef, note) {
         setPollKick((value) => value + 1);
         return true;
       }, [projectDir]);
-      const action = React.useCallback(async (name) => {
+      const action = useCallback(async (name) => {
         const result = await callApi("POST", "monitor/" + name, {});
         if (!result.ok) {
           setError(result.error);
           return false;
         }
         setError("");
-        const nextStatus = result.value.monitor?.status ?? null;
-        setStatus(nextStatus);
+        setStatus(result.value.monitor?.status ?? null);
         if (name === "clear") {
           sinceRef.current = 0;
           setSamples([]);
@@ -16885,51 +17385,125 @@ function installLspUi(view, api, propsRef, note) {
         return true;
       }, []);
       return {
-        image,
-        status,
-        samples,
-        selected,
-        error,
-        loading,
-        intervalMs,
-        setIntervalMs,
-        toggle,
-        start,
+        image: image,
+        status: status,
+        samples: samples,
+        error: error,
+        loading: loading,
+        intervalMs: intervalMs,
+        setIntervalMs: setIntervalMs,
+        startWith: startWith,
         pause: () => action("pause"),
         resume: () => action("resume"),
         stop: () => action("stop"),
         clear: () => action("clear"),
-        refreshSymbols,
+        refreshSymbols: refreshSymbols,
       };
     }
 
-    function monitorSeriesFor(symbolId, samples) {
-      const out = [];
-      for (const sample of samples) {
-        const value = sample !== null && typeof sample === "object" && sample.values !== null && typeof sample.values === "object"
-          ? sample.values[symbolId]
-          : null;
-        if (value === null || value === undefined || value.ok !== true) continue;
-        const numeric = Number(value.value);
-        if (!Number.isFinite(numeric)) continue;
-        out.push({ t: Number(sample.t) || 0, y: numeric, text: String(value.text ?? numeric) });
-      }
-      return out;
-    }
-
-    function monitorSparklinePath(points, width, height) {
-      if (points.length === 0) return "";
-      const min = Math.min(...points.map((point) => point.y));
-      const max = Math.max(...points.map((point) => point.y));
-      const span = max - min === 0 ? 1 : max - min;
-      const step = points.length > 1 ? width / (points.length - 1) : 0;
-      return points
-        .map((point, index) => {
-          const x = points.length > 1 ? index * step : width / 2;
-          const y = height - 1 - ((point.y - min) / span) * (height - 2);
-          return (index === 0 ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1);
-        })
-        .join(" ");
+    function useFlow(projectDir) {
+      const [flow, setFlowState] = useState(flowEmpty);
+      const [flowProject, setFlowProject] = useState("");
+      const [selected, setSelected] = useState(null);
+      const flowRef = React.useRef(flow);
+      flowRef.current = flow;
+      const commit = useCallback((next) => {
+        flowRef.current = next;
+        setFlowState(next);
+      }, []);
+      useEffect(() => {
+        const loaded = readFlow(projectDir);
+        flowRef.current = loaded;
+        setFlowState(loaded);
+        setFlowProject(projectDir);
+        setSelected(null);
+      }, [projectDir]);
+      useEffect(() => {
+        if (flowProject !== projectDir) return;
+        writeFlow(projectDir, flow);
+      }, [flow, flowProject, projectDir]);
+      const addNode = useCallback((type, extra) => {
+        if (FLOW_CATALOG[type] === undefined) return "";
+        const current = flowRef.current;
+        const spot = flowFindSpot(current);
+        const node = flowCreateNode(type, spot.x, spot.y, extra ?? {}, flowUniqueId("node", new Set(current.nodes.map((item) => item.id))));
+        const next = { nodes: current.nodes.concat([node]), edges: current.edges };
+        commit(next);
+        setSelected({ kind: "node", id: node.id });
+        return node.id;
+      }, [commit]);
+      const updateNode = useCallback((id, patch) => {
+        const current = flowRef.current;
+        const next = { nodes: current.nodes.map((node) => node.id === id ? Object.assign({}, node, patch) : node), edges: current.edges };
+        commit(next);
+      }, [commit]);
+      const updateConfig = useCallback((id, patch) => {
+        const current = flowRef.current;
+        const next = {
+          nodes: current.nodes.map((node) => node.id === id
+            ? Object.assign({}, node, { config: Object.assign({}, node.config, patch) })
+            : node),
+          edges: current.edges,
+        };
+        commit(next);
+      }, [commit]);
+      const removeNode = useCallback((id) => {
+        const current = flowRef.current;
+        const next = {
+          nodes: current.nodes.filter((node) => node.id !== id),
+          edges: current.edges.filter((edge) => edge.from.nodeId !== id && edge.to.nodeId !== id),
+        };
+        commit(next);
+        setSelected((previous) => previous !== null && previous.kind === "node" && previous.id === id ? null : previous);
+      }, [commit]);
+      const removeEdge = useCallback((id) => {
+        const current = flowRef.current;
+        const next = { nodes: current.nodes, edges: current.edges.filter((edge) => edge.id !== id) };
+        commit(next);
+        setSelected((previous) => previous !== null && previous.kind === "edge" && previous.id === id ? null : previous);
+      }, [commit]);
+      const connect = useCallback((fromNodeId, fromPortId, toNodeId, toPortId) => {
+        const current = flowRef.current;
+        const fromNode = current.nodes.find((node) => node.id === fromNodeId);
+        const toNode = current.nodes.find((node) => node.id === toNodeId);
+        if (fromNode === undefined || toNode === undefined) return "节点不存在";
+        if (fromNode.id === toNode.id) return "不能把节点输出连回自身";
+        const fromCatalog = FLOW_CATALOG[fromNode.type];
+        const toCatalog = FLOW_CATALOG[toNode.type];
+        if (!fromCatalog.outputs.some((port) => port.id === fromPortId)) return "输出端口不存在";
+        if (!toCatalog.inputs.some((port) => port.id === toPortId)) return "输入端口不存在";
+        const existing = current.edges.find((edge) => edge.to.nodeId === toNodeId && edge.to.port === toPortId);
+        if (existing !== undefined && existing.from.nodeId === fromNodeId && existing.from.port === fromPortId) return "";
+        const edges = current.edges.filter((edge) => existing === undefined || edge.id !== existing.id);
+        edges.push({
+          id: flowUniqueId("edge", new Set(current.edges.map((edge) => edge.id))),
+          from: { nodeId: fromNodeId, port: fromPortId },
+          to: { nodeId: toNodeId, port: toPortId },
+        });
+        commit({ nodes: current.nodes, edges: edges });
+        return "";
+      }, [commit]);
+      const clear = useCallback(() => {
+        commit(flowEmpty());
+        setSelected(null);
+      }, [commit]);
+      const load = useCallback((next) => {
+        commit(flowSanitize(next));
+        setSelected(null);
+      }, [commit]);
+      return {
+        flow: flow,
+        selected: selected,
+        setSelected: setSelected,
+        addNode: addNode,
+        updateNode: updateNode,
+        updateConfig: updateConfig,
+        removeNode: removeNode,
+        removeEdge: removeEdge,
+        connect: connect,
+        clear: clear,
+        load: load,
+      };
     }
 
     function exportMonitorCsv(samples, symbols) {
@@ -16953,12 +17527,293 @@ function installLspUi(view, api, propsRef, note) {
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
-    function MonitorSidebar(props) {
+    function FlowNodeCard(props) {
+      const node = props.node;
+      const catalog = FLOW_CATALOG[node.type];
+      const state = props.state ?? null;
+      const width = flowNodeWidth(node);
+      const symbol = node.type === "variable" && typeof node.config?.symbolId === "string"
+        ? props.symbolById.get(node.config.symbolId)
+        : undefined;
+      const inputs = catalog === undefined ? [] : catalog.inputs;
+      const outputs = catalog === undefined ? [] : catalog.outputs;
+      const rows = [];
+      const connectedInputs = props.connectedInputs;
+      const connectedOutputs = props.connectedOutputs;
+      inputs.forEach((port, index) => {
+        const key = "input-" + port.id;
+        const connected = connectedInputs.has(node.id + ":" + port.id);
+        rows.push(e(
+          "div",
+          { key: key, className: "d32-flow-port-row", style: { justifyContent: "flex-start" } },
+          e("span", null, port.label),
+          e("button", {
+            type: "button",
+            className: "d32-flow-port",
+            "data-flow-port": "input",
+            "data-flow-input": "1",
+            "data-node-id": node.id,
+            "data-port-id": port.id,
+            "data-type": port.type ?? "number",
+            "data-connected": connected ? "1" : "0",
+            title: "输入端口",
+            "aria-label": "输入端口 " + port.label,
+            onClick: (event) => {
+              event.stopPropagation();
+              props.onInputClick(node, port);
+            },
+          }),
+        ));
+      });
+      outputs.forEach((port) => {
+        const key = "output-" + port.id;
+        const connected = connectedOutputs.has(node.id + ":" + port.id);
+        rows.push(e(
+          "div",
+          { key: key, className: "d32-flow-port-row", style: { justifyContent: "flex-end" } },
+          e("span", null, port.label),
+          e("button", {
+            type: "button",
+            className: "d32-flow-port",
+            "data-flow-port": "output",
+            "data-node-id": node.id,
+            "data-port-id": port.id,
+            "data-type": port.type ?? "number",
+            "data-connected": connected ? "1" : "0",
+            title: "输出端口：按住拖到输入端口，或点击后再点输入端口",
+            "aria-label": "输出端口 " + port.label,
+            onPointerDown: (event) => props.onPortStart(event, node, port),
+          }),
+        ));
+      });
+      let preview = null;
+      if (node.type === "variable") {
+        preview = e(
+          "div",
+          { className: "d32-flow-node-preview", title: symbol === undefined ? "" : symbol.typeName + " · " + symbol.addressHex },
+          symbol === undefined ? "未选择变量" : symbol.name + " · " + symbol.typeName,
+        );
+      } else if (node.type === "constant") {
+        preview = e("div", { className: "d32-flow-node-preview" }, "常量 " + flowFormatValue(node.config?.value, "number"));
+      } else if (node.type === "math") {
+        preview = e("div", { className: "d32-flow-node-preview" }, FLOW_MATH_OPS[node.config?.op] ?? FLOW_MATH_OPS.add);
+      } else if (node.type === "compare") {
+        preview = e("div", { className: "d32-flow-node-preview" }, FLOW_COMPARE_OPS[node.config?.op] ?? FLOW_COMPARE_OPS.gt);
+      } else if (node.type === "logic") {
+        preview = e("div", { className: "d32-flow-node-preview" }, FLOW_LOGIC_OPS[node.config?.op] ?? FLOW_LOGIC_OPS.and);
+      }
+      let valueText = "—";
+      if (state !== null && state.ok === true) valueText = flowFormatValue(state.value, state.type);
+      let outputView = null;
+      if (node.type === "display") {
+        outputView = e("div", { className: "d32-flow-node-value" }, valueText);
+      } else if (node.type === "graph") {
+        const history = props.history ?? [];
+        outputView = e(
+          "div",
+          { className: "d32-flow-node-chart" },
+          e(
+            "svg",
+            { width: 212, height: 64, viewBox: "0 0 212 64", style: { display: "block", overflow: "visible" }, "aria-label": "实时曲线" },
+            e("line", { x1: 0, x2: 212, y1: 32, y2: 32, stroke: "var(--d32-line)", strokeWidth: 1 }),
+            history.length > 0
+              ? e("path", { d: flowPolylinePath(history, 212, 64), fill: "none", stroke: "var(--d32-accent)", strokeWidth: 1.5 })
+              : null,
+          ),
+          e("div", { className: "d32-flow-node-preview", style: { padding: "2px 0 0" } }, history.length === 0 ? "等待采样" : valueText),
+        );
+      } else if (node.type !== "variable" && node.type !== "constant" && node.type !== "math" && node.type !== "compare" && node.type !== "logic") {
+        outputView = e("div", { className: "d32-flow-node-value" }, valueText);
+      } else {
+        outputView = e("div", { className: "d32-flow-node-value d32-flow-node-small" }, valueText);
+      }
+      return e(
+        "div",
+        {
+          className: "d32-flow-node",
+          "data-flow-node": node.id,
+          "data-selected": props.selected ? "1" : "0",
+          "data-node-type": node.type,
+          style: { left: node.x + "px", top: node.y + "px", width: width + "px" },
+          onPointerDown: (event) => {
+            if (event.target.closest !== undefined && event.target.closest("button")) return;
+            props.onSelect(node);
+          },
+        },
+        e(
+          "div",
+          {
+            className: "d32-flow-node-head",
+            onPointerDown: (event) => props.onDragStart(event, node),
+            title: catalog?.hint ?? "",
+          },
+          icon(catalog?.icon ?? "symbol-misc", { style: { fontSize: "13px" } }),
+          e("span", { className: "d32-flow-node-title" }, flowNodeTitle(node)),
+          e("button", {
+            type: "button",
+            className: "d32-flow-node-close",
+            title: "删除节点",
+            "aria-label": "删除节点",
+            onClick: (event) => {
+              event.stopPropagation();
+              props.onDelete(node);
+            },
+          }, "×"),
+        ),
+        e("div", { className: "d32-flow-node-body" }, rows, preview, outputView),
+        state !== null && state.ok !== true && typeof state.error === "string" && state.error !== ""
+          ? e("div", { className: "d32-flow-node-error" }, state.error)
+          : null,
+      );
+    }
+
+    function FlowInspector(props) {
+      const flow = props.flow;
+      const selected = flow.selected;
+      const node = selected !== null && selected.kind === "node" ? flow.flow.nodes.find((item) => item.id === selected.id) : undefined;
+      const edge = selected !== null && selected.kind === "edge" ? flow.flow.edges.find((item) => item.id === selected.id) : undefined;
+      if (node === undefined && edge === undefined) {
+        return e(
+          "div",
+          { className: "d32-flow-inspector" },
+          e("div", { className: "d32-flow-inspector-title" }, "流程属性"),
+          e("div", { className: "d32-flow-hint" }, "节点 " + String(flow.flow.nodes.length) + " 个，连线 " + String(flow.flow.edges.length) + " 条。"),
+          e("div", { className: "d32-flow-hint", style: { marginTop: "8px" } }, "在画布中选中节点或连线可编辑属性。Delete 删除选中项，Esc 取消连线。"),
+        );
+      }
+      if (edge !== undefined) {
+        const from = flow.flow.nodes.find((item) => item.id === edge.from.nodeId);
+        const to = flow.flow.nodes.find((item) => item.id === edge.to.nodeId);
+        return e(
+          "div",
+          { className: "d32-flow-inspector" },
+          e("div", { className: "d32-flow-inspector-title" }, "连线属性"),
+          e("div", { className: "d32-flow-hint" }, (from === undefined ? edge.from.nodeId : flowNodeTitle(from)) + " · " + edge.from.port + " → " + (to === undefined ? edge.to.nodeId : flowNodeTitle(to)) + " · " + edge.to.port),
+          e("button", {
+            type: "button",
+            className: "d32-btn",
+            style: Object.assign({}, MONITOR_BUTTON, { marginTop: "10px" }),
+            onClick: () => flow.removeEdge(edge.id),
+          }, "删除连线"),
+        );
+      }
+      if (node === undefined) return null;
+      const catalog = FLOW_CATALOG[node.type];
+      const symbols = (props.monitor.image?.symbols ?? []).filter((symbol) => symbol.selectable === true);
+      const currentSymbolId = node.type === "variable" ? String(node.config?.symbolId ?? "") : "";
+      const currentSymbol = node.type === "variable" ? (props.monitor.image?.symbols ?? []).find((symbol) => symbol.id === currentSymbolId) : undefined;
+      const config = node.config ?? {};
+      const updateConfig = (patch) => flow.updateConfig(node.id, patch);
+      const fields = [];
+      if (node.type === "variable") {
+        fields.push(e(
+          "label",
+          { key: "symbol", className: "d32-flow-field" },
+          e("span", null, "变量"),
+          e(
+            "select",
+            {
+              value: currentSymbolId,
+              onChange: (event) => updateConfig({ symbolId: event.target.value }),
+            },
+            [e("option", { key: "__empty", value: "" }, "选择变量…")].concat(
+              symbols.map((symbol) => e("option", { key: symbol.id, value: symbol.id }, symbol.name + " · " + symbol.typeName)),
+            ),
+          ),
+        ));
+        if (currentSymbolId !== "" && currentSymbol === undefined) {
+          fields.push(e("div", { key: "missing", className: "d32-flow-hint", style: { color: "var(--d32-err)" } }, "当前选择的变量不在 ELF 变量表中"));
+        } else if (currentSymbol !== undefined) {
+          fields.push(e("div", { key: "sym-info", className: "d32-flow-hint" }, currentSymbol.typeName + " · " + currentSymbol.addressHex));
+        }
+      } else if (node.type === "constant") {
+        fields.push(e(
+          "label",
+          { key: "value", className: "d32-flow-field" },
+          e("span", null, "数值"),
+          e("input", {
+            type: "number",
+            step: "any",
+            value: Number.isFinite(Number(config.value)) ? String(config.value) : "0",
+            onChange: (event) => {
+              const value = Number(event.target.value);
+              updateConfig({ value: Number.isFinite(value) ? value : 0 });
+            },
+          }),
+        ));
+      } else if (node.type === "math") {
+        fields.push(e(
+          "label",
+          { key: "op", className: "d32-flow-field" },
+          e("span", null, "运算"),
+          e(
+            "select",
+            { value: config.op ?? "add", onChange: (event) => updateConfig({ op: event.target.value }) },
+            Object.keys(FLOW_MATH_OPS).map((key) => e("option", { key: key, value: key }, FLOW_MATH_OPS[key])),
+          ),
+        ));
+      } else if (node.type === "compare") {
+        fields.push(e(
+          "label",
+          { key: "op", className: "d32-flow-field" },
+          e("span", null, "比较条件"),
+          e(
+            "select",
+            { value: config.op ?? "gt", onChange: (event) => updateConfig({ op: event.target.value }) },
+            Object.keys(FLOW_COMPARE_OPS).map((key) => e("option", { key: key, value: key }, FLOW_COMPARE_OPS[key])),
+          ),
+        ));
+      } else if (node.type === "logic") {
+        fields.push(e(
+          "label",
+          { key: "op", className: "d32-flow-field" },
+          e("span", null, "逻辑运算"),
+          e(
+            "select",
+            { value: config.op ?? "and", onChange: (event) => updateConfig({ op: event.target.value }) },
+            Object.keys(FLOW_LOGIC_OPS).map((key) => e("option", { key: key, value: key }, FLOW_LOGIC_OPS[key])),
+          ),
+        ));
+      }
+      return e(
+        "div",
+        { className: "d32-flow-inspector" },
+        e("div", { className: "d32-flow-inspector-title" }, "流程属性"),
+        e(
+          "label",
+          { className: "d32-flow-field" },
+          e("span", null, "节点名称"),
+          e("input", {
+            type: "text",
+            value: typeof node.label === "string" ? node.label : "",
+            placeholder: catalog?.label ?? "节点名称",
+            onChange: (event) => flow.updateNode(node.id, { label: event.target.value }),
+          }),
+        ),
+        e("div", { className: "d32-flow-hint", style: { marginBottom: "8px" } }, "类型：" + (catalog?.label ?? node.type) + " · " + node.id),
+        fields,
+        e("div", { className: "d32-flow-hint", style: { marginTop: "8px" } }, catalog?.hint ?? ""),
+        e("button", {
+          type: "button",
+          className: "d32-btn",
+          style: Object.assign({}, MONITOR_BUTTON, { marginTop: "10px" }),
+          onClick: () => {
+            flow.removeNode(node.id);
+            flow.setSelected(null);
+          },
+        }, "删除节点"),
+      );
+    }
+
+    function FlowSidebar(props) {
       const monitor = props.monitor;
+      const flow = props.flow;
       const status = monitor.status ?? null;
       const image = monitor.image ?? null;
       const symbols = image !== null && Array.isArray(image.symbols) ? image.symbols : [];
       const [filter, setFilter] = useState("");
+      const [notice, setNotice] = useState("");
+      const [busy, setBusy] = useState(false);
       const state = status !== null && typeof status.state === "string" ? status.state : "idle";
       const active = state !== "idle";
       const running = state === "running";
@@ -16968,22 +17823,39 @@ function installLspUi(view, api, propsRef, note) {
         if (key === "") return true;
         return (symbol.name + " " + symbol.typeName + " " + symbol.addressHex).toLowerCase().indexOf(key) >= 0;
       });
-      const selectable = symbols.filter((symbol) => symbol.selectable === true);
-      const toggleAll = (on) => {
-        for (const symbol of selectable) {
-          const has = monitor.selected.indexOf(symbol.id) >= 0;
-          if (has !== on) monitor.toggle(symbol.id);
+      const run = async () => {
+        if (busy) return;
+        const problem = flowValidate(flow.flow, image);
+        if (problem !== "") {
+          setNotice(problem);
+          return;
         }
+        setNotice("");
+        setBusy(true);
+        await monitor.startWith(flowBuildVariables(flow.flow));
+        setBusy(false);
+      };
+      const applyExample = (kind) => {
+        if (flow.flow.nodes.length > 0) {
+          if (!window.confirm("替换当前流程？当前节点和连线将被覆盖。")) return;
+        }
+        const first = symbols.find((symbol) => symbol.selectable === true);
+        if (first === undefined) {
+          setNotice("当前变量表没有可采样变量");
+          return;
+        }
+        flow.load(flowExample(kind, image));
+        setNotice("");
       };
       return e(
         "div",
-        { className: "d32-monitor-side" },
+        { className: "d32-flow-side" },
         e(
           "div",
           { className: "d32-monitor-side-row" },
           e("span", { className: "d32-monitor-status" },
             e("span", { className: "d32-monitor-dot", "data-on": running ? "1" : "0", "data-paused": paused ? "1" : "0" }),
-            running ? "采集中" : paused ? "已暂停" : "未开始",
+            running ? "运行中" : paused ? "已暂停" : "未开始",
           ),
           e("span", { style: { flex: "1 1 auto" } }),
           e("button", {
@@ -17006,8 +17878,6 @@ function installLspUi(view, api, propsRef, note) {
             title: active ? "停止采集后可修改采样间隔" : "服务端批量读一次内存的周期",
             onChange: (event) => monitor.setIntervalMs(Number(event.target.value)),
           }, MONITOR_INTERVAL_OPTIONS.map((ms) => e("option", { key: String(ms), value: String(ms) }, String(ms) + " ms"))),
-          e("span", { style: { flex: "1 1 auto" } }),
-          e("span", { className: "d32-monitor-side-label" }, String(monitor.selected.length) + " 个已选"),
         ),
         e(
           "div",
@@ -17023,9 +17893,9 @@ function installLspUi(view, api, propsRef, note) {
                 type: "button",
                 className: "d32-btn",
                 style: MONITOR_BUTTON,
-                disabled: monitor.loading || symbols.length === 0 || monitor.selected.length === 0,
-                onClick: () => void monitor.start(),
-              }, "开始采集"),
+                disabled: busy || monitor.loading || flow.flow.nodes.length === 0,
+                onClick: () => void run(),
+              }, busy ? "启动中…" : "运行流程"),
           e("button", {
             type: "button",
             className: "d32-btn",
@@ -17039,283 +17909,413 @@ function installLspUi(view, api, propsRef, note) {
             style: MONITOR_BUTTON,
             disabled: monitor.samples.length === 0,
             onClick: () => void monitor.clear(),
-          }, "清空"),
+          }, "清空采样"),
         ),
-        monitor.error === ""
+        monitor.error === "" && notice === ""
           ? null
-          : e("div", { className: "d32-monitor-error" }, monitor.error),
+          : e("div", { className: "d32-monitor-error" }, monitor.error !== "" ? monitor.error : notice),
+        e("div", { className: "d32-flow-section-title" }, "节点库"),
+        e(
+          "div",
+          { className: "d32-flow-palette" },
+          FLOW_PALETTE_ORDER.map((type) => {
+            const item = FLOW_CATALOG[type];
+            return e(
+              "button",
+              {
+                key: type,
+                type: "button",
+                title: item.hint,
+                onClick: () => flow.addNode(type),
+              },
+              icon(item.icon, { style: { fontSize: "13px" } }),
+              e("span", null, item.label),
+            );
+          }),
+        ),
+        e("div", { className: "d32-flow-section-title" }, "示例流程"),
+        e(
+          "div",
+          { className: "d32-monitor-side-row", style: { gap: "4px" } },
+          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "变量读取 → 实时曲线", onClick: () => applyExample("curve") }, "变量 → 曲线"),
+          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "变量与常量比较 → 数值显示", onClick: () => applyExample("threshold") }, "阈值判断"),
+          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "变量乘常量 → 数值显示", onClick: () => applyExample("scale") }, "线性缩放"),
+        ),
+        e("div", { className: "d32-flow-section-title" }, "变量"),
         image === null
-          ? e("div", { className: "d32-monitor-note" }, monitor.loading ? "正在解析 ELF 变量表…" : "还没有变量表：先编译出 .elf，再刷新。")
+          ? e("div", { className: "d32-monitor-note" }, monitor.loading ? "正在解析 ELF 变量表…" : "先编译出 .elf，再刷新变量。")
           : e(
-              "div",
-              { style: { display: "flex", flexDirection: "column", gap: "6px", minWidth: 0 } },
+              React.Fragment,
+              null,
               e(
                 "div",
                 { className: "d32-monitor-side-row", style: { gap: "6px" } },
                 e("input", {
                   type: "search",
+                  className: "d32-flow-search",
                   placeholder: "筛选变量名 / 类型 / 地址",
                   value: filter,
                   onChange: (event) => setFilter(event.target.value),
-                  style: { flex: "1 1 120px", minWidth: 0 },
                 }),
               ),
               e(
                 "div",
                 { className: "d32-monitor-side-row" },
-                e("span", { className: "d32-monitor-side-label" }, String(symbols.length) + " 个变量 · " + String(selectable.length) + " 个可采样"),
-                e("span", { style: { flex: "1 1 auto" } }),
-                e("button", {
-                  type: "button",
-                  className: "d32-btn",
-                  style: Object.assign({}, MONITOR_BUTTON, { height: "20px", padding: "0 6px", fontSize: "10.5px" }),
-                  disabled: active,
-                  onClick: () => toggleAll(true),
-                }, "全选"),
-                e("button", {
-                  type: "button",
-                  className: "d32-btn",
-                  style: Object.assign({}, MONITOR_BUTTON, { height: "20px", padding: "0 6px", fontSize: "10.5px" }),
-                  disabled: active,
-                  onClick: () => toggleAll(false),
-                }, "全不选"),
+                e("span", { className: "d32-monitor-side-label" }, String(symbols.length) + " 个变量 · " + String(symbols.filter((symbol) => symbol.selectable === true).length) + " 个可加入流程"),
               ),
-              e(
-                "div",
-                { className: "d32-monitor-list", role: "group", "aria-label": "可监视变量" },
-                visible.length === 0
-                  ? e("div", { className: "d32-monitor-note" }, "没有匹配的变量。")
-                  : visible.map((symbol) => {
-                      const checked = monitor.selected.indexOf(symbol.id) >= 0;
-                      const disabled = symbol.selectable !== true || active;
-                      return e(
-                        "label",
-                        {
-                          key: symbol.id,
-                          className: "d32-monitor-var",
-                          "data-disabled": disabled ? "1" : "0",
-                          title: symbol.addressHex + " · " + symbol.typeName + (symbol.declLine === undefined ? "" : " · 声明在第 " + String(symbol.declLine) + " 行"),
-                        },
-                        e("input", {
-                          type: "checkbox",
-                          checked: checked,
-                          disabled: disabled,
-                          onChange: () => { if (!disabled) monitor.toggle(symbol.id); },
-                        }),
-                        e("span", { className: "d32-monitor-var-main" },
-                          e("span", { className: "d32-monitor-var-name" }, symbol.name),
-                          e("span", { className: "d32-monitor-var-meta" }, symbol.typeName + (symbol.selectable === true ? "" : " · 暂不支持采样")),
-                        ),
-                        e("span", { className: "d32-monitor-var-addr" }, symbol.addressHex),
-                      );
-                    }),
-              ),
+              visible.length === 0
+                ? e("div", { className: "d32-monitor-note" }, "没有匹配的变量。")
+                : e(
+                    "div",
+                    { className: "d32-monitor-list", role: "group", "aria-label": "变量列表" },
+                    visible.map((symbol) => e(
+                      "div",
+                      {
+                        key: symbol.id,
+                        className: "d32-flow-var",
+                        title: symbol.addressHex + " · " + symbol.typeName + (symbol.declLine === undefined ? "" : " · 声明在第 " + String(symbol.declLine) + " 行"),
+                      },
+                      e("span", { className: "d32-flow-var-main" },
+                        e("span", { className: "d32-flow-var-name" }, symbol.name),
+                        e("span", { className: "d32-flow-var-meta" }, symbol.typeName + (symbol.selectable === true ? "" : " · 暂不支持采样")),
+                      ),
+                      e("button", {
+                        type: "button",
+                        className: "d32-flow-var-add",
+                        disabled: symbol.selectable !== true,
+                        title: symbol.selectable === true ? "添加变量读取节点" : "该变量类型暂不支持采样",
+                        "aria-label": "添加变量读取节点 " + symbol.name,
+                        onClick: () => flow.addNode("variable", { symbolId: symbol.id }),
+                      }, "+"),
+                    )),
+                  ),
             ),
         e(
           "div",
-          { className: "d32-monitor-note" },
-          "非侵入读取：不暂停目标，通过 OpenOCD Tcl 直接读 RAM。数组、结构体只列在变量表里，暂不采样；写变量与触发接口已预留。采样中不能更改勾选，需停止后重新开始。",
-        ),
-      );
-    }
-
-    function MonitorChart(props) {
-      const samples = props.samples ?? [];
-      const symbols = props.symbols ?? [];
-      if (samples.length === 0 || symbols.length === 0) return null;
-      const width = 820;
-      const height = 290;
-      const pad = { left: 46, right: 14, top: 14, bottom: 26 };
-      const innerW = width - pad.left - pad.right;
-      const innerH = height - pad.top - pad.bottom;
-      const t0 = samples[0].t;
-      const t1 = samples[samples.length - 1].t;
-      const tSpan = Math.max(1, t1 - t0);
-      const grid = [0, 0.25, 0.5, 0.75, 1];
-      const series = symbols.map((symbol, index) => {
-        const points = monitorSeriesFor(symbol.id, samples);
-        if (points.length === 0) return { symbol, index, points, path: "", min: 0, max: 0 };
-        const min = Math.min(...points.map((point) => point.y));
-        const max = Math.max(...points.map((point) => point.y));
-        const span = max - min === 0 ? 1 : max - min;
-        const path = points.map((point, pointIndex) => {
-          const x = pad.left + ((point.t - t0) / tSpan) * innerW;
-          const y = pad.top + innerH - ((point.y - min) / span) * innerH;
-          return (pointIndex === 0 ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1);
-        }).join(" ");
-        return { symbol, index, points, path, min, max };
-      });
-      return e(
-        "div",
-        { className: "d32-monitor-chart-wrap" },
-        e("div", { className: "d32-monitor-chart-head" },
-          e("span", { className: "d32-monitor-chart-title" }, "实时曲线"),
-          e("span", { className: "d32-monitor-chart-note" }, "每条曲线按自身量程缩放；时间轴 " + String(((t1 - t0) / 1000).toFixed(2)) + " s，共 " + String(samples.length) + " 点"),
-        ),
-        e(
-          "svg",
-          {
-            className: "d32-monitor-chart",
-            viewBox: "0 0 " + String(width) + " " + String(height),
-            preserveAspectRatio: "none",
-            role: "img",
-            "aria-label": "Monitor 实时曲线",
-          },
-          grid.map((fraction) => e("line", {
-            key: "grid-h-" + String(fraction),
-            x1: pad.left,
-            x2: pad.left + innerW,
-            y1: pad.top + innerH * fraction,
-            y2: pad.top + innerH * fraction,
-            stroke: "var(--d32-line)",
-            strokeWidth: 1,
-            vectorEffect: "non-scaling-stroke",
-          })),
-          grid.map((fraction) => e("line", {
-            key: "grid-v-" + String(fraction),
-            x1: pad.left + innerW * fraction,
-            x2: pad.left + innerW * fraction,
-            y1: pad.top,
-            y2: pad.top + innerH,
-            stroke: "var(--d32-line)",
-            strokeWidth: 1,
-            vectorEffect: "non-scaling-stroke",
-          })),
-          e("text", { x: pad.left, y: height - 8, fill: "var(--d32-text-3)", fontSize: 10, fontFamily: "var(--d32-font-code)" }, "0 s"),
-          e("text", { x: pad.left + innerW, y: height - 8, textAnchor: "end", fill: "var(--d32-text-3)", fontSize: 10, fontFamily: "var(--d32-font-code)" }, ((t1 - t0) / 1000).toFixed(2) + " s"),
-          series.map((item) => item.path === "" ? null : e("path", {
-            key: "series-" + item.symbol.id,
-            d: item.path,
-            fill: "none",
-            stroke: MONITOR_COLORS[item.index % MONITOR_COLORS.length],
-            strokeWidth: 1.6,
-            vectorEffect: "non-scaling-stroke",
-          })),
-        ),
-        e(
-          "div",
-          { style: { display: "flex", flexWrap: "wrap", gap: "4px 12px", paddingTop: "4px" } },
-          series.map((item) => e(
-            "span",
-            { key: "legend-" + item.symbol.id, style: { display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11px", fontFamily: "var(--d32-font-code)", color: "var(--d32-text-2)" }, title: item.symbol.typeName },
-            e("span", { style: { width: "8px", height: "8px", borderRadius: "50%", background: MONITOR_COLORS[item.index % MONITOR_COLORS.length], flex: "0 0 auto" } }),
-            item.symbol.name,
-            e("span", { style: { color: "var(--d32-text-3)" } }, item.points.length === 0 ? "无数据" : String(item.min) + "…" + String(item.max)),
-          )),
+          { className: "d32-flow-hint" },
+          "变量来自当前 ELF 的全局变量；仅标量、枚举、指针可接入流程。运行前至少需要一个已绑定变量的变量读取节点。",
         ),
       );
     }
 
     function MonitorPage(props) {
       const monitor = props.monitor;
-      const status = monitor.status ?? null;
+      const flow = props.flow;
       const image = monitor.image ?? null;
-      const samples = monitor.samples ?? [];
-      const ids = status !== null && status.active === true && Array.isArray(status.selected) && status.selected.length > 0
-        ? status.selected
-        : monitor.selected;
-      const symbols = (image !== null && Array.isArray(image.symbols) ? image.symbols : []).filter((symbol) => ids.indexOf(symbol.id) >= 0);
-      const latest = samples.length > 0 ? samples[samples.length - 1] : null;
-      const state = status !== null && typeof status.state === "string" ? status.state : "idle";
-      const stateText = state === "running" ? "采集中" : state === "paused" ? "已暂停" : "未开始";
+      const result = React.useMemo(
+        () => evaluateFlow(flow.flow, monitor.samples.slice(-FLOW_HISTORY_LIMIT), image),
+        [flow.flow, monitor.samples, image],
+      );
+      const [pending, setPending] = useState(null);
+      const pendingRef = React.useRef(null);
+      const worldRef = React.useRef(null);
+      const fileInputRef = React.useRef(null);
+      const [notice, setNotice] = useState("");
+      const pendingActive = pending !== null;
+      const connectRef = React.useRef(flow.connect);
+      connectRef.current = flow.connect;
+      const toWorld = (clientX, clientY) => {
+        const node = worldRef.current;
+        if (node === null || node === undefined) return { x: 0, y: 0 };
+        const rect = node.getBoundingClientRect();
+        return { x: clientX - rect.left, y: clientY - rect.top };
+      };
+      const clearPending = () => {
+        pendingRef.current = null;
+        setPending(null);
+      };
+      useEffect(() => {
+        if (!pendingActive) return undefined;
+        const onMove = (event) => {
+          const current = pendingRef.current;
+          if (current === null) return;
+          const cursor = toWorld(event.clientX, event.clientY);
+          const moved = current.moved || Math.hypot(event.clientX - current.startClientX, event.clientY - current.startClientY) > 5;
+          pendingRef.current = Object.assign({}, current, { cursor: cursor, moved: moved });
+          setPending(pendingRef.current);
+        };
+        const onUp = (event) => {
+          const current = pendingRef.current;
+          if (current === null) return;
+          const target = document.elementFromPoint(event.clientX, event.clientY);
+          const input = target !== null && target.closest !== undefined ? target.closest("[data-flow-input='1']") : null;
+          if (input !== null && input !== undefined) {
+            const toNodeId = String(input.getAttribute("data-node-id") ?? "");
+            const toPortId = String(input.getAttribute("data-port-id") ?? "");
+            const problem = connectRef.current(current.from.nodeId, current.from.port, toNodeId, toPortId);
+            if (problem !== "") setNotice(problem);
+            clearPending();
+            return;
+          }
+          if (current.moved) clearPending();
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        return () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+        };
+      }, [pendingActive]);
+      useEffect(() => {
+        const onKey = (event) => {
+          const active = document.activeElement;
+          const tag = active !== null && active !== undefined ? String(active.tagName ?? "").toUpperCase() : "";
+          if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+          if (event.key === "Escape") {
+            if (pendingRef.current !== null) clearPending();
+            else flow.setSelected(null);
+            return;
+          }
+          if ((event.key === "Delete" || event.key === "Backspace") && flow.selected !== null) {
+            event.preventDefault();
+            if (flow.selected.kind === "node") flow.removeNode(flow.selected.id);
+            else flow.removeEdge(flow.selected.id);
+            flow.setSelected(null);
+          }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+      }, [flow.selected, flow.removeNode, flow.removeEdge, flow.setSelected]);
+      const startDrag = (event, node) => {
+        if (event.button !== 0) return;
+        const target = event.target;
+        if (target !== null && target !== undefined && target.closest !== undefined && target.closest("button")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        flow.setSelected({ kind: "node", id: node.id });
+        const origin = { x: event.clientX, y: event.clientY, nodeX: node.x, nodeY: node.y };
+        const onMove = (moveEvent) => {
+          flow.updateNode(node.id, {
+            x: Math.max(0, Math.round(origin.nodeX + moveEvent.clientX - origin.x)),
+            y: Math.max(0, Math.round(origin.nodeY + moveEvent.clientY - origin.y)),
+          });
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      };
+      const startWire = (event, node, port) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const position = flowPortPosition(node, "output", port.id);
+        if (position === null) return;
+        const value = {
+          from: { nodeId: node.id, port: port.id },
+          cursor: position,
+          startClientX: event.clientX,
+          startClientY: event.clientY,
+          moved: false,
+        };
+        pendingRef.current = value;
+        setPending(value);
+        setNotice("");
+      };
+      const inputClick = (node, port) => {
+        const current = pendingRef.current;
+        if (current === null) return;
+        const problem = flow.connect(current.from.nodeId, current.from.port, node.id, port.id);
+        if (problem !== "") setNotice(problem);
+        clearPending();
+      };
+      const connectedInputs = new Set(flow.flow.edges.map((edge) => edge.to.nodeId + ":" + edge.to.port));
+      const connectedOutputs = new Set(flow.flow.edges.map((edge) => edge.from.nodeId + ":" + edge.from.port));
+      const symbolById = new Map((image?.symbols ?? []).map((symbol) => [symbol.id, symbol]));
+      const sourceSymbols = (image?.symbols ?? []).filter((symbol) => flowBuildVariables(flow.flow).indexOf(symbol.id) >= 0);
+      const nodeById = new Map(flow.flow.nodes.map((node) => [node.id, node]));
+      const exportFlow = () => {
+        const text = JSON.stringify({ version: FLOW_VERSION, nodes: flow.flow.nodes, edges: flow.flow.edges }, null, 2);
+        const blob = new Blob([text], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "dsh-stm32-flow-" + new Date().toISOString().replace(/[:.]/gu, "-") + ".json";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setNotice("流程已导出");
+      };
+      const importFlow = (event) => {
+        const file = event.target.files !== null && event.target.files !== undefined ? event.target.files[0] : undefined;
+        event.target.value = "";
+        if (file === undefined) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result ?? ""));
+            const next = flowSanitize(parsed);
+            if (!Array.isArray(parsed?.nodes) || next.nodes.length === 0) {
+              setNotice("导入失败：文件里没有有效节点");
+              return;
+            }
+            flow.load(next);
+            setNotice("已导入流程：" + String(next.nodes.length) + " 个节点");
+          } catch (error) {
+            setNotice("导入失败：不是有效的 JSON 流程文件");
+          }
+        };
+        reader.readAsText(file, "utf-8");
+      };
+      const deleteSelected = () => {
+        if (flow.selected === null) {
+          setNotice("先在画布中选中节点或连线");
+          return;
+        }
+        if (flow.selected.kind === "node") flow.removeNode(flow.selected.id);
+        else flow.removeEdge(flow.selected.id);
+        flow.setSelected(null);
+      };
+      const clearCanvas = () => {
+        if (flow.flow.nodes.length === 0) return;
+        if (!window.confirm("清空当前流程？节点和连线将被删除。")) return;
+        flow.clear();
+        setNotice("");
+      };
+      const state = monitor.status !== null && typeof monitor.status.state === "string" ? monitor.status.state : "idle";
+      const stateText = state === "running" ? "运行中" : state === "paused" ? "已暂停" : "未开始";
       const elfName = image !== null && typeof image.elfPath === "string" ? image.elfPath.split(/[\\/]/u).pop() : "";
+      const edgesSvg = [];
+      for (const edge of flow.flow.edges) {
+        const fromNode = nodeById.get(edge.from.nodeId);
+        const toNode = nodeById.get(edge.to.nodeId);
+        if (fromNode === undefined || toNode === undefined) continue;
+        const fromPos = flowPortPosition(fromNode, "output", edge.from.port);
+        const toPos = flowPortPosition(toNode, "input", edge.to.port);
+        if (fromPos === null || toPos === null) continue;
+        const bend = Math.max(36, Math.abs(toPos.x - fromPos.x) * 0.45);
+        const d = "M" + fromPos.x.toFixed(1) + " " + fromPos.y.toFixed(1) + " C" + (fromPos.x + bend).toFixed(1) + " " + fromPos.y.toFixed(1) + " " + (toPos.x - bend).toFixed(1) + " " + toPos.y.toFixed(1) + " " + toPos.x.toFixed(1) + " " + toPos.y.toFixed(1);
+        const selected = flow.selected !== null && flow.selected.kind === "edge" && flow.selected.id === edge.id;
+        edgesSvg.push(
+          e("path", { key: "edge-hit-" + edge.id, className: "d32-flow-edge-hit", d: d, onPointerDown: (event) => { event.stopPropagation(); flow.setSelected({ kind: "edge", id: edge.id }); } }),
+          e("path", { key: "edge-" + edge.id, className: "d32-flow-edge", d: d, "data-selected": selected ? "1" : "0" }),
+        );
+      }
+      let pendingSvg = null;
+      if (pending !== null) {
+        const fromPos = (() => {
+          const fromNode = nodeById.get(pending.from.nodeId);
+          return fromNode === undefined ? null : flowPortPosition(fromNode, "output", pending.from.port);
+        })();
+        if (fromPos !== null) {
+          const bend = Math.max(30, Math.abs(pending.cursor.x - fromPos.x) * 0.45);
+          const d = "M" + fromPos.x.toFixed(1) + " " + fromPos.y.toFixed(1) + " C" + (fromPos.x + bend).toFixed(1) + " " + fromPos.y.toFixed(1) + " " + (pending.cursor.x - bend).toFixed(1) + " " + pending.cursor.y.toFixed(1) + " " + pending.cursor.x.toFixed(1) + " " + pending.cursor.y.toFixed(1);
+          pendingSvg = e("path", { className: "d32-flow-edge-pending", d: d });
+        }
+      }
       return e(
         "div",
         { className: "d32-monitor" },
         e(
           "div",
           { className: "d32-monitor-head" },
-          e("span", { className: "d32-monitor-head-title" }, "Monitor"),
+          e("span", { className: "d32-monitor-head-title" }, "Monitor 流程"),
           e("span", { className: "d32-monitor-status" },
             e("span", { className: "d32-monitor-dot", "data-on": state === "running" ? "1" : "0", "data-paused": state === "paused" ? "1" : "0" }),
             stateText,
           ),
           e("span", { className: "d32-monitor-head-meta", title: image !== null ? String(image.elfPath) : "" },
             elfName === "" ? "" : elfName + " · ",
-            status !== null && status.active === true ? "周期 " + String(status.intervalMs) + " ms · " + String(status.lastReadMs) + " ms/次" : "非侵入变量监视",
+            monitor.status !== null && monitor.status.active === true ? "周期 " + String(monitor.status.intervalMs) + " ms · " + String(monitor.status.lastReadMs) + " ms/次" : "流程式实时监视",
           ),
+          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "删除画布中选中的节点或连线", onClick: deleteSelected }, "删除"),
+          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "清空当前流程", onClick: clearCanvas }, "清空"),
+          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "把流程保存为 JSON 文件", onClick: exportFlow }, "导出"),
+          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "从 JSON 文件导入流程", onClick: () => { if (fileInputRef.current !== null) fileInputRef.current.click(); } }, "导入"),
+          e("input", { type: "file", accept: ".json,application/json", style: { display: "none" }, ref: fileInputRef, onChange: importFlow }),
           e("button", {
             type: "button",
             className: "d32-btn",
             style: MONITOR_BUTTON,
-            disabled: monitor.samples.length === 0 || symbols.length === 0,
-            onClick: () => exportMonitorCsv(monitor.samples, symbols),
-          }, "导出 CSV"),
-          e("button", {
-            type: "button",
-            className: "d32-btn",
-            style: MONITOR_BUTTON,
-            disabled: monitor.samples.length === 0,
-            onClick: () => void monitor.clear(),
-          }, "清空缓冲"),
+            disabled: monitor.samples.length === 0 || sourceSymbols.length === 0,
+            title: "导出变量采样 CSV",
+            onClick: () => exportMonitorCsv(monitor.samples, sourceSymbols),
+          }, "CSV"),
         ),
         e(
           "div",
-          { className: "d32-monitor-body" },
-          monitor.error === "" ? null : e("div", { className: "d32-monitor-error" }, monitor.error),
-          status !== null && status.active === true && status.lastError !== undefined && String(status.lastError) !== ""
-            ? e("div", { className: "d32-monitor-error" }, String(status.lastError))
-            : null,
-          symbols.length === 0
-            ? e("div", { className: "d32-monitor-empty" },
-                e("div", null, "还没有可监视变量。"),
-                e("div", null, "在左侧「Monitor」勾选变量并点「开始采集」；数组、结构体暂不支持采样。"),
-              )
-            : e(
-                "div",
-                { className: "d32-monitor-cards" },
-                symbols.map((symbol, index) => {
-                  const value = latest !== null && latest.values !== null && typeof latest.values === "object" ? latest.values[symbol.id] : null;
-                  const points = monitorSeriesFor(symbol.id, samples);
-                  const min = points.length === 0 ? NaN : Math.min(...points.map((point) => point.y));
-                  const max = points.length === 0 ? NaN : Math.max(...points.map((point) => point.y));
-                  return e(
-                    "div",
-                    { key: "card-" + symbol.id, className: "d32-monitor-card" },
-                    e("div", { className: "d32-monitor-card-head" },
-                      e("span", { style: { width: "8px", height: "8px", borderRadius: "50%", background: MONITOR_COLORS[index % MONITOR_COLORS.length], flex: "0 0 auto" } }),
-                      e("span", { className: "d32-monitor-card-name", title: symbol.name + " · " + symbol.addressHex }, symbol.name),
-                      e("span", { className: "d32-monitor-card-type", title: symbol.typeName }, symbol.typeName),
-                    ),
-                    e("div", { className: "d32-monitor-card-value", title: value !== null && value !== undefined ? String(value.raw ?? "") : "" },
-                      value !== null && value !== undefined && value.ok === true ? String(value.text ?? "") : "—",
-                    ),
-                    e("div", { className: "d32-monitor-card-sub" },
-                      e("span", null, points.length === 0 ? symbol.addressHex : String(min) + " … " + String(max)),
-                      e("span", { style: { opacity: 0.65 } }, symbol.addressHex),
-                      points.length === 0
-                        ? null
-                        : e("svg", { className: "d32-monitor-card-spark", width: 76, height: 22, viewBox: "0 0 76 22" },
-                            e("path", { d: monitorSparklinePath(points, 76, 22), fill: "none", stroke: MONITOR_COLORS[index % MONITOR_COLORS.length], strokeWidth: 1.3 }),
-                          ),
-                    ),
-                  );
-                }),
-              ),
-          symbols.length === 0
-            ? null
-            : samples.length === 0
-              ? e("div", { className: "d32-monitor-empty" },
-                  e("div", null, state === "running" ? "正在等待第一条采样…" : "在左侧点「开始采集」查看实时曲线。"),
-                  e("div", null, "采样是非侵入的：通过调试探针直接读取 RAM，不暂停固件。"),
-                )
-              : e(MonitorChart, { samples, symbols }),
+          { className: "d32-flow-body" },
           e(
             "div",
-            { className: "d32-monitor-foot" },
-            status !== null && status.active === true
-              ? [
-                  "缓冲 " + String(status.sampleCount ?? samples.length) + " 条",
-                  "累计 " + String(status.totalSamples ?? 0) + " 条",
-                  "实际间隔 " + String(status.actualIntervalMs ?? 0) + " ms",
-                  "丢弃 " + String(status.dropped ?? 0) + " 条",
-                  "后端 " + String(status.backend ?? ""),
-                  "变量提供器 " + String(status.provider ?? ""),
-                ].map((text, index) => e("span", { key: "foot-" + String(index) }, text))
-              : [e("span", { key: "foot-idle" }, "空闲：选择变量后开始采集")],
-            e("span", { style: { flex: "1 1 auto" } }),
-            e("span", { key: "foot-note" }, "非侵入读取 · 不暂停目标 · 写变量/触发接口预留"),
+            {
+              className: "d32-flow-canvas",
+              onPointerDown: (event) => {
+                const target = event.target;
+                if (target !== null && target !== undefined && target.closest !== undefined && (target.closest(".d32-flow-node") !== null || target.closest(".d32-flow-edge-hit") !== null)) return;
+                flow.setSelected(null);
+                if (pendingRef.current !== null) clearPending();
+              },
+            },
+            e(
+              "div",
+              { className: "d32-flow-world", ref: worldRef, style: { width: FLOW_WORLD.width + "px", height: FLOW_WORLD.height + "px" } },
+              e(
+                "svg",
+                { width: FLOW_WORLD.width, height: FLOW_WORLD.height, viewBox: "0 0 " + FLOW_WORLD.width + " " + FLOW_WORLD.height, style: { position: "absolute", left: 0, top: 0, overflow: "visible", pointerEvents: "none" } },
+                edgesSvg,
+                pendingSvg,
+              ),
+              flow.flow.nodes.map((node) => e(FlowNodeCard, {
+                key: node.id,
+                node: node,
+                selected: flow.selected !== null && flow.selected.kind === "node" && flow.selected.id === node.id,
+                state: result.values[node.id] ?? null,
+                history: result.histories[node.id] ?? [],
+                symbolById: symbolById,
+                connectedInputs: connectedInputs,
+                connectedOutputs: connectedOutputs,
+                onSelect: (picked) => flow.setSelected({ kind: "node", id: picked.id }),
+                onDragStart: startDrag,
+                onPortStart: startWire,
+                onInputClick: inputClick,
+                onDelete: (picked) => {
+                  flow.removeNode(picked.id);
+                  flow.setSelected(null);
+                },
+              })),
+              flow.flow.nodes.length === 0
+                ? e(
+                    "div",
+                    { className: "d32-flow-empty" },
+                    e("div", null, "流程为空"),
+                    e("div", null, "从左侧添加变量或其他节点。"),
+                    e("div", null, "点击输出端口，再点击输入端口连接。"),
+                  )
+                : null,
+              notice === ""
+                ? null
+                : e("div", { className: "d32-flow-notice" }, notice),
+              pending !== null
+                ? e("div", { className: "d32-flow-pending-hint" }, "松开或点击输入端口完成连线；Esc 取消")
+                : null,
+            ),
           ),
+          flow.selected === null
+            ? null
+            : e(
+                "div",
+                { className: "d32-flow-inspector-column" },
+                e(FlowInspector, { flow: flow, monitor: monitor }),
+              ),
+        ),
+        e(
+          "div",
+          { className: "d32-flow-status" },
+          "节点 " + String(flow.flow.nodes.length) + " · 连线 " + String(flow.flow.edges.length),
+          monitor.status !== null && monitor.status.active === true
+            ? [
+                "缓冲 " + String(monitor.status.sampleCount ?? monitor.samples.length) + " 条",
+                "累计 " + String(monitor.status.totalSamples ?? 0) + " 条",
+                "实际间隔 " + String(monitor.status.actualIntervalMs ?? 0) + " ms",
+                "丢弃 " + String(monitor.status.dropped ?? 0) + " 条",
+                "后端 " + String(monitor.status.backend ?? ""),
+              ].map((text, index) => e("span", { key: "flow-foot-" + String(index) }, text))
+            : [e("span", { key: "flow-foot-idle" }, "未运行")],
+          e("span", { style: { flex: "1 1 auto" } }),
+          e("span", { key: "flow-foot-note" }, "非侵入读取 · 不暂停目标 · Delete 删除选中"),
         ),
       );
     }
