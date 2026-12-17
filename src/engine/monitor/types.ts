@@ -15,14 +15,30 @@ export type MonitorSymbolKind = "scalar" | "pointer" | "array" | "struct" | "unk
 
 export type MonitorAcquisitionMode = "direct" | "snapshot";
 
-export type MonitorTriggerMode = "rising" | "falling";
+export type MonitorTriggerMode = "rising" | "falling" | "high" | "low";
 
 export interface MonitorTrigger {
   /** 触发变量的符号 id。 */
   variable: string;
-  /** 上升沿：前值 < 阈值且当前值 >= 阈值；下降沿：前值 > 阈值且当前值 <= 阈值。 */
+  /** 上升沿：前值 < 阈值且当前值 >= 阈值；下降沿：前值 > 阈值且当前值 <= 阈值；高/低电平：当前值 >=/<= 阈值。 */
   mode: MonitorTriggerMode;
   threshold: number;
+  /** 单次触发（默认）或条件复位后自动重新等待的连续触发。 */
+  repeat?: "single" | "continuous";
+  /** 电平触发需要连续满足条件的保持时间（毫秒）；边沿触发忽略。 */
+  holdMs?: number;
+  /** 等待触发超时（毫秒）；0 或省略表示不超时，超时后停止采集。 */
+  timeoutMs?: number;
+  /** 触发命中时保留触发前最近 N 个样本。 */
+  preTriggerSamples?: number;
+}
+
+export interface MonitorTriggerStatus extends MonitorTrigger {
+  armed: boolean;
+  triggeredAt: number;
+  triggerCount: number;
+  currentValue: number | null;
+  timedOut: boolean;
 }
 
 export interface MonitorSymbol {
@@ -160,7 +176,7 @@ export interface MonitorStatus {
   /** 是否正在等待触发条件（仅在配置了触发时可能为 true）。 */
   armed: boolean;
   /** 当前触发配置与状态；未配置触发时为 null。 */
-  trigger: (MonitorTrigger & { armed: boolean; triggeredAt: number }) | null;
+  trigger: MonitorTriggerStatus | null;
   accessPort: number | null;
   targetName: string;
   capabilities: {

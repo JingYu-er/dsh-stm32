@@ -31,6 +31,7 @@ import type {
   MonitorSymbol,
   MonitorSymbolImage,
   MonitorTrigger,
+  MonitorTriggerMode,
 } from "./types.js";
 
 const MAX_BUFFER_SAMPLES = 1200;
@@ -69,6 +70,12 @@ interface RuntimeState {
   trigger: MonitorTrigger | null;
   triggerPrev: number | null;
   triggeredAt: number;
+  triggerArmedAt: number;
+  triggerConditionSince: number;
+  triggerCurrent: number | null;
+  triggerTimedOut: boolean;
+  triggerCount: number;
+  triggerPreSamples: MonitorSample[];
   accessPort: number | null;
   targetName: string;
 }
@@ -116,6 +123,12 @@ function runtimeEmpty(projectDir = ""): RuntimeState {
     trigger: null,
     triggerPrev: null,
     triggeredAt: 0,
+    triggerArmedAt: 0,
+    triggerConditionSince: 0,
+    triggerCurrent: null,
+    triggerTimedOut: false,
+    triggerCount: 0,
+    triggerPreSamples: [],
     accessPort: null,
     targetName: "",
   };
@@ -123,6 +136,12 @@ function runtimeEmpty(projectDir = ""): RuntimeState {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function triggerModeLabel(mode: MonitorTriggerMode): string {
+  if (mode === "rising") return "上升沿";
+  if (mode === "falling") return "下降沿";
+  return mode === "high" ? "高电平" : "低电平";
 }
 
 /** 工程根可能带 program/ 或 firmware/ 子目录；Monitor 的 ELF 与探针都在程序目录里。 */
@@ -197,6 +216,9 @@ export class MonitorService {
         ...runtime.trigger,
         armed: runtime.armed,
         triggeredAt: runtime.triggeredAt,
+        triggerCount: runtime.triggerCount,
+        currentValue: runtime.triggerCurrent,
+        timedOut: runtime.triggerTimedOut,
       },
       accessPort: runtime.accessPort,
       targetName: runtime.targetName,
@@ -348,15 +370,31 @@ export class MonitorService {
       const raw = request.trigger;
       const variable = typeof raw.variable === "string" ? raw.variable.trim() : "";
       const threshold = Number(raw.threshold);
-      if (raw.mode !== "rising" && raw.mode !== "falling") {
-        return this.failStart(projectDir, "触发模式必须是 rising 或 falling");
+      if (raw.mode !== "rising" && raw.mode !== "falling" && raw.mode !== "high" && raw.mode !== "low") {
+        return this.failStart(projectDir, "触发模式必须是 rising、falling、high 或 low");
       }
       if (variable === "") return this.failStart(projectDir, "触发变量不能为空");
       if (!Number.isFinite(threshold)) return this.failStart(projectDir, "触发阈值必须是数字");
       if (!selectable.some((symbol) => symbol.id === variable)) {
         return this.failStart(projectDir, "触发变量必须在采样变量中且可采样：" + variable);
       }
-      trigger = { variable, mode: raw.mode, threshold };
+      const holdMs = raw.holdMs === undefined ? 0 : Number(raw.holdMs);
+      const timeoutMs = raw.timeoutMs === undefined ? 0 : Number(raw.timeoutMs);
+      const preTriggerSamples = raw.preTriggerSamples === undefined ? 0 : Number(raw.preTriggerSamples);
+      if (!Number.isFinite(holdMs) || holdMs < 0) return this.failStart(projectDir, "触发保持时间必须是非负数字（毫秒）");
+      if (!Number.isFinite(timeoutMs) || timeoutMs < 0) return this.failStart(projectDir, "触发超时时间必须是非负数字（毫秒）");
+      if (!Number.isInteger(preTriggerSamples) || preTriggerSamples < 0 || preTriggerSamples > 600) {
+        return this.failStart(projectDir, "预触发样本数必须是 0–600 的整数");
+      }
+      trigger = {
+        variable,
+        mode: raw.mode,
+        threshold,
+        repeat: raw.repeat === "continuous" ? "continuous" : "single",
+        holdMs: Math.round(holdMs),
+        timeoutMs: Math.round(timeoutMs),
+        preTriggerSamples,
+      };
     }
     let accessPort: number | null = null;
     if (request.accessPort !== undefined && request.accessPort !== null) {
@@ -426,6 +464,12 @@ export class MonitorService {
       trigger,
       triggerPrev: null,
       triggeredAt: 0,
+      triggerArmedAt: Date.now(),
+      triggerConditionSince: 0,
+      triggerCurrent: null,
+      triggerTimedOut: false,
+      triggerCount: 0,
+      triggerPreSamples: [],
       accessPort,
       targetName,
     };
@@ -452,6 +496,11 @@ export class MonitorService {
     runtime.state = "running";
     runtime.note = "Monitor 继续采集";
     this.consecutiveErrors = 0;
+    if (runtime.armed) {
+      runtime.triggerArmedAt = Date.now();
+      runtime.triggerConditionSince = 0;
+      runtime.triggerPreSamples = [];
+    }
     void this.tick();
     return this.status();
   }
@@ -469,6 +518,12 @@ export class MonitorService {
     runtime.trigger = null;
     runtime.triggerPrev = null;
     runtime.triggeredAt = 0;
+    runtime.triggerArmedAt = 0;
+    runtime.triggerConditionSince = 0;
+    runtime.triggerCurrent = null;
+    runtime.triggerTimedOut = false;
+    runtime.triggerCount = 0;
+    runtime.triggerPreSamples = [];
     runtime.note = reason;
     if (connection !== null) {
       await connection.close().catch(() => undefined);
@@ -490,6 +545,12 @@ export class MonitorService {
     runtime.trigger = null;
     runtime.triggerPrev = null;
     runtime.triggeredAt = 0;
+    runtime.triggerArmedAt = 0;
+    runtime.triggerConditionSince = 0;
+    runtime.triggerCurrent = null;
+    runtime.triggerTimedOut = false;
+    runtime.triggerCount = 0;
+    runtime.triggerPreSamples = [];
     runtime.note = reason;
     if (connection !== null) void connection.close().catch(() => undefined);
   }
@@ -511,10 +572,22 @@ export class MonitorService {
       runtime.armed = true;
       runtime.triggerPrev = null;
       runtime.triggeredAt = 0;
+      runtime.triggerArmedAt = Date.now();
+      runtime.triggerConditionSince = 0;
+      runtime.triggerCurrent = null;
+      runtime.triggerTimedOut = false;
+      runtime.triggerCount = 0;
+      runtime.triggerPreSamples = [];
       runtime.startedAt = 0;
       runtime.note = "已清空采样，重新等待触发";
     } else {
       runtime.startedAt = runtime.state === "idle" ? 0 : Date.now();
+      runtime.triggerPrev = null;
+      runtime.triggerArmedAt = 0;
+      runtime.triggerConditionSince = 0;
+      runtime.triggerCurrent = null;
+      runtime.triggerTimedOut = false;
+      runtime.triggerPreSamples = [];
       runtime.note = "已清空采样缓冲";
     }
     return this.status();
@@ -557,8 +630,9 @@ export class MonitorService {
         if (!decoded.ok && firstError === "") firstError = decoded.error ?? "解码失败";
       }
       if (runtime.state !== "running") return;
-      if (runtime.trigger !== null && runtime.armed) {
-        const triggerValue = values[runtime.trigger.variable];
+      const trigger = runtime.trigger;
+      if (trigger !== null) {
+        const triggerValue = values[trigger.variable];
         const current = triggerValue !== undefined && triggerValue.ok ? triggerValue.value : undefined;
         runtime.lastReadMs = Date.now() - started;
         runtime.lastError = firstError;
@@ -566,29 +640,89 @@ export class MonitorService {
           runtime.note = "等待触发，但触发变量读取失败：" + (triggerValue?.error ?? "没有读到数值");
           return;
         }
+        runtime.triggerCurrent = current;
         const previous = runtime.triggerPrev;
         runtime.triggerPrev = current;
-        const threshold = runtime.trigger.threshold;
-        const hit = previous !== null && (runtime.trigger.mode === "rising"
-          ? previous < threshold && current >= threshold
-          : previous > threshold && current <= threshold);
-        if (!hit) {
-          runtime.note = "等待触发（" + runtime.trigger.variable + " "
-            + (runtime.trigger.mode === "rising" ? "上升沿" : "下降沿") + " " + String(threshold) + "，当前 " + String(current) + "）";
-          this.consecutiveErrors = 0;
-          return;
+        const threshold = trigger.threshold;
+        const mode = trigger.mode;
+        const repeat = trigger.repeat ?? "single";
+        const holdMs = Math.max(0, trigger.holdMs ?? 0);
+        if (!runtime.armed && repeat === "continuous" && runtime.triggeredAt > 0) {
+          const reset = mode === "rising" || mode === "high" ? current < threshold : current > threshold;
+          if (reset) {
+            runtime.armed = true;
+            runtime.triggerArmedAt = at;
+            runtime.triggerPrev = current;
+            runtime.triggerConditionSince = 0;
+            runtime.triggerPreSamples = [];
+            runtime.triggerTimedOut = false;
+          }
         }
-        runtime.armed = false;
-        runtime.triggeredAt = at;
-        runtime.startedAt = at;
-        runtime.seq = 0;
-        runtime.samples = [];
-        runtime.totalSamples = 0;
-        runtime.dropped = 0;
-        runtime.lastSampleAt = 0;
-        runtime.actualIntervalMs = 0;
-        runtime.intervalMinMs = 0;
-        runtime.intervalMaxMs = 0;
+        if (runtime.armed) {
+          let hit = false;
+          if (mode === "rising") {
+            hit = previous !== null && previous < threshold && current >= threshold;
+          } else if (mode === "falling") {
+            hit = previous !== null && previous > threshold && current <= threshold;
+          } else {
+            const condition = mode === "high" ? current >= threshold : current <= threshold;
+            if (condition) {
+              if (runtime.triggerConditionSince === 0) runtime.triggerConditionSince = at;
+              hit = holdMs === 0 || at - runtime.triggerConditionSince >= holdMs;
+            } else {
+              runtime.triggerConditionSince = 0;
+            }
+          }
+          const timeoutMs = Math.max(0, trigger.timeoutMs ?? 0);
+          if (!hit && timeoutMs > 0 && at - runtime.triggerArmedAt >= timeoutMs) {
+            runtime.armed = false;
+            runtime.triggerTimedOut = true;
+            const connection = runtime.connection;
+            runtime.connection = null;
+            runtime.state = "idle";
+            runtime.note = "触发超时（" + String(timeoutMs) + " ms 内未命中）：等待 " + trigger.variable + " "
+              + triggerModeLabel(mode) + " " + String(threshold) + "，当前 " + String(current);
+            if (connection !== null) await connection.close().catch(() => undefined);
+            return;
+          }
+          if (!hit) {
+            const maxPre = Math.max(0, trigger.preTriggerSamples ?? 0);
+            runtime.triggerPreSamples.push({ seq: 0, t: 0, at, values });
+            while (runtime.triggerPreSamples.length > maxPre) runtime.triggerPreSamples.shift();
+            const holdNote = mode === "high" || mode === "low"
+              ? (holdMs > 0 ? " · 保持 " + String(holdMs) + " ms" : "")
+              : "";
+            runtime.note = "等待触发（" + trigger.variable + " " + triggerModeLabel(mode) + " "
+              + String(threshold) + "，当前 " + String(current) + holdNote + "）";
+            this.consecutiveErrors = 0;
+            return;
+          }
+          const triggerAt = at;
+          const maxPre = Math.max(0, trigger.preTriggerSamples ?? 0);
+          const preSamples = runtime.triggerPreSamples.splice(0).slice(-maxPre);
+          runtime.armed = false;
+          runtime.triggeredAt = triggerAt;
+          runtime.triggerCount += 1;
+          runtime.triggerConditionSince = 0;
+          runtime.triggerTimedOut = false;
+          runtime.startedAt = triggerAt;
+          runtime.seq = 0;
+          runtime.samples = [];
+          runtime.totalSamples = 0;
+          runtime.dropped = 0;
+          runtime.lastSampleAt = 0;
+          runtime.actualIntervalMs = 0;
+          runtime.intervalMinMs = 0;
+          runtime.intervalMaxMs = 0;
+          for (const pre of preSamples) {
+            runtime.seq += 1;
+            runtime.samples.push({ seq: runtime.seq, t: pre.at - triggerAt, at: pre.at, values: pre.values });
+            runtime.totalSamples += 1;
+          }
+          const lastPre = preSamples[preSamples.length - 1];
+          if (lastPre !== undefined) runtime.lastSampleAt = lastPre.at;
+          this.consecutiveErrors = 0;
+        }
       }
       runtime.seq += 1;
       const sample: MonitorSample = { seq: runtime.seq, t: at - runtime.startedAt, at, values };

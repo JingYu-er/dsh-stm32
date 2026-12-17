@@ -432,6 +432,93 @@ test("M6：Monitor 上升沿/下降沿触发，触发前不记录、命中后从
     const afterFalling = monitorService.state(0);
     assert.ok(afterFalling.samples.length >= 1);
     assert.equal(afterFalling.samples[0].values.g_trigger.value, 40, "下降沿应在 40 命中");
+    await monitorService.stop("falling test done");
+
+    sequence = [10, 20, 40, 60, 70, 80];
+    index = 0;
+    const pre = await monitorService.start({
+      projectDir,
+      variables: ["g_trigger"],
+      intervalMs: 50,
+      provider: "test-provider-trigger",
+      backend: "test-backend-trigger",
+      trigger: { variable: "g_trigger", mode: "rising", threshold: 50, preTriggerSamples: 2 },
+    });
+    assert.equal(pre.ok, true, pre.error);
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    const afterPre = monitorService.state(0);
+    assert.deepEqual(
+      afterPre.samples.slice(0, 3).map((sample) => sample.values.g_trigger.value),
+      [20, 40, 60],
+      "预触发缓冲应保留触发前 2 个样本",
+    );
+    assert.ok(afterPre.samples[0].t < 0, "预触发样本时间应相对触发点为负");
+    assert.equal(afterPre.samples[2].t, 0, "触发样本时间应为 0");
+    await monitorService.stop("pre-trigger test done");
+
+    sequence = [80, 80, 80, 80, 80];
+    index = 0;
+    const held = await monitorService.start({
+      projectDir,
+      variables: ["g_trigger"],
+      intervalMs: 50,
+      provider: "test-provider-trigger",
+      backend: "test-backend-trigger",
+      trigger: { variable: "g_trigger", mode: "high", threshold: 70, holdMs: 80, timeoutMs: 0 },
+    });
+    assert.equal(held.ok, true, held.error);
+    await new Promise((resolve) => setTimeout(resolve, 360));
+    const afterHeld = monitorService.state(0);
+    assert.equal(afterHeld.status.trigger?.timedOut, false);
+    assert.ok(afterHeld.samples.length >= 1, "高电平保持满足后应开始记录");
+    assert.equal(afterHeld.status.trigger?.currentValue, 80);
+    await monitorService.stop("hold test done");
+
+    sequence = [0, 0, 0];
+    index = 0;
+    const timed = await monitorService.start({
+      projectDir,
+      variables: ["g_trigger"],
+      intervalMs: 50,
+      provider: "test-provider-trigger",
+      backend: "test-backend-trigger",
+      trigger: { variable: "g_trigger", mode: "high", threshold: 100, timeoutMs: 120 },
+    });
+    assert.equal(timed.ok, true, timed.error);
+    await new Promise((resolve) => setTimeout(resolve, 340));
+    const afterTimeout = monitorService.state(0);
+    assert.equal(afterTimeout.status.state, "idle");
+    assert.equal(afterTimeout.status.trigger?.timedOut, true);
+    assert.equal(afterTimeout.samples.length, 0);
+    assert.ok(afterTimeout.status.note.includes("触发超时"));
+    await monitorService.stop("timeout test done");
+
+    sequence = [0, 60, 10, 70];
+    index = 0;
+    const repeated = await monitorService.start({
+      projectDir,
+      variables: ["g_trigger"],
+      intervalMs: 50,
+      provider: "test-provider-trigger",
+      backend: "test-backend-trigger",
+      trigger: { variable: "g_trigger", mode: "rising", threshold: 50, repeat: "continuous" },
+    });
+    assert.equal(repeated.ok, true, repeated.error);
+    await new Promise((resolve) => setTimeout(resolve, 420));
+    const afterRepeat = monitorService.state(0);
+    assert.ok(afterRepeat.status.trigger.triggerCount >= 2, "连续触发应复位后再次命中");
+    assert.equal(afterRepeat.samples[0].values.g_trigger.value, 70, "第二次触发后应重新开始记录");
+    await monitorService.stop("continuous test done");
+
+    const invalid = await monitorService.start({
+      projectDir,
+      variables: ["g_trigger"],
+      intervalMs: 50,
+      provider: "test-provider-trigger",
+      backend: "test-backend-trigger",
+      trigger: { variable: "g_trigger", mode: "bogus", threshold: 50 },
+    });
+    assert.equal(invalid.ok, false, "非法触发模式应拒绝");
   } finally {
     await monitorService.stop("trigger test cleanup");
     rmSync(projectDir, { recursive: true, force: true });

@@ -16925,7 +16925,11 @@ const FLOW_HEADER_H = 28;
         }
         const interval = Number(source.intervalMs);
         const threshold = Number(source.triggerThreshold);
-        const triggerMode = source.triggerMode === "rising" || source.triggerMode === "falling" ? source.triggerMode : "off";
+        const triggerMode = ["rising", "falling", "high", "low"].indexOf(source.triggerMode) >= 0 ? source.triggerMode : "off";
+        const triggerHoldMs = Math.max(0, Math.round(Number(source.triggerHoldMs) || 0));
+        const triggerTimeoutMs = Math.max(0, Math.round(Number(source.triggerTimeoutMs) || 0));
+        const preRaw = Number(source.triggerPreSamples);
+        const triggerPreSamples = Number.isInteger(preRaw) && preRaw >= 0 && preRaw <= 600 ? preRaw : 0;
         return {
           name: typeof source.name === "string" ? source.name : "",
           intervalMs: Number.isFinite(interval) ? Math.min(60000, Math.max(50, Math.round(interval))) : 200,
@@ -16934,6 +16938,10 @@ const FLOW_HEADER_H = 28;
           triggerMode: triggerMode,
           triggerVariable: typeof source.triggerVariable === "string" ? source.triggerVariable.trim() : "",
           triggerThreshold: Number.isFinite(threshold) ? threshold : 0,
+          triggerRepeat: source.triggerRepeat === "continuous" ? "continuous" : "single",
+          triggerHoldMs: triggerHoldMs,
+          triggerTimeoutMs: triggerTimeoutMs,
+          triggerPreSamples: triggerPreSamples,
         };
       }
       if (type === "variable") return { symbolId: typeof source.symbolId === "string" ? source.symbolId : "" };
@@ -17089,7 +17097,7 @@ const FLOW_HEADER_H = 28;
           if (symbol === undefined) return "变量组引用的变量不在当前 ELF：" + symbolId;
           if (symbol.selectable !== true) return "变量「" + symbol.name + "」暂不支持采样";
         }
-        const triggerMode = groupNode.config?.triggerMode === "rising" || groupNode.config?.triggerMode === "falling"
+        const triggerMode = ["rising", "falling", "high", "low"].indexOf(groupNode.config?.triggerMode) >= 0
           ? groupNode.config.triggerMode
           : "off";
         if (triggerMode !== "off") {
@@ -17172,11 +17180,15 @@ const FLOW_HEADER_H = 28;
       const group = flowGroupNode(flow);
       const speed = Number(probe?.config?.adapterSpeed);
       const port = Number(probe?.config?.accessPort);
-      const triggerMode = group?.config?.triggerMode === "rising" || group?.config?.triggerMode === "falling"
+      const triggerMode = ["rising", "falling", "high", "low"].indexOf(group?.config?.triggerMode) >= 0
         ? group.config.triggerMode
         : "off";
       const triggerVariable = typeof group?.config?.triggerVariable === "string" ? group.config.triggerVariable.trim() : "";
       const triggerThreshold = Number(group?.config?.triggerThreshold);
+      const triggerHoldMs = Math.max(0, Math.round(Number(group?.config?.triggerHoldMs) || 0));
+      const triggerTimeoutMs = Math.max(0, Math.round(Number(group?.config?.triggerTimeoutMs) || 0));
+      const triggerPreRaw = Number(group?.config?.triggerPreSamples);
+      const triggerPreSamples = Number.isInteger(triggerPreRaw) && triggerPreRaw >= 0 && triggerPreRaw <= 600 ? triggerPreRaw : 0;
       return {
         elfPath: typeof elf?.config?.elfPath === "string" ? elf.config.elfPath.trim() : "",
         configFile: typeof probe?.config?.configFile === "string" ? probe.config.configFile.trim() : "",
@@ -17186,7 +17198,15 @@ const FLOW_HEADER_H = 28;
         intervalMs: group === undefined ? undefined : flowIntervalValue(group.config?.intervalMs),
         mode: group?.config?.mode === "snapshot" ? "snapshot" : "direct",
         trigger: triggerMode !== "off" && triggerVariable !== "" && Number.isFinite(triggerThreshold)
-          ? { variable: triggerVariable, mode: triggerMode, threshold: triggerThreshold }
+          ? {
+              variable: triggerVariable,
+              mode: triggerMode,
+              threshold: triggerThreshold,
+              repeat: group?.config?.triggerRepeat === "continuous" ? "continuous" : "single",
+              holdMs: triggerHoldMs,
+              timeoutMs: triggerTimeoutMs,
+              preTriggerSamples: triggerPreSamples,
+            }
           : null,
       };
     }
@@ -17534,11 +17554,23 @@ const FLOW_HEADER_H = 28;
           ? Math.min(60000, Math.round(optionInterval))
           : intervalRef.current;
         const useMode = options.mode === "snapshot" ? "snapshot" : "direct";
+        const triggerModes = ["rising", "falling", "high", "low"];
         const useTrigger = options.trigger !== null && typeof options.trigger === "object"
-          && (options.trigger.mode === "rising" || options.trigger.mode === "falling")
+          && triggerModes.indexOf(options.trigger.mode) >= 0
           && typeof options.trigger.variable === "string" && options.trigger.variable.trim() !== ""
           && Number.isFinite(Number(options.trigger.threshold))
-          ? { variable: options.trigger.variable.trim(), mode: options.trigger.mode, threshold: Number(options.trigger.threshold) }
+          ? {
+              variable: options.trigger.variable.trim(),
+              mode: options.trigger.mode,
+              threshold: Number(options.trigger.threshold),
+              repeat: options.trigger.repeat === "continuous" ? "continuous" : "single",
+              holdMs: Math.max(0, Math.round(Number(options.trigger.holdMs) || 0)),
+              timeoutMs: Math.max(0, Math.round(Number(options.trigger.timeoutMs) || 0)),
+              preTriggerSamples: (() => {
+                const value = Number(options.trigger.preTriggerSamples);
+                return Number.isInteger(value) && value >= 0 && value <= 600 ? value : 0;
+              })(),
+            }
           : null;
         const rawPort = options.accessPort;
         const portNumber = Number(rawPort);
@@ -17866,7 +17898,7 @@ const FLOW_HEADER_H = 28;
         const count = Array.isArray(node.config?.variables) ? node.config.variables.length : 0;
         const groupName = typeof node.config?.name === "string" && node.config.name.trim() !== "" ? node.config.name.trim() + " · " : "";
         const modeTag = node.config?.mode === "snapshot" ? " · 快照" : "";
-        const triggerTag = node.config?.triggerMode === "rising" || node.config?.triggerMode === "falling" ? " · 触发" : "";
+        const triggerTag = ["rising", "falling", "high", "low"].indexOf(node.config?.triggerMode) >= 0 ? " · 触发" : "";
         preview = e(
           "div",
           { className: "d32-flow-node-preview", title: groupName + String(count) + " 个变量" },
@@ -17894,6 +17926,24 @@ const FLOW_HEADER_H = 28;
         outputView = e("div", { className: "d32-flow-node-value" }, valueText);
       } else if (node.type === "graph") {
         const history = props.history ?? [];
+        const trigger = props.trigger ?? null;
+        const triggerIndex = Number.isInteger(props.triggerIndex) ? props.triggerIndex : -1;
+        const triggerMarker = trigger !== null && trigger.triggeredAt > 0 && triggerIndex >= 0 && triggerIndex < history.length
+          ? (() => {
+              const x = history.length > 1 ? triggerIndex * (212 / (history.length - 1)) : 0;
+              return e("line", {
+                key: "trigger-marker",
+                x1: x,
+                x2: x,
+                y1: 0,
+                y2: 64,
+                stroke: "var(--d32-accent)",
+                strokeWidth: 1,
+                strokeDasharray: "3 3",
+                opacity: 0.75,
+              });
+            })()
+          : null;
         outputView = e(
           "div",
           { className: "d32-flow-node-chart" },
@@ -17904,6 +17954,7 @@ const FLOW_HEADER_H = 28;
             history.length > 0
               ? e("path", { d: flowPolylinePath(history, 212, 64), fill: "none", stroke: "var(--d32-accent)", strokeWidth: 1.5 })
               : null,
+            triggerMarker,
           ),
           e("div", { className: "d32-flow-node-preview", style: { padding: "2px 0 0" } }, history.length === 0 ? "等待采样" : valueText),
         );
@@ -18186,7 +18237,7 @@ const FLOW_HEADER_H = 28;
             e("option", { value: "snapshot" }, "快照读取（短暂暂停目标）"),
           ),
         ));
-        const triggerMode = config.triggerMode === "rising" || config.triggerMode === "falling" ? config.triggerMode : "off";
+        const triggerMode = ["rising", "falling", "high", "low"].indexOf(config.triggerMode) >= 0 ? config.triggerMode : "off";
         fields.push(e(
           "label",
           { key: "triggerMode", className: "d32-flow-field" },
@@ -18200,6 +18251,8 @@ const FLOW_HEADER_H = 28;
             e("option", { value: "off" }, "关闭（立即开始采集）"),
             e("option", { value: "rising" }, "上升沿触发"),
             e("option", { value: "falling" }, "下降沿触发"),
+            e("option", { value: "high" }, "高电平触发（≥ 阈值）"),
+            e("option", { value: "low" }, "低电平触发（≤ 阈值）"),
           ),
         ));
         if (triggerMode !== "off") {
@@ -18239,7 +18292,72 @@ const FLOW_HEADER_H = 28;
               },
             }),
           ));
-          fields.push(e("div", { key: "trigger-note", className: "d32-flow-hint" }, "上升沿：前值 < 阈值且当前值 ≥ 阈值；下降沿：前值 > 阈值且当前值 ≤ 阈值。触发变量必须先在变量组中勾选。"));
+          fields.push(e(
+            "label",
+            { key: "triggerRepeat", className: "d32-flow-field" },
+            e("span", null, "触发次数"),
+            e(
+              "select",
+              {
+                value: config.triggerRepeat === "continuous" ? "continuous" : "single",
+                onChange: (event) => updateConfig({ triggerRepeat: event.target.value === "continuous" ? "continuous" : "single" }),
+              },
+              e("option", { value: "single" }, "单次触发"),
+              e("option", { value: "continuous" }, "连续触发（条件复位后重新等待）"),
+            ),
+          ));
+          fields.push(e(
+            "label",
+            { key: "triggerPreSamples", className: "d32-flow-field" },
+            e("span", null, "预触发样本数"),
+            e("input", {
+              type: "number",
+              min: "0",
+              max: "600",
+              step: "1",
+              value: String(Number.isInteger(Number(config.triggerPreSamples)) ? Math.max(0, Math.min(600, Number(config.triggerPreSamples))) : 0),
+              onChange: (event) => {
+                const value = Number(event.target.value);
+                updateConfig({ triggerPreSamples: Number.isInteger(value) && value >= 0 && value <= 600 ? value : 0 });
+              },
+            }),
+          ));
+          fields.push(e(
+            "label",
+            { key: "triggerHoldMs", className: "d32-flow-field" },
+            e("span", null, "保持时间 (ms)"),
+            e("input", {
+              type: "number",
+              min: "0",
+              step: "10",
+              value: String(Math.max(0, Math.round(Number(config.triggerHoldMs) || 0))),
+              onChange: (event) => updateConfig({ triggerHoldMs: Math.max(0, Math.round(Number(event.target.value) || 0)) }),
+            }),
+          ));
+          fields.push(e(
+            "label",
+            { key: "triggerTimeoutMs", className: "d32-flow-field" },
+            e("span", null, "触发超时 (ms)"),
+            e("input", {
+              type: "number",
+              min: "0",
+              step: "100",
+              title: "0 表示不超时；超时后停止采集",
+              value: String(Math.max(0, Math.round(Number(config.triggerTimeoutMs) || 0))),
+              onChange: (event) => updateConfig({ triggerTimeoutMs: Math.max(0, Math.round(Number(event.target.value) || 0)) }),
+            }),
+          ));
+          const liveTrigger = props.monitor.status?.trigger;
+          const liveCurrent = liveTrigger !== null && liveTrigger !== undefined
+            && typeof liveTrigger.currentValue === "number" && Number.isFinite(liveTrigger.currentValue)
+            ? liveTrigger.currentValue
+            : null;
+          fields.push(e(
+            "div",
+            { key: "trigger-note", className: "d32-flow-hint" },
+            "上升沿：前值 < 阈值且当前值 ≥ 阈值；下降沿：前值 > 阈值且当前值 ≤ 阈值；高/低电平：当前值持续满足阈值并达到保持时间。预触发保留命中前最近 N 个样本，超时 0 表示不超时。触发变量必须先在变量组中勾选。"
+              + (liveCurrent === null ? "" : " 当前触发变量值：" + String(liveCurrent)),
+          ));
         }
         if (config.mode === "snapshot") {
           fields.push(e("div", { key: "snapshot-note", className: "d32-flow-hint" }, "快照读取会在每次采样时短暂 halt 目标、批量读取后 resume；不复用 ST 的 Snapshot FW，也不需要 Header 地址。"));
@@ -18401,6 +18519,7 @@ const FLOW_HEADER_H = 28;
       const running = state === "running";
       const paused = state === "paused";
       const armed = running && status !== null && status.armed === true;
+      const timedOut = status !== null && status.trigger !== null && status.trigger !== undefined && status.trigger.timedOut === true;
       const groupNode = flowGroupNode(flow.flow);
       const intervalValue = groupNode === undefined ? monitor.intervalMs : flowIntervalValue(groupNode.config?.intervalMs);
       const intervalOptions = MONITOR_INTERVAL_OPTIONS.indexOf(intervalValue) >= 0
@@ -18443,7 +18562,7 @@ const FLOW_HEADER_H = 28;
           { className: "d32-monitor-side-row" },
           e("span", { className: "d32-monitor-status" },
             e("span", { className: "d32-monitor-dot", "data-on": running ? "1" : "0", "data-paused": paused ? "1" : "0" }),
-            running ? (armed ? "等待触发" : "运行中") : paused ? "已暂停" : "未开始",
+            running ? (armed ? "等待触发" : "运行中") : paused ? "已暂停" : timedOut ? "触发超时" : "未开始",
           ),
           e("span", { style: { flex: "1 1 auto" } }),
           e("button", {
@@ -18506,6 +18625,9 @@ const FLOW_HEADER_H = 28;
         monitor.error === "" && notice === ""
           ? null
           : e("div", { className: "d32-monitor-error" }, monitor.error !== "" ? monitor.error : notice),
+        monitor.status !== null && typeof monitor.status.note === "string" && monitor.status.note !== ""
+          ? e("div", { className: "d32-monitor-note", title: monitor.status.note }, monitor.status.note)
+          : null,
         e("div", { className: "d32-flow-section-title" }, "配置"),
         e(
           "div",
@@ -18854,9 +18976,16 @@ const FLOW_HEADER_H = 28;
         setNotice("");
       };
       const state = monitor.status !== null && typeof monitor.status.state === "string" ? monitor.status.state : "idle";
+      const triggerStatus = monitor.status !== null && monitor.status.trigger !== null && monitor.status.trigger !== undefined
+        ? monitor.status.trigger
+        : null;
+      const chartSamples = monitor.samples.slice(-FLOW_HISTORY_LIMIT);
+      const triggerIndex = triggerStatus !== null && triggerStatus.triggeredAt > 0
+        ? chartSamples.findIndex((sample) => Number(sample.t) >= 0)
+        : -1;
       const stateText = state === "running"
         ? (monitor.status !== null && monitor.status.armed === true ? "等待触发" : "运行中")
-        : state === "paused" ? "已暂停" : "未开始";
+        : state === "paused" ? "已暂停" : (triggerStatus !== null && triggerStatus.timedOut === true ? "触发超时" : "未开始");
       const elfName = image !== null && typeof image.elfPath === "string" ? image.elfPath.split(/[\\/]/u).pop() : "";
       const edgesSvg = [];
       for (const edge of flow.flow.edges) {
@@ -18946,6 +19075,8 @@ const FLOW_HEADER_H = 28;
                 selected: flow.selected !== null && flow.selected.kind === "node" && flow.selected.id === node.id,
                 state: result.values[node.id] ?? null,
                 history: result.histories[node.id] ?? [],
+                trigger: triggerStatus,
+                triggerIndex: triggerIndex,
                 symbolById: symbolById,
                 image: image,
                 connectedInputs: connectedInputs,

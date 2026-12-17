@@ -2292,3 +2292,19 @@ test("S427：流程画布支持空白拖拽平移与滚轮缩放", () => {
   assert.ok(client.includes("const scale = rect.width > 0 ? rect.width / FLOW_WORLD.width : 1;"), "缩放后的坐标换算");
   assert.ok(client.includes("(moveEvent.clientX - origin.x) / dragScale"), "缩放后的节点拖拽步长");
 });
+
+test("S428：Monitor 触发配置支持电平/保持/超时/连续/预触发与当前值、触发标记", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('e("option", { value: "high" }, "高电平触发（≥ 阈值）")'), "高电平触发选项");
+  assert.ok(client.includes('e("option", { value: "low" }, "低电平触发（≤ 阈值）")'), "低电平触发选项");
+  assert.ok(client.includes('e("option", { value: "continuous" }, "连续触发（条件复位后重新等待）")'), "连续触发选项");
+  assert.ok(client.includes('"预触发样本数"'), "预触发样本数字段");
+  assert.ok(client.includes('"保持时间 (ms)"'), "触发保持时间字段");
+  assert.ok(client.includes('"触发超时 (ms)"'), "触发超时字段");
+  assert.ok(client.includes("当前触发变量值："), "等待触发时显示当前值");
+  assert.ok(client.includes('key: "trigger-marker"'), "实时曲线绘制触发标记");
+  assert.ok(client.includes("trigger.timedOut === true"), "界面识别触发超时状态");
+  assert.ok(client.includes("preTriggerSamples: triggerPreSamples"), "预触发配置透传到后端");
+  assert.ok(client.includes("holdMs: triggerHoldMs"), "保持时间透传到后端");
+  assert.ok(client.includes("timeoutMs: triggerTimeoutMs"), "触发超时透传到后端");
+});
