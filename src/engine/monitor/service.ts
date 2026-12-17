@@ -339,6 +339,47 @@ export class MonitorService {
     }
   }
 
+  /** 列出当前探针配置下的可用 OpenOCD 目标核（临时会话，查询后立即释放）。 */
+  async listTargets(request: MonitorStartRequest): Promise<{ ok: boolean; targets: Array<{ name: string; accessPort: number | null; current: boolean }>; message: string; elapsedMs: number }> {
+    const startedAt = Date.now();
+    const projectDir = resolveMonitorProjectDir(request.projectDir);
+    if (projectDir === "") return { ok: false, targets: [], message: "缺少 projectDir", elapsedMs: 0 };
+    if (this.runtime.state !== "idle") {
+      return { ok: false, targets: [], message: "Monitor 正在运行：先停止采集，再列出目标核", elapsedMs: Date.now() - startedAt };
+    }
+    if (this.configuredSubprocess === null) {
+      return { ok: false, targets: [], message: "插件未取得 subprocess 服务", elapsedMs: Date.now() - startedAt };
+    }
+    if (debugSessions.isActive()) {
+      return { ok: false, targets: [], message: "探针正被调试会话或 RTT 占用：先关闭它们，再列出目标核", elapsedMs: Date.now() - startedAt };
+    }
+    let connection: MonitorConnection | null = null;
+    try {
+      const configFile = typeof request.configFile === "string" ? request.configFile.trim() : "";
+      const adapterSpeed = typeof request.adapterSpeed === "number" && Number.isFinite(request.adapterSpeed) && request.adapterSpeed > 0
+        ? request.adapterSpeed : undefined;
+      connection = await openOcdTclBackend.open({
+        projectDir,
+        elfPath: typeof request.elfPath === "string" ? request.elfPath.trim() : "",
+        subprocess: this.configuredSubprocess,
+        binDirs: this.configuredBinDirs,
+        ...(configFile === "" ? {} : { configFile }),
+        ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
+        ...(request.accessPort === undefined ? {} : { accessPort: request.accessPort }),
+        ...(typeof request.targetName === "string" && request.targetName.trim() !== "" ? { targetName: request.targetName.trim() } : {}),
+      });
+      if (connection.listTargets === undefined) {
+        return { ok: false, targets: [], message: "当前 Monitor 后端不支持列出目标核", elapsedMs: Date.now() - startedAt };
+      }
+      const targets = await connection.listTargets();
+      return { ok: true, targets, message: "已列出 " + String(targets.length) + " 个目标核", elapsedMs: Date.now() - startedAt };
+    } catch (error) {
+      return { ok: false, targets: [], message: errorMessage(error), elapsedMs: Date.now() - startedAt };
+    } finally {
+      if (connection !== null) await connection.close().catch(() => undefined);
+    }
+  }
+
   private async loadImage(projectDir: string, signal?: AbortSignal, providerId = "elf-dwarf", elfPathOverride?: string): Promise<MonitorSymbolImage> {
     if (this.configuredSubprocess === null) throw new Error("插件未取得 subprocess 服务，无法解析 ELF 符号");
     const provider = getMonitorSymbolProvider(providerId);

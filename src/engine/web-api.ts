@@ -77,6 +77,7 @@ import { readProbeInfo } from "./probe-info.js";
 import { debugSessions } from "./debug-session.js";
 import { monitorService } from "./monitor/service.js";
 import { PROJECT_FLOW_VERSION, readProjectFlow, writeProjectFlow } from "./flow-store.js";
+import { monitorAccess } from "./monitor/access.js";
 import { readSvdTree } from "./svd-tree.js";
 import { readClockTree } from "./clocks.js";
 import { readArtifacts } from "./artifacts.js";
@@ -569,6 +570,7 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/monitor/stop",
   WEB_API_PREFIX + "/monitor/clear",
   WEB_API_PREFIX + "/monitor/probe-test",
+  WEB_API_PREFIX + "/monitor/targets",
   WEB_API_PREFIX + "/monitor/write",
   WEB_API_PREFIX + "/monitor/writes",
   WEB_API_PREFIX + "/monitor/record",
@@ -840,6 +842,9 @@ export async function handleWebApi(input: {
     return result as WebJson;
   }
   const query = input.query ?? {};
+  const monitorSession = requestSession;
+  const monitorDenied = () => fail(409, "探针正由另一个会话控制（只读查看）：请先在控制会话停止 Monitor");
+  const monitorCanControl = (): boolean => monitorAccess.canControl(monitorSession);
   const needsBody =
     path !== WEB_API_PREFIX + "/config" &&
     path !== WEB_API_PREFIX + "/install/state" &&
@@ -1805,9 +1810,11 @@ export async function handleWebApi(input: {
     const sinceRaw = query["since"];
     const since = sinceRaw === undefined || sinceRaw === "" ? undefined : Number(sinceRaw);
     const state = monitorService.state(since === undefined || !Number.isFinite(since) ? undefined : since);
-    return ok({ monitor: state });
+    const access = monitorAccess.touch(monitorSession, "");
+    return ok({ monitor: state, access });
   }
   if (path === WEB_API_PREFIX + "/monitor/start") {
+    if (!monitorCanControl()) return monitorDenied();
     const requested = typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"] : "";
     const projectDir = firmwareProject(requested);
     if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
@@ -1867,24 +1874,32 @@ export async function handleWebApi(input: {
       ...(targetName === "" ? {} : { targetName }),
     });
     if (!started.ok) return fail(409, started.error);
-    return ok({ monitor: { status: started.status } });
+    const claimed = monitorAccess.claim(monitorSession, projectDir);
+    return ok({ monitor: { status: started.status }, access: claimed.state });
   }
   if (path === WEB_API_PREFIX + "/monitor/pause") {
+    if (!monitorCanControl()) return monitorDenied();
     return ok({ monitor: { status: monitorService.pause() } });
   }
   if (path === WEB_API_PREFIX + "/monitor/resume") {
+    if (!monitorCanControl()) return monitorDenied();
     return ok({ monitor: { status: monitorService.resume() } });
   }
   if (path === WEB_API_PREFIX + "/monitor/stop") {
-    return ok({ monitor: { status: await monitorService.stop("面板停止 Monitor") } });
+    if (!monitorCanControl()) return monitorDenied();
+    const stopped = await monitorService.stop("面板停止 Monitor");
+    monitorAccess.release(monitorSession);
+    return ok({ monitor: { status: stopped } });
   }
   if (path === WEB_API_PREFIX + "/monitor/clear") {
+    if (!monitorCanControl()) return monitorDenied();
     return ok({ monitor: { status: monitorService.clear() } });
   }
   if (path === WEB_API_PREFIX + "/monitor/writes") {
     return ok({ writes: monitorService.writes() });
   }
   if (path === WEB_API_PREFIX + "/monitor/write") {
+    if (!monitorCanControl()) return monitorDenied();
     const variable = typeof parsed.value["variable"] === "string" ? parsed.value["variable"].trim() : "";
     if (variable === "") return fail(400, "缺少写入变量名");
     if (!Object.prototype.hasOwnProperty.call(parsed.value, "value")) return fail(400, "缺少写入值");
@@ -1928,16 +1943,40 @@ export async function handleWebApi(input: {
     });
     return ok({ probeTest: result });
   }
+  if (path === WEB_API_PREFIX + "/monitor/targets") {
+    const requested = typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"] : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
+    const configFile = typeof parsed.value["configFile"] === "string" ? parsed.value["configFile"].trim() : "";
+    const elfPath = typeof parsed.value["elfPath"] === "string" ? parsed.value["elfPath"].trim() : "";
+    let adapterSpeed: number | undefined;
+    if (parsed.value["adapterSpeed"] !== undefined && parsed.value["adapterSpeed"] !== null && parsed.value["adapterSpeed"] !== "") {
+      const rawSpeed = Number(parsed.value["adapterSpeed"]);
+      if (!Number.isFinite(rawSpeed) || rawSpeed <= 0) return fail(400, "adapterSpeed 必须是正数（kHz）");
+      adapterSpeed = rawSpeed;
+    }
+    const result = await monitorService.listTargets({
+      projectDir,
+      variables: [],
+      ...(configFile === "" ? {} : { configFile }),
+      ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
+      ...(elfPath === "" ? {} : { elfPath }),
+    });
+    return ok({ targets: result });
+  }
   if (path === WEB_API_PREFIX + "/monitor/record") {
     return ok({ recording: monitorService.recordingStatus() });
   }
   if (path === WEB_API_PREFIX + "/monitor/record/start") {
+    if (!monitorCanControl()) return monitorDenied();
     monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
     const started = monitorService.startRecording();
     if (!started.ok) return fail(409, started.message);
     return ok({ recording: started.recording, message: started.message });
   }
   if (path === WEB_API_PREFIX + "/monitor/record/stop") {
+    if (!monitorCanControl()) return monitorDenied();
     return ok({ recording: monitorService.stopRecording() });
   }
   if (path === WEB_API_PREFIX + "/monitor/recordings") {

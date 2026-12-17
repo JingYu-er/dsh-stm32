@@ -95,8 +95,17 @@ export interface MonitorConnection {
   /** 可选：快照读取（OpenOCD 后端会短暂 halt 目标、读取后 resume）。缺省回退到 readRegions。 */
   readSnapshotRegions?(regions: readonly MonitorMemoryRegion[], signal?: AbortSignal): Promise<Map<string, Buffer>>;
   writeMemory?(address: number, data: Buffer, signal?: AbortSignal): Promise<void>;
+  /** 可选：列出后端可用目标核（多核/多 AP 选择用）。 */
+  listTargets?(): Promise<MonitorTargetInfo[]>;
   isAlive(): boolean;
   close(): Promise<void>;
+}
+
+export interface MonitorTargetInfo {
+  name: string;
+  /** 目标核的 -ap-num；无法获取时为 null。 */
+  accessPort: number | null;
+  current: boolean;
 }
 
 export interface MonitorOpenContext {

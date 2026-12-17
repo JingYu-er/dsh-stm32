@@ -10,7 +10,7 @@ import { debugSessions } from "../debug-session.js";
 import { tclRoundTrip } from "../probe-session.js";
 import { existsSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import type { MonitorConnection, MonitorMemoryRegion, MonitorOpenContext, MonitorBackend } from "./types.js";
+import type { MonitorConnection, MonitorMemoryRegion, MonitorOpenContext, MonitorBackend, MonitorTargetInfo } from "./types.js";
 
 export const MONITOR_OWNER = "monitor";
 
@@ -125,6 +125,15 @@ export function parseTargetApNumber(reply: string): number | null {
   if (match === null) return null;
   const value = match[1] !== undefined ? Number.parseInt(match[1], 16) : Number.parseInt(match[2] ?? "", 10);
   return Number.isFinite(value) ? value : null;
+}
+
+/** 把 `target names` 与各目标的 `cget -ap-num` 回复整理为可用目标核列表。 */
+export function buildMonitorTargetList(names: readonly string[], probeReplies: readonly string[], current: string): MonitorTargetInfo[] {
+  return names.map((name, index) => ({
+    name,
+    accessPort: parseTargetApNumber(probeReplies[index] ?? ""),
+    current: current !== "" && name === current,
+  }));
 }
 
 export function targetNameForAccessPort(names: readonly string[], accessPort: number): string {
@@ -323,6 +332,19 @@ export const openOcdTclBackend: MonitorBackend = {
           await tclRoundTrip(tclPort, ["resume"], 2_000, signal).catch(() => undefined);
         }
         debugSessions.touch();
+      },
+      async listTargets() {
+        const namesRound = await tclRoundTrip(tclPort, ["target names"], 2_000);
+        if (!namesRound.ok) throw new Error(namesRound.error ?? "读取 OpenOCD 目标核列表失败");
+        const names = parseTargetNames(namesRound.replies[0] ?? "");
+        const currentRound = await tclRoundTrip(tclPort, ["target current"], 2_000);
+        const current = currentRound.ok ? (currentRound.replies[0] ?? "").trim() : "";
+        let replies: string[] = [];
+        if (names.length > 0) {
+          const probes = await tclRoundTrip(tclPort, names.map((name) => name + " cget -ap-num"), 2_000);
+          if (probes.ok) replies = probes.replies;
+        }
+        return buildMonitorTargetList(names, replies, current);
       },
       isAlive(): boolean {
         const status = debugSessions.status();

@@ -2471,3 +2471,13 @@ test("S436：Monitor 流程保存到工程文件（读取/迁移/保存/失败�
   assert.ok(client.includes("flowError"), "流程错误状态");
   assert.ok(client.includes("writeFlow(flowProject, flowRef.current)"), "localStorage 失败兜底");
 });
+
+test("S437：Monitor 多核目标核列表与多会话只读查看界面", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('callApi("POST", "monitor/targets"'), "列出目标核接口");
+  assert.ok(client.includes("列出目标核"), "探针配置列出目标核按钮");
+  assert.ok(client.includes("target.accessPort"), "目标核 AP 编号展示");
+  assert.ok(client.includes("只读查看 · 另一个会话正在控制探针"), "只读查看提示");
+  assert.ok(client.includes("monitor.readOnly === true"), "只读时禁用控制按钮");
+  assert.ok(client.includes("readOnly: access !== null"), "useMonitor 暴露只读标记");
+});

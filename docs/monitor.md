@@ -63,6 +63,8 @@ Monitor 是调试台左侧活动栏里的独立视图，采用类似 LabVIEW / S
 - `POST /monitor/stop`：关闭 monitor 持有的 OpenOCD 会话并释放探针。
 - `POST /monitor/clear`：清空服务端缓冲并让序号归零。
 - `GET /monitor/flow?projectDir=...` / `POST /monitor/flow`：读取/保存工程 `.dsh-stm32/flow.json`；GET 返回 `{exists, migrated, version, document, flow, savedAt}`，POST body `{projectDir, flow}`。文档格式 v2 为 `{version:2, savedAt, flow:{nodes, edges}}`，读取旧版 v1（顶层 `nodes/edges`）时返回 `migrated:true` 并由面板写回 v2；版本高于当前版本时明确拒绝。写入采用临时文件原子替换并保留 `.bak` 备份，文件上限 2 MB、节点 500、连线 2000。
+- `POST /monitor/targets`：`{projectDir, configFile?, elfPath?, adapterSpeed?}`，用临时 OpenOCD 会话列出可用目标核 `{name, accessPort, current}`，查询后立即释放探针。
+- 多会话只读：`/monitor/state` 返回 `access:{role,readOnly,controllerSession,viewerCount}`；首个开始采集的会话成为控制者，其它会话可读取状态/采样/流程，但暂停/继续/停止/写变量/记录等控制接口返回 409，面板显示「只读查看 · 另一个会话正在控制探针」并禁用控制按钮；控制者停止后释放控制权。
 
 ## 会话与互斥
 
@@ -78,6 +80,7 @@ Monitor 是调试台左侧活动栏里的独立视图，采用类似 LabVIEW / S
 - `test/monitor-write-units.test.mjs`：编码/范围校验/写地址限制/OpenOCD 写命令/服务写入记录（W1–W4）。
 - `test/monitor-recording-units.test.mjs`：记录 JSONL 往返/CSV/JSON 导出（R1）、切段与磁盘上限滚动清理（R2）、服务运行中自动写入并收尾（R3）。
 - `test/flow-store-units.test.mjs`：v1→v2 迁移与节点/连线规范化（F1）、未来版本/损坏文档拒绝（F2）、工程文件读写/原子替换/.bak（F3）、旧版工程文件读取迁移标记（F4）。
-- `test/client-debug-units.test.mjs` S424–S436：Monitor 入口、流程侧栏、流程求值器、节点/画布/连线组件、配置节点、触发/快照/多核/连接测试、空白拖拽平移与滚轮缩放、触发面板与触发标记、重连与错误建议、变量写入、记录回放、监视表与仪表盘、撤销/重做与未保存保护、画布操作增强、流程节点扩展求值测试、工程文件保存与迁移界面代码。
+- `test/monitor-access-units.test.mjs`：控制会话唯一性与只读查看（A1）、控制权释放与查看者 TTL（A2）；`test/monitor-units.test.mjs` M9：可用目标核列表（名称/AP/当前目标）。
+- `test/client-debug-units.test.mjs` S424–S437：Monitor 入口、流程侧栏、流程求值器、节点/画布/连线组件、配置节点、触发/快照/多核/连接测试、空白拖拽平移与滚轮缩放、触发面板与触发标记、重连与错误建议、变量写入、记录回放、监视表与仪表盘、撤销/重做与未保存保护、画布操作增强、流程节点扩展求值测试、工程文件保存与迁移界面代码、目标核列表与只读查看界面。
 - harness 内置 Monitor 桩（5 个演示变量、可启动/暂停/停止的合成采样），用于在无硬件环境验证节点添加、连线、示例流程、运行与持久化。
 - 真机验证脚本（临时、不进包）：ST-Link + STM32F103C8T6，选中 `g_work_loops`/`g_led_blink_count`，200 ms 周期下固件继续运行、变量递增，暂停/继续/清空/停止均正常。

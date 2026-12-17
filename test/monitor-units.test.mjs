@@ -9,6 +9,7 @@ import { parseElfSymbolsFromReadelf } from "../lib/engine/monitor/elf-dwarf.js";
 import {
   buildMdbBatches,
   buildMdbCommands,
+  buildMonitorTargetList,
   parseMdbReply,
   parseTargetApNumber,
   parseTargetNames,
@@ -616,4 +617,16 @@ test("M8：多核访问端口 Tcl 回复解析与目标核名称匹配", () => {
   assert.equal(targetNameForAccessPort(["stm32h7x.cpu0", "stm32h7x.cpu1"], 0), "stm32h7x.cpu0");
   assert.equal(targetNameForAccessPort(["stm32h7x.cpu0", "stm32h7x.cpu1"], 1), "stm32h7x.cpu1");
   assert.equal(targetNameForAccessPort(["stm32f1x.cpu"], 0), "stm32f1x.cpu");
+});
+
+test("M9：列出可用目标核（名称/AP/当前目标）", () => {
+  const targets = buildMonitorTargetList(["stm32h7x.cpu0", "stm32h7x.cpu1"], ["0", "1"], "stm32h7x.cpu1");
+  assert.deepEqual(targets, [
+    { name: "stm32h7x.cpu0", accessPort: 0, current: false },
+    { name: "stm32h7x.cpu1", accessPort: 1, current: true },
+  ]);
+  assert.deepEqual(buildMonitorTargetList(["stm32f1x.cpu", "bad"], ["Error: invalid", ""], ""), [
+    { name: "stm32f1x.cpu", accessPort: null, current: false },
+    { name: "bad", accessPort: null, current: false },
+  ]);
 });
