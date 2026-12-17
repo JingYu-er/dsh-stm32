@@ -95,6 +95,16 @@ export function parseMdbReply(reply: string, expectedBytes: number): Buffer | nu
   return Buffer.from(bytes.slice(0, expectedBytes));
 }
 
+/** 按字节生成 OpenOCD 写内存命令；不依赖主机字节序，目标字节序已在编码阶段处理。 */
+export function buildWriteCommands(address: number, data: Buffer): string[] {
+  const commands: string[] = [];
+  for (let index = 0; index < data.length; index += 1) {
+    const value = data[index] ?? 0;
+    commands.push("mwb 0x" + (address + index).toString(16) + " 0x" + value.toString(16).padStart(2, "0"));
+  }
+  return commands;
+}
+
 /** 解析 OpenOCD `target names` 的 Tcl 列表回复（目标名可能带大括号或引号）。 */
 export function parseTargetNames(reply: string): string[] {
   const text = reply.trim().replace(/^\{|\}$/gu, "").trim();
@@ -296,6 +306,24 @@ export const openOcdTclBackend: MonitorBackend = {
       },
       readRegions,
       readSnapshotRegions,
+      async writeMemory(address: number, data: Buffer, signal?: AbortSignal): Promise<void> {
+        if (data.length === 0) return;
+        const halt = await tclRoundTrip(tclPort, ["halt"], 3_000, signal);
+        if (!halt.ok) throw new Error("写入前暂停目标失败" + (halt.error === null ? "" : "（" + halt.error + "）"));
+        try {
+          const commands = buildWriteCommands(address, data);
+          const round = await tclRoundTrip(tclPort, commands, 5_000, signal);
+          if (!round.ok) throw new Error(round.error ?? "Tcl 内存写入失败");
+          for (const reply of round.replies) {
+            if (/error|invalid|failed|cannot|not halted|unknown command/iu.test(reply)) {
+              throw new Error("写入失败：" + reply.trim().slice(0, 160));
+            }
+          }
+        } finally {
+          await tclRoundTrip(tclPort, ["resume"], 2_000, signal).catch(() => undefined);
+        }
+        debugSessions.touch();
+      },
       isAlive(): boolean {
         const status = debugSessions.status();
         return status.active && status.owner === MONITOR_OWNER && status.tclPort > 0;

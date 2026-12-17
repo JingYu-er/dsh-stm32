@@ -21,6 +21,7 @@ import { elfDwarfProvider } from "./elf-dwarf.js";
 import { classifyMonitorError } from "./errors.js";
 import { MONITOR_OWNER, openOcdTclBackend } from "./openocd.js";
 import { getMonitorBackend, getMonitorSymbolProvider, registerMonitorBackend, registerMonitorSymbolProvider } from "./registry.js";
+import { encodeMonitorValue, writeRangeProblem } from "./write.js";
 import type {
   MonitorAcquisitionMode,
   MonitorConnection,
@@ -33,6 +34,9 @@ import type {
   MonitorSymbolImage,
   MonitorTrigger,
   MonitorTriggerMode,
+  MonitorWriteRecord,
+  MonitorWriteRequest,
+  MonitorWriteResult,
 } from "./types.js";
 import type { MonitorErrorCode } from "./errors.js";
 
@@ -85,6 +89,8 @@ interface RuntimeState {
   elfStale: boolean;
   reconnecting: boolean;
   reconnectAttempts: number;
+  writeCount: number;
+  lastWrite: MonitorWriteRecord | null;
   accessPort: number | null;
   targetName: string;
 }
@@ -145,6 +151,8 @@ function runtimeEmpty(projectDir = ""): RuntimeState {
     elfStale: false,
     reconnecting: false,
     reconnectAttempts: 0,
+    writeCount: 0,
+    lastWrite: null,
     accessPort: null,
     targetName: "",
   };
@@ -175,6 +183,8 @@ export class MonitorService {
   private runtime: RuntimeState = runtimeEmpty();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private tickBusy = false;
+  private writeBusy = false;
+  private writeLog: MonitorWriteRecord[] = [];
   private consecutiveErrors = 0;
   private starting: Promise<MonitorStartResult> | null = null;
 
@@ -232,6 +242,8 @@ export class MonitorService {
       elfStale: runtime.elfStale,
       reconnecting: runtime.reconnecting,
       reconnectAttempts: runtime.reconnectAttempts,
+      writeCount: runtime.writeCount,
+      lastWrite: runtime.lastWrite === null ? null : { ...runtime.lastWrite },
       note: runtime.note,
       armed: runtime.armed,
       trigger: runtime.trigger === null ? null : {
@@ -246,7 +258,7 @@ export class MonitorService {
       targetName: runtime.targetName,
       capabilities: {
         nonIntrusive: runtime.mode === "direct",
-        write: false,
+        write: true,
         trigger: true,
         snapshot: true,
         multiCore: true,
@@ -515,6 +527,8 @@ export class MonitorService {
       elfStale: false,
       reconnecting: false,
       reconnectAttempts: 0,
+      writeCount: 0,
+      lastWrite: null,
       accessPort,
       targetName,
     };
@@ -548,6 +562,77 @@ export class MonitorService {
     }
     void this.tick();
     return this.status();
+  }
+
+  writes(): MonitorWriteRecord[] {
+    return this.writeLog.map((record) => ({ ...record }));
+  }
+
+  async writeVariable(request: MonitorWriteRequest): Promise<MonitorWriteResult> {
+    const runtime = this.runtime;
+    const variable = typeof request?.variable === "string" ? request.variable.trim() : "";
+    const symbol = runtime.image.symbols.find((item) => item.id === variable);
+    const valueText = typeof request?.value === "string" ? request.value : String(request?.value ?? "");
+    const at = Date.now();
+    const finish = (ok: boolean, message: string, raw = "", encodedText = valueText): MonitorWriteResult => {
+      const record: MonitorWriteRecord = {
+        at,
+        variable,
+        address: symbol?.addressHex ?? "",
+        value: ok ? encodedText : valueText,
+        raw,
+        ok,
+        message,
+      };
+      this.writeLog.push(record);
+      if (this.writeLog.length > 100) this.writeLog.splice(0, this.writeLog.length - 100);
+      runtime.lastWrite = record;
+      runtime.writeCount += 1;
+      if (!ok) {
+        runtime.lastError = message;
+        const info = classifyMonitorError(message);
+        runtime.errorCode = info.code;
+        runtime.errorLabel = info.label;
+        runtime.errorAdvice = info.advice;
+        runtime.note = "写入失败：" + message + (info.code === "unknown" ? "" : "；建议：" + info.advice);
+      }
+      return { ok, message, record };
+    };
+    if (runtime.state === "idle" || runtime.connection === null) {
+      return finish(false, "Monitor 未运行：先运行流程再写变量");
+    }
+    if (variable === "") return finish(false, "写入变量不能为空");
+    if (symbol === undefined) return finish(false, "变量不在当前 ELF：" + variable);
+    if (symbol.selectable !== true || symbol.scalarKind === undefined) {
+      return finish(false, "变量不是可写的标量类型：" + symbol.name);
+    }
+    const rangeProblem = writeRangeProblem(symbol.address, symbol.size);
+    if (rangeProblem !== "") return finish(false, rangeProblem);
+    const encoded = encodeMonitorValue(symbol, request.value, runtime.image.endian);
+    if (!encoded.ok) return finish(false, encoded.error);
+    if (typeof runtime.connection.writeMemory !== "function") {
+      return finish(false, "当前内存后端不支持写变量");
+    }
+    if (this.writeBusy) return finish(false, "正在写入另一个变量，请稍后重试");
+    this.writeBusy = true;
+    try {
+      while (this.tickBusy) await new Promise((resolve) => setTimeout(resolve, 5));
+      const connection = runtime.connection;
+      if (!this.isActive() || connection === null || typeof connection.writeMemory !== "function") {
+        return finish(false, "Monitor 已停止，写入取消");
+      }
+      await connection.writeMemory(symbol.address, encoded.bytes);
+      runtime.lastError = "";
+      runtime.errorCode = "";
+      runtime.errorLabel = "";
+      runtime.errorAdvice = "";
+      runtime.note = "已写入 " + symbol.name + " = " + encoded.text;
+      return finish(true, "已写入 " + symbol.name + " = " + encoded.text, encoded.raw, encoded.text);
+    } catch (error) {
+      return finish(false, errorMessage(error));
+    } finally {
+      this.writeBusy = false;
+    }
   }
 
   async stop(reason = "Monitor 停止"): Promise<MonitorStatus> {
@@ -661,6 +746,10 @@ export class MonitorService {
   private async tick(): Promise<void> {
     const runtime = this.runtime;
     if (runtime.state !== "running" || runtime.connection === null || this.tickBusy) return;
+    if (this.writeBusy) {
+      this.schedule();
+      return;
+    }
     this.tickBusy = true;
     const started = Date.now();
     try {

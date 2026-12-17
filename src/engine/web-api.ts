@@ -568,6 +568,8 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/monitor/stop",
   WEB_API_PREFIX + "/monitor/clear",
   WEB_API_PREFIX + "/monitor/probe-test",
+  WEB_API_PREFIX + "/monitor/write",
+  WEB_API_PREFIX + "/monitor/writes",
   WEB_API_PREFIX + "/watch-recording",
   WEB_API_PREFIX + "/watch-recording/start",
   WEB_API_PREFIX + "/watch-recording/stop",
@@ -837,9 +839,10 @@ export async function handleWebApi(input: {
     path !== WEB_API_PREFIX + "/status" &&
     path !== WEB_API_PREFIX + "/debug" &&
     path !== WEB_API_PREFIX + "/channels" &&
-    path !== WEB_API_PREFIX + "/monitor/symbols" &&
-    path !== WEB_API_PREFIX + "/monitor/state" &&
-    path !== WEB_API_PREFIX + "/pinout" &&
+  path !== WEB_API_PREFIX + "/monitor/symbols" &&
+  path !== WEB_API_PREFIX + "/monitor/state" &&
+  path !== WEB_API_PREFIX + "/monitor/writes" &&
+  path !== WEB_API_PREFIX + "/pinout" &&
     path !== WEB_API_PREFIX + "/clocks" &&
     path !== WEB_API_PREFIX + "/faults" &&
     path !== WEB_API_PREFIX + "/artifacts" &&
@@ -1865,6 +1868,22 @@ export async function handleWebApi(input: {
   }
   if (path === WEB_API_PREFIX + "/monitor/clear") {
     return ok({ monitor: { status: monitorService.clear() } });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/writes") {
+    return ok({ writes: monitorService.writes() });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/write") {
+    const variable = typeof parsed.value["variable"] === "string" ? parsed.value["variable"].trim() : "";
+    if (variable === "") return fail(400, "缺少写入变量名");
+    if (!Object.prototype.hasOwnProperty.call(parsed.value, "value")) return fail(400, "缺少写入值");
+    monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
+    const rawValue = parsed.value["value"];
+    const value = typeof rawValue === "string" || typeof rawValue === "number" || typeof rawValue === "boolean"
+      ? rawValue
+      : String(rawValue ?? "");
+    const result = await monitorService.writeVariable({ variable, value });
+    if (!result.ok) return fail(409, result.message);
+    return ok({ write: result, monitor: { status: monitorService.status() } });
   }
   if (path === WEB_API_PREFIX + "/monitor/probe-test") {
     const requested = typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"] : "";

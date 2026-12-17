@@ -14,6 +14,7 @@ Monitor 是调试台左侧活动栏里的独立视图，采用类似 LabVIEW / S
 - 触发：上升沿为“前值 < 阈值且当前值 ≥ 阈值”，下降沿为“前值 > 阈值且当前值 ≤ 阈值”，高/低电平为当前值持续 ≥/≤ 阈值并满足保持时间。支持单次/连续触发（连续触发在条件复位后重新等待）、触发超时（0 表示不超时，超时后停止采集）和预触发样本（命中时保留触发前最近 N 个样本，时间 t 为负，触发样本 t=0）。等待触发时界面显示当前变量值；实时曲线用虚线标记触发点。触发变量必须已加入变量组。
 - 快照模式：`direct` 为常规非侵入读取；`snapshot` 在 OpenOCD 后端每次采样时短暂 `halt` 目标、读取后 `resume`，适合需要一致快照的场合。它不复用 CubeMonitor 的 ST Snapshot FW，也不需要 Header 地址。
 - 稳定性：读取失败会自动关闭旧会话并尝试重新打开 OpenOCD 探针会话，成功后继续采集；连续失败会停止并给出错误分类（探针未连接、目标未识别、Tcl 未就绪、ELF 不匹配/已变更、目标停止或低功耗）与建议。运行期间检测到 ELF 文件大小/mtime 变化会停止采样并提示刷新变量。
+- 写变量：运行中的 Monitor 可通过变量检查器写入标量变量（bool/u8/i8/u16/i16/u32/i32/u64/i64/f32/f64），按 ELF 字节序编码；写入前确认，写入时短暂暂停目标并立即恢复，与采样 tick 串行化。只允许写 RAM 范围，Flash/ROM/系统存储与选项字节地址一律拒绝；保留最近 100 次写入记录（含失败），通过 `/monitor/write` 与 `/monitor/writes` 访问。
 - 多核访问端口：探针配置可填 `accessPort`（AP 编号 0–255）或直接填 OpenOCD 目标核名称；目标核名称优先，否则通过 target 的 `-ap-num` 匹配，匹配不到时按 `cpuN` 命名回退，仍找不到会把可用 target 列表报出来。
 - 探针连接测试：属性面板的「测试连接」会起一个临时 OpenOCD 会话验证配置/探针/Tcl/目标核，完成后立即释放；Monitor 正在运行时不可测试。
 
@@ -33,6 +34,7 @@ Monitor 是调试台左侧活动栏里的独立视图，采用类似 LabVIEW / S
 | 连接 | `src/engine/monitor/openocd.ts` | OpenOCD Tcl 后端，一次 `tclRoundTrip` 批量 `mdb` |
 | 采样 | `src/engine/monitor/service.ts` | 轮询、环形缓冲、状态机；与页面无关 |
 | 解码 | `src/engine/monitor/decode.ts` | 按 ELF 字节序解码标量 |
+| 写入 | `src/engine/monitor/write.ts` | 标量范围校验、按字节序编码、可写地址限制 |
 
 新增芯片/工具链时：
 
@@ -66,6 +68,7 @@ Monitor 是调试台左侧活动栏里的独立视图，采用类似 LabVIEW / S
 
 - `test/monitor-units.test.mjs`：解码、mdb 解析与区域合并（M2b）、DWARF 变量表解析与成员展开（M3）、服务状态机/可替换 provider 与 backend（M4）、显式 ELF 路径与探针配置透传（M5）、触发（M6，含电平/保持/超时/连续/预触发）、快照与多核配置透传（M7）、多核 target 解析（M8）。
 - `test/monitor-stability-units.test.mjs`：错误分类（S1）、读取失败自动重连并继续采样（S2）、重连失败停止并给出分类建议（S3）、运行期间 ELF 变更检测（S4）。
-- `test/client-debug-units.test.mjs` S424/S425/S426/S427/S428/S429：Monitor 入口、流程侧栏、流程求值器、节点/画布/连线组件、配置节点、触发/快照/多核/连接测试、空白拖拽平移与滚轮缩放、触发面板与触发标记、重连与错误建议界面代码存在性。
+- `test/monitor-write-units.test.mjs`：编码/范围校验/写地址限制/OpenOCD 写命令/服务写入记录（W1–W4）。
+- `test/client-debug-units.test.mjs` S424/S425/S426/S427/S428/S429/S430：Monitor 入口、流程侧栏、流程求值器、节点/画布/连线组件、配置节点、触发/快照/多核/连接测试、空白拖拽平移与滚轮缩放、触发面板与触发标记、重连与错误建议、变量写入界面代码存在性。
 - harness 内置 Monitor 桩（5 个演示变量、可启动/暂停/停止的合成采样），用于在无硬件环境验证节点添加、连线、示例流程、运行与持久化。
 - 真机验证脚本（临时、不进包）：ST-Link + STM32F103C8T6，选中 `g_work_loops`/`g_led_blink_count`，200 ms 周期下固件继续运行、变量递增，暂停/继续/清空/停止均正常。

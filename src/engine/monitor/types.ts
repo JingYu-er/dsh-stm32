@@ -183,6 +183,8 @@ export interface MonitorStatus {
   reconnecting?: boolean;
   /** 当前连续重连尝试次数。 */
   reconnectAttempts?: number;
+  writeCount?: number;
+  lastWrite?: MonitorWriteRecord | null;
   note: string;
   /** 是否正在等待触发条件（仅在配置了触发时可能为 true）。 */
   armed: boolean;
@@ -226,4 +228,25 @@ export interface MonitorStartResult {
   ok: boolean;
   status: MonitorStatus;
   error: string;
+}
+
+export interface MonitorWriteRequest {
+  variable: string;
+  value: string | number | boolean;
+}
+
+export interface MonitorWriteRecord {
+  at: number;
+  variable: string;
+  address: string;
+  value: string;
+  raw: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface MonitorWriteResult {
+  ok: boolean;
+  message: string;
+  record: MonitorWriteRecord;
 }

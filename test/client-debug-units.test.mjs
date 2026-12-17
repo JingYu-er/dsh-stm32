@@ -2318,3 +2318,13 @@ test("S429：Monitor 界面展示重连中状态与错误分类建议", () => {
   assert.ok(client.includes('"建议：" + monitor.status.errorAdvice'), "错误建议前缀");
   assert.ok(client.includes("monitor.status.note"), "展示后端状态提示");
 });
+
+test("S430：Monitor 变量检查器支持写入变量与确认提示", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('callApi("POST", "monitor/write", { variable, value })'), "调用 monitor/write API");
+  assert.ok(client.includes("writeVariable: writeVariable"), "useMonitor 暴露写入方法");
+  assert.ok(client.includes('"写入变量值"'), "变量写入输入框");
+  assert.ok(client.includes("写入期间会短暂暂停目标并立即恢复"), "写入前确认提示");
+  assert.ok(client.includes("Flash/系统存储拒绝写入"), "写地址限制说明");
+  assert.ok(client.includes("只允许写标量变量与 RAM 地址"), "标量/RAM 提示");
+});

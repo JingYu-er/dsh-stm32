@@ -13,11 +13,12 @@
 - **批量读取优化**：OpenOCD 后端合并连续/重叠内存区域后发送 `mdb`，按原始变量切分返回字节；状态新增平均/最大读取耗时、采样间隔范围与抖动统计，界面状态栏展示。
 - **触发增强**：支持高/低电平触发、单次/连续触发、触发保持时间、触发超时与预触发样本；等待触发时显示当前变量值，状态支持「触发超时」，实时曲线绘制触发点虚线标记。
 - **探针稳定性**：读取失败自动关闭旧会话并重连 OpenOCD 探针；连续失败停止并给出探针/目标/Tcl/ELF/目标停止错误分类与建议；运行期间 ELF 大小或修改时间变化自动停止并提示刷新变量。
+- **写变量**：变量检查器支持写入标量变量（bool/整数/浮点，含 u64/i64），按目标字节序编码；写入前确认，写入时短暂暂停目标并恢复，与采样串行化；拒绝 Flash/系统存储/非 RAM 地址，保留最近 100 次写入记录。
 - **Web API**：新增 `/monitor/symbols`、`/monitor/state`、`/monitor/start`、`/monitor/pause`、`/monitor/resume`、`/monitor/stop`、`/monitor/clear`、`/monitor/probe-test`；`/monitor/start` 增加 `mode`、`trigger`、`accessPort`、`targetName` 字段，`/monitor/symbols` 增加 `elfPath`。
 
 ### 验证
 
-- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1468 fail=0；含 monitor M2b 区域合并、M3 成员展开、M6 触发增强、M7 快照/多核、M8 target 解析、stability S1–S4 与 client S424–S429）。
+- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1473 fail=0；含 monitor M2b 区域合并、M3 成员展开、M6 触发增强、M7 快照/多核、M8 target 解析、stability S1–S4、write W1–W4 与 client S424–S430）。
 - harness 内置 Monitor 桩验证：变量读取 → 实时曲线、阈值判断、变量/常量/数学运算/数值显示手工连线、运行/暂停、示例替换与刷新后流程持久化均通过。
 - 真机（ST-Link + STM32F103C8T6）：探针连接测试成功（target `stm32f1x.cpu`）；ELF 变量表展开 858 个符号（852 个可采样），含 `g_rtt.acID[0]`；快照模式采样时 `g_work_loops`/`g_led_blink_count` 递增，触发模式在阈值穿越后命中并开始记录；`g_work_loops` 在读取时继续运行，快照读取后目标恢复运行。
 - 文件操作与界面验证所用的临时脚本不入库；正式界面/后端改动已通过 harness 重建与包体护栏检查。
