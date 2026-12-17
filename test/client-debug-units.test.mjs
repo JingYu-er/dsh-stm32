@@ -2566,7 +2566,7 @@ test("S442：Monitor 公式与统计节点节点库、默认配置、求值与�
   assert.ok(client.includes('流程内触发「') || client.includes('统计「'), "校验说明存在");
 });
 
-test("S443：Monitor 仪表盘通用控件、多曲线与专用可视化界面", () => {
+test("S443：Monitor 仪表盘通用控件、多曲线与可视化节点", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("function MonitorDashCard(props)"), "仪表盘卡片组件");
   assert.ok(client.includes("MONITOR_DASH_WIDGETS"), "控件类型表");
@@ -2578,10 +2578,57 @@ test("S443：Monitor 仪表盘通用控件、多曲线与专用可视化界面",
   assert.ok(client.includes("function MonitorCurvesView(props)"), "多曲线视图");
   assert.ok(client.includes("MONITOR_CURVE_COLORS"), "多曲线配色");
   assert.ok(client.includes("dsh-stm32:monitor-curves:"), "多曲线配置持久化");
-  assert.ok(client.includes('"多曲线"') && client.includes('"可视化"'), "视图入口按钮");
-  assert.ok(client.includes('"雷达图"') || client.includes("Radar 雷达图"), "Radar 雷达图");
-  assert.ok(client.includes("3D 姿态控件"), "3D 姿态控件");
-  assert.ok(client.includes("Activity 信号活动面板"), "Activity 面板");
+  assert.ok(client.includes('"多曲线"'), "多曲线视图入口");
+  assert.ok(!client.includes('["visual", "可视化"]'), "不再有独立可视化页面");
+  assert.ok(!client.includes("function MonitorVisualsView("), "可视化页面组件已移除");
+  assert.ok(client.includes("radar: {") && client.includes('label: "雷达图"'), "雷达图节点");
+  assert.ok(client.includes("attitude: {") && client.includes('label: "3D 姿态"'), "3D 姿态节点");
+  assert.ok(client.includes("activity: {") && client.includes('label: "信号活动"'), "信号活动节点");
+  assert.ok(client.includes('"graph", "radar", "attitude", "activity"'), "节点库包含可视化节点");
+});
+
+test("S446：Monitor 可视化节点求值（雷达/3D 姿态/信号活动）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 必须在 client.js 里");
+    const end = client.indexOf("\n    }\n", start);
+    assert.ok(end > start, name + " 要有收尾");
+    return client.slice(start, end + 7);
+  };
+  const constStart = client.indexOf("const FLOW_WORLD");
+  const constEnd = client.indexOf("function readMonitorInterval");
+  const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("evaluateFlow")
+    + "; return { evaluateFlow };";
+  const api = new Function(src)();
+  const nodes = [
+    { id: "v", type: "variable", config: { symbolId: "x" } },
+    { id: "c2", type: "constant", config: { value: 20 } },
+    { id: "c3", type: "constant", config: { value: 30 } },
+    { id: "r", type: "radar", config: {} },
+    { id: "a", type: "attitude", config: {} },
+    { id: "act", type: "activity", config: {} },
+  ];
+  const edges = [
+    ["v", "value", "r", "v1"], ["c2", "value", "r", "v2"], ["c3", "value", "r", "v3"],
+    ["v", "value", "a", "roll"], ["c2", "value", "a", "pitch"], ["c3", "value", "a", "yaw"],
+    ["v", "value", "act", "in"],
+  ].map(([fromNode, fromPort, toNode, toPort], index) => ({
+    id: "e" + index, from: { nodeId: fromNode, port: fromPort }, to: { nodeId: toNode, port: toPort },
+  }));
+  const samples = [1, 2, 2].map((x, index) => ({
+    seq: index + 1, t: index * 100, at: 1000 + index * 100,
+    values: { x: { ok: true, value: x, text: String(x), raw: "0x0" + x } },
+  }));
+  const out = api.evaluateFlow({ nodes, edges }, samples, { symbols: [{ id: "x", name: "x", selectable: true }] });
+  assert.equal(out.values.r.ok, true);
+  assert.equal(out.values.r.value.axes.length, 3, "雷达图收集 3 个轴");
+  assert.equal(out.values.r.value.axes[0].label, "x", "雷达轴显示上游变量名");
+  assert.equal(out.values.r.value.axes[0].ratio, 1, "雷达按输入历史量程归一化");
+  assert.deepEqual(out.values.a.value, { roll: 2, pitch: 20, yaw: 30 }, "3D 姿态输出三轴值");
+  assert.deepEqual(out.values.act.value.values, [1, 2, 2], "信号活动保留最近 40 样本");
+  assert.equal(out.values.act.value.changes, 1, "信号活动统计相邻跳变次数");
+  assert.ok(client.includes("node.type === \"radar\"") && client.includes("node.type === \"attitude\"") && client.includes("node.type === \"activity\""), "节点卡片有专用预览");
 });
 
 test("S444：Monitor 实时曲线配置与 ELF 位域/附加符号提供器前端入口", () => {
