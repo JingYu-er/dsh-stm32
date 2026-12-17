@@ -6412,7 +6412,24 @@ function ensureDebugStyleTag() {
     function ProbeCard(props) {
       const state = useProbeInfo(30_000);
       const [showDetail, setShowDetail] = useState(false);
+      const [selecting, setSelecting] = useState(false);
+      const [selectError, setSelectError] = useState("");
       const info = state.info;
+      const selection = info?.selection ?? { mode: "auto", key: "", label: "", selectedKey: "", error: "" };
+      const probes = Array.isArray(info?.probes) ? info.probes : [];
+      const chooseProbe = async (event) => {
+        const key = String(event.target.value ?? "");
+        const picked = probes.find((item) => item.key === key);
+        setSelecting(true);
+        setSelectError("");
+        const result = await callApi("POST", "probe-select", { key: key, label: picked ? String(picked.label ?? "") : "" });
+        if (!result.ok) {
+          setSelectError(result.error || "保存探针选择失败");
+        } else {
+          state.reload();
+        }
+        setSelecting(false);
+      };
       const line = (label, value) =>
         e(
           "div",
@@ -6431,6 +6448,8 @@ function ensureDebugStyleTag() {
                   { style: { fontSize: "12px", opacity: 0.75 } },
                   "没看到 SWD 探针（ST-LINK / J-Link / CMSIS-DAP / DAPLink）。" + (info.others.length > 0 ? "其它 USB 设备：" + info.others.slice(0, 3).join("、") : ""),
                 )
+              : info.probe === null || info.probe === undefined
+                ? e("div", { style: { fontSize: "12px", color: "var(--d32-warn)" } }, info.selection?.error || "当前选择的探针不可用，请重新选择或改为自动选择。")
               : (() => {
                   // 面板是给人看的：默认只留「是什么、哪一只、插在哪」，VID/PID 与 interface 折叠。
                   const raw = String(info.probe.label);
@@ -6467,6 +6486,38 @@ function ensureDebugStyleTag() {
           e("span", { style: { flex: "1 1 auto" } }),
           e("button", { type: "button", onClick: state.reload, style: debugStyles.button }, "刷新"),
         ),
+        e(
+          "div",
+          { style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "12px" } },
+          e("label", { htmlFor: "dsh-stm32-probe-select", style: { flex: "0 0 64px", opacity: 0.65 } }, "探针选择"),
+          e(
+            "select",
+            {
+              id: "dsh-stm32-probe-select",
+              value: selection.key,
+              disabled: selecting || info === null,
+              onChange: chooseProbe,
+              style: Object.assign({}, debugStyles.input, { flex: "1 1 auto", minWidth: 0, width: "100%" }),
+              title: "所有烧录、调试、寄存器和 Monitor 操作都使用这里选择的探针",
+            },
+            e("option", { value: "" }, "自动选择" + (selection.mode === "auto" && selection.selectedKey !== "" ? "（当前：" + (info?.probe?.label ?? selection.selectedKey) + "）" : "")),
+            selection.key !== "" && !probes.some((probe) => probe.key === selection.key)
+              ? e("option", { value: selection.key }, (selection.label || selection.key) + "（不在线）")
+              : null,
+            probes.map((probe, index) =>
+              e(
+                "option",
+                { key: probe.key ?? "probe-" + index, value: probe.key ?? "" },
+                (probe.label ?? "探针") + (probe.serial ? " · " + probe.serial : probe.location ? " · " + probe.location : ""),
+              ),
+            ),
+          ),
+        ),
+        selection.key !== "" && selection.error !== ""
+          ? e("div", { style: { fontSize: "12px", color: "var(--d32-warn)" } }, selection.error)
+          : null,
+        selecting ? e("div", { style: { fontSize: "12px", opacity: 0.7 } }, "保存探针选择…") : null,
+        selectError !== "" ? e("div", { style: { fontSize: "12px", color: "var(--d32-err)" } }, selectError) : null,
         body,
       );
     }

@@ -158,6 +158,17 @@ test("rewriteOpenOcdInterface：J-Link 缺 transport 时补 swd；无 interface 
   assert.equal(unchanged.text, "# 手写 adapter driver cmsis-dap\ntransport select swd\n");
 });
 
+test("rewriteOpenOcdInterface：带序列号时写入 adapter serial，保留在 interface 之后", () => {
+  const source = "source [find interface/cmsis-dap.cfg]\ntransport select swd\nsource [find target/stm32f1x.cfg]\n";
+  const rewritten = rewriteOpenOcdInterface(source, "interface/stlink-dap.cfg", "01740164505600143638414E");
+  assert.equal(rewritten.rewritten, true);
+  assert.ok(rewritten.text.includes('adapter serial "01740164505600143638414E"'));
+  const indexInterface = rewritten.text.indexOf("source [find interface/stlink-dap.cfg]");
+  const indexSerial = rewritten.text.indexOf("adapter serial");
+  const indexTarget = rewritten.text.indexOf("source [find target/stm32f1x.cfg]");
+  assert.ok(indexInterface < indexSerial && indexSerial < indexTarget, rewritten.text);
+});
+
 test("prepareProjectOpenOcdConfig：写运行时副本且不改工程原文件", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oc-runtime-"));
   const cfg = path.join(dir, "openocd.cfg");

@@ -13,8 +13,8 @@ import { chooseOpenocdTarget, readProjectFamily } from "../data/family.js";
 import { describeSearchScope, resolveSearchConfig } from "../data/search-roots.js";
 import type { SearchConfig } from "../data/search-roots.js";
 import type { SubprocessService } from "../types.js";
-import { liveProbeChoice, usbDiagnosis } from "./doctor.js";
-import { prepareProjectOpenOcdConfig } from "./openocd-config.js";
+import { liveProbeChoice, probeSelectorFor, usbDiagnosis } from "./doctor.js";
+import { adapterSerialArgs, prepareProjectOpenOcdConfig } from "./openocd-config.js";
 import { cubeProgrammerBackendNote, findCubeProgrammerCli, runCubeProgrammerFlash } from "./cube-programmer.js";
 import { classifyProbeFailure, makeProbeError, probeMissingLines, usbNoteFor } from "./probe-error.js";
 import type { ProbeError } from "./probe-error.js";
@@ -414,12 +414,20 @@ async function runOpenocdFlash(subprocess: SubprocessService, request: FlashRequ
   const configs: string[] = [];
   const projectConfig = findProjectConfig(projectDir, request.configFile);
   let preparedProjectConfig = projectConfig;
+  const live = request.interfaceConfig === undefined ? await liveProbeChoice(subprocess, request.signal) : null;
+  if (live !== null && live.selectionError !== "") {
+    return {
+      ok: false, projectDir, elfPath, elfSize, command: "", args: [], configs: [],
+      durationMs: Date.now() - startedAt, programmed: false, verified: false, probeError: null,
+      errors: [live.selectionError], message: "没烧：" + live.selectionError, logTail: "", notes,
+    };
+  }
+  let pendingSerial = "";
   if (projectConfig !== null) {
-    const live = await liveProbeChoice(subprocess, request.signal);
-    const interfaceConfig = live.swdProbes.length > 0 ? live.cfg : "";
+    const interfaceConfig = live !== null && live.swdProbes.length > 0 ? live.cfg : "";
     const prepared = interfaceConfig === ""
       ? { path: projectConfig, note: "", interfaceConfig: "" }
-      : prepareProjectOpenOcdConfig(projectDir, projectConfig, interfaceConfig);
+      : prepareProjectOpenOcdConfig(projectDir, projectConfig, interfaceConfig, live?.adapterSerial ?? "");
     preparedProjectConfig = prepared.path;
     if (prepared.note !== "") notes.push(prepared.note);
     configs.push(toOpenOcdPath(prepared.path));
@@ -438,7 +446,11 @@ async function runOpenocdFlash(subprocess: SubprocessService, request: FlashRequ
         notes,
       };
     }
-    configs.push(request.interfaceConfig ?? ifaceOverride ?? "interface/cmsis-dap.cfg", request.targetConfig ?? choice.targetConfig);
+    configs.push(
+      request.interfaceConfig ?? ifaceOverride ?? (live !== null && live.swdProbes.length > 0 ? live.cfg : "interface/cmsis-dap.cfg"),
+      request.targetConfig ?? choice.targetConfig,
+    );
+    pendingSerial = live?.adapterSerial ?? "";
     notes.push("工程里没有 openocd 配置文件，回退到 " + configs.join(" + "));
     if (family !== null) notes.push("芯片族按 .ioc 判定：" + family.id + "（内核 " + family.core + "）");
     if (choice.note !== "") notes.push(choice.note);
@@ -463,6 +475,7 @@ async function runOpenocdFlash(subprocess: SubprocessService, request: FlashRequ
     } else if (/jlink/iu.test(cfg)) {
       args.push("-c", "transport select swd");
     }
+    if (i === 0) args.push(...adapterSerialArgs(pendingSerial));
   }
   if (request.adapterSpeed !== undefined) args.push("-c", "adapter speed " + String(request.adapterSpeed));
   args.push("-c", buildProgramCommand(elfPath, { reset: request.runAfterReset !== false }));
@@ -554,6 +567,7 @@ async function runProbeRsFlash(
   const args = buildProbeRsDownloadArgs({
     binary: preflight.binary, chip: preflight.chip, elfPath,
     ...(request.runAfterReset === undefined ? {} : { runAfterReset: request.runAfterReset }),
+    ...(preflight.probeSelector === "" ? {} : { probeSelector: preflight.probeSelector }),
   });
   const command = args.map(quoteForDisplay).join(" ");
   request.onProgress?.("烧录（probe-rs）：" + command);
@@ -625,9 +639,16 @@ export async function runFlash(subprocess: SubprocessService, request: FlashRequ
     // 先过 SWD 守卫与 .elf 解析：守卫失败要直接报，不能因为换后端就放行。
     const guardTarget = prepareFlashTarget(resolve(request.projectDir), request, Date.now());
     if (!guardTarget.ok) return guardTarget.report;
-    const preflight = await probeRsPreflight(request.projectDir);
     const live = await liveProbeChoice(subprocess, request.signal);
     liveChoice = live;
+    if (live.selectionError !== "") {
+      return {
+        ok: false, projectDir: resolve(request.projectDir), elfPath: guardTarget.elfPath, elfSize: guardTarget.elfSize,
+        command: "", args: [], configs: [], durationMs: 0, programmed: false, verified: false, probeError: null,
+        errors: [live.selectionError], message: "没烧：" + live.selectionError, logTail: "", notes: [],
+      };
+    }
+    const preflight = await probeRsPreflight(request.projectDir, probeSelectorFor(live.selectedProbe));
     const liveDap = live.swdProbes.some((probe) => probe.kind === "cmsis-dap" || probe.kind === "daplink");
     if (preflight.ok && (backend === "probe-rs" || (preflight.dapLink && liveDap))) {
       return runProbeRsFlash(subprocess, request, preflight);
@@ -653,6 +674,13 @@ export async function runFlash(subprocess: SubprocessService, request: FlashRequ
   if (request.interfaceConfig === undefined || backend === "cubeprogrammer") {
     const live = liveChoice ?? await liveProbeChoice(subprocess, request.signal);
     liveChoice = live;
+    if (live.selectionError !== "") {
+      return {
+        ok: false, projectDir: resolve(request.projectDir), elfPath: "", elfSize: 0, command: "", args: [], configs: [],
+        durationMs: 0, programmed: false, verified: false, probeError: null,
+        errors: [live.selectionError], message: "没烧：" + live.selectionError, logTail: "", notes: [],
+      };
+    }
     sawStLink = live.swdProbes.some((p) => p.kind === "st-link");
     sawDapFamily = live.swdProbes.some((p) => p.kind === "cmsis-dap" || p.kind === "daplink");
     sawJlink = live.swdProbes.some((p) => p.kind === "jlink");

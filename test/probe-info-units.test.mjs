@@ -5,8 +5,12 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 import { parseProbeInstances, probeInfoFromText, readProbeInfo } from "../lib/engine/probe-info.js";
+import { readProbeSelection, writeProbeSelection } from "../lib/data/probe-selection.js";
 
 const PNPUTIL_DAPLINK = [
   "Instance ID:                USB\\VID_C251&PID_F001\\0000000001A8",
@@ -118,4 +122,37 @@ test("readProbeInfo：正常输出原样转成报告", async () => {
   const info = await readProbeInfo({ subprocess: fakeSubprocess({ text: PNPUTIL_DAPLINK }) });
   assert.equal(info.present, true);
   assert.equal(info.probe?.vid, "c251");
+});
+
+test("probeInfoFromText：两个同型号 ST-Link 分别列出，按 key 精确选中", () => {
+  const text = [
+    "Instance ID: USB\\VID_0483&PID_3752\\01740164505600143638414E",
+    "Instance ID: USB\\VID_0483&PID_3752\\01750164505600143638414F",
+  ].join("\n");
+  const auto = probeInfoFromText(text);
+  assert.equal(auto.present, true);
+  assert.equal(auto.probes.length, 2, JSON.stringify(auto.probes));
+  assert.notEqual(auto.probes[0].key, auto.probes[1].key);
+  assert.equal(auto.selection.mode, "auto");
+  const selected = probeInfoFromText(text, auto.probes[1].key);
+  assert.equal(selected.selection.mode, "manual");
+  assert.equal(selected.probe?.serial, "01750164505600143638414F");
+  assert.equal(selected.interfaceCfg, "interface/stlink-dap.cfg");
+  const missing = probeInfoFromText(text, "st-link:NOT-ONLINE");
+  assert.equal(missing.probe, null);
+  assert.match(missing.selection.error, /不在线/u);
+});
+
+test("probeSelection 配置：写入手动选择、切换自动、坏文件按自动处理", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "probe-sel-"));
+  const env = { DSH_STM32_PROBE_SELECTION: path.join(dir, "probe-selection.json") };
+  assert.equal(readProbeSelection(env).key, "");
+  assert.equal(writeProbeSelection({ key: "st-link:ABC", label: "ST-Link" }, env).ok, true);
+  const saved = readProbeSelection(env);
+  assert.equal(saved.key, "st-link:ABC");
+  assert.equal(saved.label, "ST-Link");
+  assert.equal(writeProbeSelection({ key: "", label: "" }, env).ok, true);
+  assert.equal(readProbeSelection(env).key, "");
+  fs.writeFileSync(env.DSH_STM32_PROBE_SELECTION, "{bad", "utf8");
+  assert.equal(readProbeSelection(env).key, "");
 });

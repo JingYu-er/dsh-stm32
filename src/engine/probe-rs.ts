@@ -74,6 +74,7 @@ export interface ProbeRsPreflight {
   cpn: string;
   probeText: string;
   dapLink: boolean;
+  probeSelector: string;
 }
 
 interface ChipListCache {
@@ -149,6 +150,7 @@ export function buildProbeRsGdbArgs(options: {
   elfPath?: string;
   reset?: "none" | "halt" | "run";
   adapterSpeed?: number;
+  probeSelector?: string;
 }): string[] {
   const argv = [
     options.binary, "gdb", "--chip", options.chip, "--protocol", "swd", "--non-interactive",
@@ -156,6 +158,7 @@ export function buildProbeRsGdbArgs(options: {
   ];
   if (options.reset !== "none") argv.push("--reset-halt");
   if (options.adapterSpeed !== undefined) argv.push("--speed", String(options.adapterSpeed));
+  if (options.probeSelector !== undefined && options.probeSelector !== "") argv.push("--probe", options.probeSelector);
   if (options.elfPath !== undefined && options.elfPath !== "") argv.push(options.elfPath);
   return argv;
 }
@@ -166,27 +169,36 @@ export function buildProbeRsDownloadArgs(options: {
   chip: string;
   elfPath: string;
   runAfterReset?: boolean;
+  probeSelector?: string;
 }): string[] {
   const argv = [
     options.binary, "download", "--chip", options.chip, "--protocol", "swd", "--non-interactive", "--verify",
   ];
   if (options.runAfterReset !== false) argv.push("--reset");
+  if (options.probeSelector !== undefined && options.probeSelector !== "") argv.push("--probe", options.probeSelector);
   argv.push(options.elfPath);
   return argv;
 }
 
 /** 预检：能跑、有芯片名、有探针；auto 只把 CMSIS-DAP/DAPLink 当本轮的 probe-rs 主路径。 */
-export async function probeRsPreflight(projectDir: string): Promise<ProbeRsPreflight> {
+export async function probeRsPreflight(projectDir: string, probeSelector = ""): Promise<ProbeRsPreflight> {
   const availability = await probeRsAvailability();
-  const empty = { ok: false, binary: availability.binary, version: availability.version, chip: "", cpn: "", probeText: "", dapLink: false };
+  const empty = { ok: false, binary: availability.binary, version: availability.version, chip: "", cpn: "", probeText: "", dapLink: false, probeSelector };
   if (!availability.available) return { ...empty, reason: "未安装 probe-rs（DSH_STM32_PROBE_RS 或 %LOCALAPPDATA%/dsh-stm32/bin/probe-rs.exe）" };
   const chip = resolveProbeRsChip(projectDir, availability.binary);
   if (!chip.ok) return { ...empty, cpn: chip.cpn, reason: chip.reason };
   const probes = probeRsList(availability.binary);
   if (probes.count === 0) return { ...empty, chip: chip.chip, cpn: chip.cpn, probeText: probes.text.trim(), reason: "probe-rs 没有发现探针" };
+  if (probeSelector !== "") {
+    const parts = probeSelector.split(":");
+    const serial = parts.length >= 3 ? parts[2] ?? "" : "";
+    if (serial !== "" && !probes.text.toLowerCase().includes(serial.toLowerCase())) {
+      return { ...empty, chip: chip.chip, cpn: chip.cpn, probeText: probes.text.trim(), reason: "probe-rs 没有发现所选探针（序列号 " + serial + "）" };
+    }
+  }
   return {
     ok: true, reason: "", binary: availability.binary, version: availability.version,
-    chip: chip.chip, cpn: chip.cpn, probeText: probes.text.trim(), dapLink: probes.dapLink,
+    chip: chip.chip, cpn: chip.cpn, probeText: probes.text.trim(), dapLink: probes.dapLink, probeSelector,
   };
 }
 
@@ -195,7 +207,7 @@ export function probeRsStatus(): ProbeRsState & { versionNote: string } {
 }
 
 /** 起 `probe-rs attach`，把 stdout 按行推进波形总线（source=rtt）。 */
-export async function startProbeRsRtt(options: { chip: string; elf?: string; projectDir?: string }): Promise<ProbeRsState> {
+export async function startProbeRsRtt(options: { chip: string; elf?: string; projectDir?: string; probeSelector?: string }): Promise<ProbeRsState> {
   if (state.active) stopProbeRsRtt();
   const chip = String(options.chip ?? "").trim();
   const elf = String(options.elf ?? "").trim() !== "" ? String(options.elf) : options.projectDir ? findElf(String(options.projectDir)) : "";
@@ -215,7 +227,10 @@ export async function startProbeRsRtt(options: { chip: string; elf?: string; pro
   state.lines = 0;
   state.error = "";
   state.startedAt = Date.now();
-  child = spawn(resolveProbeRsBinary(), ["attach", "--chip", chip, "--scan-region", "ram", elf], { windowsHide: true });
+  const attachArgs = ["attach", "--chip", chip, "--scan-region", "ram"];
+  if (options.probeSelector !== undefined && options.probeSelector !== "") attachArgs.push("--probe", options.probeSelector);
+  attachArgs.push(elf);
+  child = spawn(resolveProbeRsBinary(), attachArgs, { windowsHide: true });
   state.pid = child.pid ?? 0;
   let carry = "";
   const onData = (chunk: Buffer) => {

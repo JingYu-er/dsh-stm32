@@ -243,9 +243,10 @@ test("handleWebApi：探测与安装计划的入参校验在动手之前", async
   assert.match(String(badPkg.body.error), /不能以 - 开头/u);
 });
 
-test("WEB_API_PATHS：一百零八条路由都在前缀下，且没有重复", () => {
-  assert.equal(WEB_API_PATHS.length, 108);
-  assert.equal(new Set(WEB_API_PATHS).size, 108);
+test("WEB_API_PATHS：一百零九条路由都在前缀下，且没有重复", () => {
+  assert.equal(WEB_API_PATHS.length, 109);
+  assert.equal(new Set(WEB_API_PATHS).size, 109);
+  assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/probe-select"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/schematic/review"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/debug/session"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/debug/eval"), true);
@@ -1590,6 +1591,45 @@ test("GET /probe-info：读 pnputil 的 USB 枚举，认不出探针时不报错
   assert.equal(result.body.probeInfo.present, true);
   assert.equal(result.body.probeInfo.probe.kind, "daplink");
   assert.equal(result.body.probeInfo.interfaceCfg, "interface/cmsis-dap.cfg");
+});
+
+test("POST /probe-select：写入手动选择并返回选中探针，可切回自动", async () => {
+  const text = [
+    "Instance ID: USB\\VID_0483&PID_3752\\01740164505600143638414E",
+    "Instance ID: USB\\VID_0483&PID_3752\\01750164505600143638414F",
+  ].join("\n");
+  const subprocess = {
+    resolveExecutable: (name) => name,
+    spawn() {
+      return {
+        collected: {
+          stdout: { readFrom: () => ({ text, nextOffset: text.length }) },
+          stderr: { readFrom: () => ({ text: "", nextOffset: 0 }) },
+        },
+        done: Promise.resolve({ exitCode: 0, signal: null }),
+        terminate() {},
+        waitForExit: () => Promise.resolve({ exitCode: 0, signal: null }),
+      };
+    },
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-web-probe-sel-"));
+  const env = { DSH_STM32_PROBE_SELECTION: path.join(dir, "probe-selection.json") };
+  const picked = await handleWebApi({
+    method: "POST", path: WEB_API_PREFIX + "/probe-select", query: {},
+    body: JSON.stringify({ key: "st-link:01750164505600143638414F", label: "ST-Link 2" }),
+    deps: { subprocess, env },
+  });
+  assert.equal(picked.status, 200);
+  assert.equal(picked.body.probeInfo.selection.mode, "manual");
+  assert.equal(picked.body.probeInfo.probe.serial, "01750164505600143638414F");
+  const auto = await handleWebApi({
+    method: "POST", path: WEB_API_PREFIX + "/probe-select", query: {},
+    body: JSON.stringify({ key: "" }),
+    deps: { subprocess, env },
+  });
+  assert.equal(auto.status, 200);
+  assert.equal(auto.body.probeInfo.selection.mode, "auto");
+  assert.equal(auto.body.probeInfo.probe.serial, "01740164505600143638414E");
 });
 
 test("POST /interrupts/priority：改一路优先级、写前备份，非法值回 409", async () => {

@@ -20,11 +20,17 @@ export interface PreparedOpenOcdConfig {
   interfaceConfig: string;
 }
 
+/** 作为 OpenOCD 命令行参数追加探针序列号（工程配置里则由 rewrite 写入）。 */
+export function adapterSerialArgs(serial: string): string[] {
+  const value = serial.trim().replace(/"/gu, "");
+  return value === "" ? [] : ["-c", "adapter serial \"" + value + "\""];
+}
+
 /**
  * 把配置文本中的 interface source 行替换成指定接口。
  * 只处理 `source [find interface/...]`；找不到这行时保持原文不动，避免误改手写配置。
  */
-export function rewriteOpenOcdInterface(text: string, interfaceConfig: string): { text: string; rewritten: boolean } {
+export function rewriteOpenOcdInterface(text: string, interfaceConfig: string, adapterSerial = ""): { text: string; rewritten: boolean } {
   const iface = interfaceConfig.trim();
   if (iface === "") return { text, rewritten: false };
   const interfaceLine = /^[ \t]*source[ \t]+\[find[ \t]+interface\/[^\]\r\n]+\][^\r\n]*$/mu;
@@ -46,9 +52,15 @@ export function rewriteOpenOcdInterface(text: string, interfaceConfig: string): 
     if (/^[ \t]*transport[ \t]+select[ \t]+/u.test(line)) hasTransport = true;
   }
   if (!replaced) return { text, rewritten: false };
-  if (/jlink/iu.test(iface) && !hasTransport) {
-    const index = lines.findIndex((line) => line.includes("source [find " + iface + "]"));
-    if (index >= 0) lines.splice(index + 1, 0, "transport select swd");
+  const index = lines.findIndex((line) => line.includes("source [find " + iface + "]"));
+  if (/jlink/iu.test(iface) && !hasTransport && index >= 0) {
+    lines.splice(index + 1, 0, "transport select swd");
+  }
+  const serial = adapterSerial.trim();
+  if (serial !== "") {
+    const serialLine = "adapter serial \"" + serial.replace(/"/gu, "") + "\"";
+    const where = lines.findIndex((line) => line.includes("source [find " + iface + "]"));
+    if (where >= 0) lines.splice(where + 1, 0, serialLine);
   }
   return { text: lines.join("\n"), rewritten: true };
 }
@@ -58,12 +70,13 @@ export function prepareProjectOpenOcdConfig(
   projectDir: string,
   configPath: string,
   interfaceConfig: string,
+  adapterSerial = "",
 ): PreparedOpenOcdConfig {
   const interfaceName = interfaceConfig.trim();
   if (interfaceName === "") return { path: configPath, note: "", interfaceConfig: "" };
   try {
     const original = readFileSync(configPath, "utf8");
-    const rewritten = rewriteOpenOcdInterface(original, interfaceName);
+    const rewritten = rewriteOpenOcdInterface(original, interfaceName, adapterSerial);
     if (!rewritten.rewritten) return { path: configPath, note: "", interfaceConfig: "" };
     const tmpDir = join(projectDir, ".dsh-stm32", "tmp");
     mkdirSync(tmpDir, { recursive: true });
