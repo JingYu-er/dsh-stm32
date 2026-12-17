@@ -17,7 +17,7 @@
 - **自动记录与历史回放**：Monitor 采样自动落盘为 JSONL（含文件头/样本/收尾），单文件 2 MB 切段、最多保留 10 个分段滚动清理；侧栏可浏览记录、游标拖动/播放回放，并导出 CSV（含 raw 字节列）或完整 JSON。
 - **监视表与仪表盘**：Monitor 新增「监视表」（当前值/变化/地址/类型/原始字节）与「仪表盘」（数值卡片/开关/进度条，拖拽排序并按工程保存布局）视图，支持回放数据驱动。
 - **撤销/重做与未保存保护**：流程编辑支持 Ctrl+Z/Ctrl+Y/Ctrl+Shift+Z/Ctrl+S、撤销/重做/保存按钮、最多 60 步历史与连续修改合并；未保存修改显示标记并在刷新/替换/导入/清空前提示保护。
-- **画布操作增强**：Monitor 画布新增缩放/适应/100% 按钮、小地图、Shift 框选多节点、复制粘贴（Ctrl+C/Ctrl+V）、16px 网格吸附、自动整理布局与中键拖拽平移。
+- **画布操作增强**：Monitor 画布新增缩放/适应/100% 按钮、右上角小地图、Shift 框选多节点、复制粘贴（Ctrl+C/Ctrl+V）、拖动过程平滑跟随并松手后 16px 网格吸附、节点右/下/右下边缘缩放并保存宽高、变量列表限高滚动、自动整理布局与中键拖拽平移。
 - **流程节点扩展**：新增线性映射、平滑滤波、上下限判断、取反、选择器、数学函数（sin/cos/abs/clamp）、流程内触发与文本日志显示节点，含配置校验与求值器状态处理。
 - **流程持久化到工程**：Monitor 流程保存到工程 `.dsh-stm32/flow.json`（v2 文档 `{version,savedAt,flow}`），原子写入并保留 `.bak`，读取旧版 v1 顶层 nodes/edges 自动迁移并写回 v2；localStorage 保留为离线兜底，读取/保存失败在底部提示。
 - **多核/多探针扩展**：探针配置可「列出目标核」并直接选择 OpenOCD target（显示 AP 编号与当前目标）；Monitor 增加控制会话互斥，首个开始采集的会话控制探针，其它会话只读查看并显示提示、禁用控制按钮。
@@ -25,7 +25,7 @@
 
 ### 验证
 
-- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1490 fail=0；含 monitor M2b 区域合并、M3 成员展开、M6 触发增强、M7 快照/多核、M8 target 解析、M9 目标核列表、stability S1–S4、write W1–W4、recording R1–R3、flow-store F1–F4、monitor-access A1–A2 与 client S424–S437）。
+- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1491 fail=0；含 monitor M2b 区域合并、M3 成员展开、M6 触发增强、M7 快照/多核、M8 target 解析、M9 目标核列表、stability S1–S4、write W1–W4、recording R1–R3、flow-store F1–F4、monitor-access A1–A2 与 client S424–S438）。
 - harness 内置 Monitor 桩验证：变量读取 → 实时曲线、阈值判断、变量/常量/数学运算/数值显示手工连线、运行/暂停、示例替换与刷新后流程持久化均通过。
 - 真机（ST-Link + STM32F103C8T6）：探针连接测试成功（target `stm32f1x.cpu`）；ELF 变量表展开 858 个符号（852 个可采样），含 `g_rtt.acID[0]`；快照模式采样时 `g_work_loops`/`g_led_blink_count` 递增，触发模式在阈值穿越后命中并开始记录；`g_work_loops` 在读取时继续运行，快照读取后目标恢复运行。
 - 文件操作与界面验证所用的临时脚本不入库；正式界面/后端改动已通过 harness 重建与包体护栏检查。

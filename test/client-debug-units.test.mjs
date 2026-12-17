@@ -2386,7 +2386,7 @@ test("S434：Monitor 画布操作增强（缩放/适应/小地图/框选/复制�
   assert.ok(client.includes("function FlowMiniMap(props)"), "小地图组件");
   assert.ok(client.includes('className: "d32-flow-minimap"'), "小地图容器");
   assert.ok(client.includes("const FLOW_SNAP_GRID = 16;"), "网格吸附尺寸");
-  assert.ok(client.includes("const snapPosition = (value) =>"), "节点位置吸附");
+  assert.ok(client.includes("const finalX = snapGrid === true ? Math.round(latest.x / FLOW_SNAP_GRID)"), "松开后吸附");
   assert.ok(client.includes("const [multiSelected, setMultiSelected] = useState([]);"), "多选状态");
   assert.ok(client.includes("const [marquee, setMarquee] = useState(null);"), "框选矩形状态");
   assert.ok(client.includes('className: "d32-flow-marquee"'), "框选可视框");
@@ -2480,4 +2480,17 @@ test("S437：Monitor 多核目标核列表与多会话只读查看界面", () =>
   assert.ok(client.includes("只读查看 · 另一个会话正在控制探针"), "只读查看提示");
   assert.ok(client.includes("monitor.readOnly === true"), "只读时禁用控制按钮");
   assert.ok(client.includes("readOnly: access !== null"), "useMonitor 暴露只读标记");
+});
+
+test("S438：Monitor 小地图右上角、平滑拖动、变量滚动窗与节点边缘缩放", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('position: "absolute", right: "10px", top: "10px"'), "小地图位于画布右上角");
+  assert.ok(client.includes("d32-monitor-var-scroll"), "变量列表滚动窗口");
+  assert.ok(client.includes(".d32-monitor-var-scroll { max-height: 280px; overflow-y: auto;"), "变量列表限高滚动");
+  assert.ok(client.includes("function flowNodeHeight(node)"), "节点自定义高度");
+  assert.ok(client.includes("onResizeStart: startResize"), "节点缩放回调");
+  assert.ok(client.includes('"data-flow-resize": "e"') && client.includes('"data-flow-resize": "s"') && client.includes('"data-flow-resize": "se"'), "节点右/下/右下缩放手柄");
+  assert.ok(client.includes("节点拖动吸附到 16px 网格") === false);
+  assert.ok(client.includes("flow.updateNode(node.id, latest)"), "拖动中平滑更新（网格仅松手吸附）");
+  assert.ok(client.includes('...(Number.isFinite(Number(source.width)) && Number(source.width) >= 120'), "流程节点保存自定义宽度");
 });

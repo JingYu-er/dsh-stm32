@@ -18,6 +18,8 @@ export interface ProjectFlowNode {
   y: number;
   label?: string;
   config?: Record<string, unknown>;
+  width?: number;
+  height?: number;
 }
 
 export interface ProjectFlowEdge {
@@ -88,6 +90,12 @@ function normalizeFlow(raw: unknown): { flow: ProjectFlow | null; error: string 
       y: Math.round(y),
       label: typeof node["label"] === "string" ? node["label"] : "",
       config: config === null ? {} : config,
+      ...(Number.isFinite(Number(node["width"]))
+        ? { width: Math.min(640, Math.max(120, Math.round(Number(node["width"])))) }
+        : {}),
+      ...(Number.isFinite(Number(node["height"]))
+        ? { height: Math.min(640, Math.max(60, Math.round(Number(node["height"])))) }
+        : {}),
     };
     nodes.push(itemOut);
   }

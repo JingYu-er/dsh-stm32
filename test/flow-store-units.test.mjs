@@ -53,13 +53,15 @@ test("F3：工程文件读写、原子替换与 .bak 备份", () => {
   try {
     const path = projectFlowPath(dir);
     assert.equal(path, join(dir, ".dsh-stm32", "flow.json"));
-    const first = writeProjectFlow(dir, { nodes: [{ id: "n1", type: "constant", x: 1, y: 2, config: { value: 3 } }], edges: [] });
+    const first = writeProjectFlow(dir, { nodes: [{ id: "n1", type: "constant", x: 1, y: 2, config: { value: 3 }, width: 320, height: 180 }], edges: [] });
     assert.equal(first.ok, true);
     assert.equal(existsSync(path), true);
     const loaded = readProjectFlow(dir);
     assert.equal(loaded.exists, true);
     assert.equal(loaded.migrated, false);
     assert.equal(loaded.document.flow.nodes.length, 1);
+    assert.equal(loaded.document.flow.nodes[0].width, 320);
+    assert.equal(loaded.document.flow.nodes[0].height, 180);
 
     const second = writeProjectFlow(dir, { nodes: [{ id: "n2", type: "display", x: 5, y: 6 }], edges: [] });
     assert.equal(second.ok, true);
