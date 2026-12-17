@@ -2278,3 +2278,17 @@ test("S426：Monitor 支持触发、快照、多核访问端口与探针连接�
   assert.ok(client.includes('monitor/probe-test'), "探针连接测试接口");
   assert.ok(client.includes('testProbe: testProbe'), "useMonitor 暴露连接测试");
 });
+
+test("S427：流程画布支持空白拖拽平移与滚轮缩放", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const FLOW_ZOOM_MIN = 0.4;"), "滚轮缩放下限");
+  assert.ok(client.includes("const FLOW_ZOOM_MAX = 2.5;"), "滚轮缩放上限");
+  assert.ok(client.includes("const [view, setView] = useState({ x: 0, y: 0, scale: 1 });"), "画布视图状态");
+  assert.ok(client.includes("const beginPan = (event) =>"), "空白拖拽平移入口");
+  assert.ok(client.includes('node.addEventListener("wheel", onWheel, { passive: false });'), "空白滚轮缩放监听");
+  assert.ok(client.includes('"data-panning": panning ? "1" : "0"'), "平移中状态标记");
+  assert.ok(client.includes('"data-flow-zoom": String(Math.round(view.scale * 100))'), "缩放百分比标记");
+  assert.ok(client.includes('transform: "translate(" + view.x + "px, " + view.y + "px) scale(" + view.scale + ")"'), "画布变换");
+  assert.ok(client.includes("const scale = rect.width > 0 ? rect.width / FLOW_WORLD.width : 1;"), "缩放后的坐标换算");
+  assert.ok(client.includes("(moveEvent.clientX - origin.x) / dragScale"), "缩放后的节点拖拽步长");
+});
