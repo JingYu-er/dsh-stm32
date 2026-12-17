@@ -17690,9 +17690,34 @@ const FLOW_HEADER_H = 28;
         inputs: [{ id: "in", label: "输入", type: "number" }],
         outputs: [],
       },
+      table: {
+        label: "监视表",
+        icon: "table",
+        hint: "以表格显示流程中所有变量的当前值、变化、最小/最大/平均/RMS、地址、类型与原始字节",
+        width: 520,
+        inputs: [],
+        outputs: [],
+      },
+      curves: {
+        label: "多曲线",
+        icon: "graph-line",
+        hint: "连接 1–8 个数值输入，在同一坐标系叠加显示各输入最近 180 样本曲线（共用量程）",
+        width: 280,
+        inputs: [
+          { id: "v1", label: "曲线 1", type: "number", optional: true },
+          { id: "v2", label: "曲线 2", type: "number", optional: true },
+          { id: "v3", label: "曲线 3", type: "number", optional: true },
+          { id: "v4", label: "曲线 4", type: "number", optional: true },
+          { id: "v5", label: "曲线 5", type: "number", optional: true },
+          { id: "v6", label: "曲线 6", type: "number", optional: true },
+          { id: "v7", label: "曲线 7", type: "number", optional: true },
+          { id: "v8", label: "曲线 8", type: "number", optional: true },
+        ],
+        outputs: [],
+      },
     };
     const FLOW_CONFIG_TYPES = ["probe", "elf", "group"];
-    const FLOW_PALETTE_ORDER = ["variable", "constant", "math", "formula", "stats", "func", "map", "filter", "limit", "compare", "invert", "logic", "select", "trigger", "display", "log", "graph", "radar", "attitude", "activity"];
+    const FLOW_PALETTE_ORDER = ["variable", "constant", "math", "formula", "stats", "func", "map", "filter", "limit", "compare", "invert", "logic", "select", "trigger", "display", "log", "graph", "radar", "attitude", "activity", "table", "curves"];
 
     function flowSafeFormula(expression, vars) {
       const source = String(expression ?? "").trim();
@@ -18076,6 +18101,10 @@ const FLOW_HEADER_H = 28;
           const wiredPorts = catalog.inputs.filter((port) => flow.edges.some((edge) => edge.to.nodeId === node.id && edge.to.port === port.id)).length;
           if (wiredPorts < 3) return "雷达图「" + flowNodeTitle(node) + "」至少需要连接 3 个输入（当前 " + String(wiredPorts) + " 个）";
         }
+        if (node.type === "curves") {
+          const wiredPorts = catalog.inputs.filter((port) => flow.edges.some((edge) => edge.to.nodeId === node.id && edge.to.port === port.id)).length;
+          if (wiredPorts < 1) return "多曲线「" + flowNodeTitle(node) + "」至少需要连接 1 个输入";
+        }
       }
       for (const node of flow.nodes) {
         if (node.type === "map") {
@@ -18243,6 +18272,7 @@ const FLOW_HEADER_H = 28;
       const statsState = {};
       const radarState = {};
       const activityState = {};
+      const curvesState = {};
       const list = Array.isArray(samples) ? samples : [];
       let latest = {};
       const getInput = (values, node, portId) => {
@@ -18556,6 +18586,34 @@ const FLOW_HEADER_H = 28;
               }
               output = { ok: true, type: "activity", value: { values: history.slice(), changes: changes, latest: number } };
             }
+          } else if (node.type === "curves") {
+            const catalog = FLOW_CATALOG.curves;
+            const state = curvesState[node.id] ?? {};
+            const series = [];
+            for (const port of catalog.inputs) {
+              const edge = incoming.get(node.id + ":" + port.id);
+              if (edge === undefined) continue;
+              const input = getInput(values, node, port.id);
+              const number = flowAsNumber(input);
+              if (number === null) continue;
+              const history = state[port.id] ?? [];
+              history.push(number);
+              while (history.length > 180) history.shift();
+              state[port.id] = history;
+              const source = nodeById.get(edge.from.nodeId);
+              const sourceSymbol = source !== undefined && source.type === "variable" ? symbolById.get(source.config?.symbolId) : undefined;
+              series.push({
+                port: port.id,
+                label: sourceSymbol !== undefined ? sourceSymbol.name : port.label,
+                values: history.slice(),
+              });
+            }
+            curvesState[node.id] = state;
+            output = series.length === 0
+              ? { ok: false, error: "至少连接 1 个有效输入" }
+              : { ok: true, type: "curves", value: { series: series } };
+          } else if (node.type === "table") {
+            output = { ok: true, type: "table", value: {} };
           } else {
             output = { ok: false, error: "未知节点类型" };
           }
@@ -19448,6 +19506,10 @@ const FLOW_HEADER_H = 28;
         preview = e("div", { className: "d32-flow-node-preview" }, "Roll / Pitch / Yaw · 度");
       } else if (node.type === "activity") {
         preview = e("div", { className: "d32-flow-node-preview" }, "最近 40 样本跳变");
+      } else if (node.type === "table") {
+        preview = e("div", { className: "d32-flow-node-preview" }, "流程全部变量 · 实时统计");
+      } else if (node.type === "curves") {
+        preview = e("div", { className: "d32-flow-node-preview" }, "1–8 路 · 180 样本叠加");
       }
       let valueText = "—";
       if (state !== null && state.ok === true) valueText = flowFormatValue(state.value, state.type);
@@ -19643,6 +19705,64 @@ const FLOW_HEADER_H = 28;
             e("div", { className: "d32-flow-node-preview", style: { padding: "2px 0 0" } },
               "跳变 " + String(state !== null && state.ok === true && state.value !== null && typeof state.value === "object" ? state.value.changes ?? 0 : 0) + " · " + (values.length > 0 ? flowFormatValue(values[values.length - 1], "number") : "—")),
           );
+        }
+      } else if (node.type === "table") {
+        outputView = e(
+          "div",
+          { className: "d32-flow-node-chart", style: { maxHeight: "280px", overflow: "auto" } },
+          e(MonitorTableView, { symbols: Array.isArray(props.symbols) ? props.symbols : [], samples: Array.isArray(props.samples) ? props.samples : [] }),
+        );
+      } else if (node.type === "curves") {
+        if (state !== null && state.ok !== true) {
+          outputView = e("div", { className: "d32-flow-node-value" }, state.error ?? "等待数据…");
+        } else {
+          const series = state !== null && state.ok === true && state.value !== null && typeof state.value === "object" && Array.isArray(state.value.series)
+            ? state.value.series
+            : [];
+          if (series.length === 0) {
+            outputView = e("div", { className: "d32-flow-node-value" }, "至少连接 1 个输入");
+          } else {
+            const allValues = series.flatMap((item) => Array.isArray(item.values) ? item.values : []);
+            const low = allValues.length > 0 ? Math.min(...allValues) : 0;
+            const high = allValues.length > 0 ? Math.max(...allValues) : 1;
+            const span = high > low ? high - low : 1;
+            const maxLen = series.reduce((max, item) => Math.max(max, Array.isArray(item.values) ? item.values.length : 0), 0);
+            const width = 212;
+            const height = 96;
+            outputView = e(
+              "div",
+              { className: "d32-flow-node-chart" },
+              e(
+                "svg",
+                { width, height, viewBox: "0 0 " + width + " " + height, style: { display: "block" }, "aria-label": "多曲线" },
+                e("line", { x1: 0, x2: width, y1: height - 8, y2: height - 8, stroke: "var(--d32-line)", strokeWidth: 1 }),
+                series.map((item, index) => {
+                  const values = Array.isArray(item.values) ? item.values : [];
+                  if (values.length === 0) return null;
+                  const color = MONITOR_CURVE_COLORS[index % MONITOR_CURVE_COLORS.length];
+                  const path = values.map((value, valueIndex) => {
+                    const x = values.length > 1 ? (valueIndex / (values.length - 1)) * width : width / 2;
+                    const y = height - 8 - ((value - low) / span) * (height - 20);
+                    return (valueIndex === 0 ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1);
+                  }).join(" ");
+                  return e("path", { key: "curve-" + item.port, d: path, fill: "none", stroke: color, strokeWidth: 1.5 });
+                }),
+              ),
+              e("div", { className: "d32-flow-node-preview", style: { padding: "2px 0 0" } },
+                series.map((item, index) => {
+                  const values = Array.isArray(item.values) ? item.values : [];
+                  const latest = values.length > 0 ? values[values.length - 1] : null;
+                  const color = MONITOR_CURVE_COLORS[index % MONITOR_CURVE_COLORS.length];
+                  return e("span", { key: "curve-label-" + item.port, style: { color: color } },
+                    item.label + "=" + (latest === null ? "—" : flowFormatValue(latest, "number")));
+                }).reduce((items, item, index) => {
+                  if (index > 0 && items.length > 0) items.push(e("span", { key: "curve-sep-" + index, style: { color: "var(--d32-text-3)" } }, " · "));
+                  items.push(item);
+                  return items;
+                }, []),
+              ),
+            );
+          }
         }
       } else if (node.type !== "variable" && node.type !== "constant" && node.type !== "math" && node.type !== "compare" && node.type !== "logic") {
         outputView = e("div", { className: "d32-flow-node-value" }, valueText);
@@ -20695,7 +20815,7 @@ const FLOW_HEADER_H = 28;
             onChange: (event) => {
               if (typeof props.setViewMode === "function") props.setViewMode(event.target.value);
             },
-        }, [["flow", "流程"], ["table", "监视表"], ["dashboard", "仪表盘"], ["curves", "多曲线"]].map((item) => (
+        }, [["flow", "流程"], ["dashboard", "仪表盘"]].map((item) => (
             e("option", { key: item[0], value: item[0] }, item[1])
           ))),
         ),
@@ -21590,130 +21710,6 @@ const FLOW_HEADER_H = 28;
       );
     }
 
-    function readMonitorViewConfig(prefix, projectDir) {
-      try {
-        const raw = window.localStorage.getItem(prefix + String(projectDir ?? ""));
-        const parsed = raw === null ? {} : JSON.parse(raw);
-        return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-      } catch {
-        return {};
-      }
-    }
-
-    function writeMonitorViewConfig(prefix, projectDir, value) {
-      try { window.localStorage.setItem(prefix + String(projectDir ?? ""), JSON.stringify(value)); } catch { /* 存储不可用时只保持本次会话 */ }
-    }
-
-    function MonitorCurvesView(props) {
-      const symbols = props.symbols;
-      const samples = props.samples;
-      const projectDir = typeof props.projectDir === "string" ? props.projectDir : "";
-      const selectable = symbols.filter((symbol) => symbol.selectable === true);
-      const [config, setConfig] = useState(() => readMonitorViewConfig("dsh-stm32:monitor-curves:", projectDir));
-      const [filter, setFilter] = useState("");
-      const [groupName, setGroupName] = useState("");
-      useEffect(() => {
-        setConfig(readMonitorViewConfig("dsh-stm32:monitor-curves:", projectDir));
-      }, [projectDir]);
-      const update = (patch) => {
-        setConfig((previous) => {
-          const next = Object.assign({}, previous, patch);
-          writeMonitorViewConfig("dsh-stm32:monitor-curves:", projectDir, next);
-          return next;
-        });
-      };
-      const ids = Array.isArray(config.selected) ? config.selected.filter((id) => selectable.some((symbol) => symbol.id === id)) : [];
-      const pinned = Array.isArray(config.pinned) ? config.pinned.filter((id) => selectable.some((symbol) => symbol.id === id)) : [];
-      const active = pinned.concat(ids.filter((id) => pinned.indexOf(id) < 0));
-      const groups = Array.isArray(config.groups) ? config.groups : [];
-      const activeGroup = groups.find((group) => group.name === config.activeGroup);
-      const shown = activeGroup && Array.isArray(activeGroup.ids)
-        ? activeGroup.ids.filter((id) => selectable.some((symbol) => symbol.id === id))
-        : active;
-      const key = filter.trim().toLowerCase();
-      const visible = selectable.filter((symbol) => key === "" || (symbol.name + " " + symbol.typeName + " " + symbol.addressHex).toLowerCase().includes(key));
-      const latest = samples.length > 0 ? samples[samples.length - 1] : null;
-      const list = samples.slice(-180);
-      const series = shown.map((id, index) => {
-        const symbol = symbols.find((item) => item.id === id);
-        return { id: id, name: symbol === undefined ? id : symbol.name, color: MONITOR_CURVE_COLORS[index % MONITOR_CURVE_COLORS.length], values: list.map((sample) => monitorSampleNumber(sample.values?.[id])) };
-      });
-      const allValues = series.flatMap((item) => item.values).filter((value) => value !== null);
-      const low = allValues.length > 0 ? Math.min(...allValues) : 0;
-      const high = allValues.length > 0 ? Math.max(...allValues) : 1;
-      const span = high > low ? high - low : 1;
-      const chartWidth = 620;
-      const chartHeight = 260;
-      const paths = series.map((item) => {
-        const points = item.values.map((value, index) => {
-          if (value === null) return null;
-          const x = item.values.length > 1 ? (index / (item.values.length - 1)) * chartWidth : chartWidth / 2;
-          const y = chartHeight - 8 - ((value - low) / span) * (chartHeight - 20);
-          return [x, y];
-        });
-        let path = "";
-        for (const point of points) {
-          if (point === null) continue;
-          path += (path === "" ? "M" : " L") + point[0].toFixed(1) + " " + point[1].toFixed(1);
-        }
-        return { path: path, color: item.color, name: item.name, current: latest?.values?.[item.id] };
-      });
-      const toggle = (id, checked) => {
-        const next = checked ? (ids.indexOf(id) < 0 ? ids.concat([id]) : ids) : ids.filter((item) => item !== id);
-        update({ selected: next, activeGroup: "" });
-      };
-      const togglePin = (id) => update({ pinned: pinned.indexOf(id) >= 0 ? pinned.filter((item) => item !== id) : pinned.concat([id]), activeGroup: "" });
-      return e(
-        "div",
-        { className: "d32-monitor-curves", style: { flex: "1 1 auto", display: "flex", minHeight: "0", overflow: "hidden" } },
-        e("div", { style: { width: "240px", borderRight: "1px solid var(--d32-line)", padding: "12px", overflow: "auto" } },
-          e("div", { className: "d32-monitor-side-label" }, "多曲线 · 固定变量与分组"),
-          e("input", { type: "search", placeholder: "筛选变量名 / 类型 / 地址", value: filter, onChange: (event) => setFilter(event.target.value), style: { width: "100%", margin: "6px 0" } }),
-          groups.length === 0 ? null : e("div", { style: { display: "flex", gap: "4px", marginBottom: "6px" } },
-            e("select", { value: config.activeGroup ?? "", onChange: (event) => update({ activeGroup: event.target.value }), style: { flex: "1 1 auto", minWidth: "0" } },
-              e("option", { value: "" }, "全部选中变量"),
-              groups.map((group) => e("option", { key: group.name, value: group.name }, group.name + " (" + String((group.ids ?? []).length) + ")")),
-            ),
-            e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: () => update({ groups: groups.filter((group) => group.name !== config.activeGroup), activeGroup: "" }) }, "删除"),
-          ),
-          e("div", { style: { display: "flex", gap: "4px", marginBottom: "8px" } },
-            e("input", { type: "text", placeholder: "分组名称", value: groupName, onChange: (event) => setGroupName(event.target.value), style: { flex: "1 1 auto", minWidth: "0" } }),
-            e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: () => {
-              const name = groupName.trim();
-              if (name === "") return;
-              const next = groups.filter((group) => group.name !== name).concat([{ name: name, ids: ids.slice() }]);
-              setGroupName("");
-              update({ groups: next, activeGroup: name });
-            } }, "保存分组"),
-          ),
-          e("div", { style: { fontSize: "10px", color: "var(--d32-text-3)", marginBottom: "6px" } }, "固定 " + String(pinned.length) + " · 已选 " + String(ids.length) + " · 共 " + String(selectable.length) + " 个可绘制变量"),
-          e("div", { style: { maxHeight: "320px", overflow: "auto" } },
-            visible.slice(0, 200).map((symbol) => e("div", { key: symbol.id, style: { display: "flex", alignItems: "center", gap: "6px", padding: "2px 0" } },
-              e("input", { type: "checkbox", checked: active.indexOf(symbol.id) >= 0 || (activeGroup !== undefined && shown.indexOf(symbol.id) >= 0), onChange: (event) => toggle(symbol.id, event.target.checked) }),
-              e("span", { title: symbol.addressHex + " · " + symbol.typeName, style: { flex: "1 1 auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "11px" } }, symbol.name),
-              e("button", { type: "button", className: "d32-btn", style: Object.assign({}, MONITOR_BUTTON, pinned.indexOf(symbol.id) >= 0 ? { borderColor: "var(--d32-accent)" } : {}), title: "固定/取消固定", onClick: () => togglePin(symbol.id) }, "★"),
-            )),
-          ),
-        ),
-        e("div", { style: { flex: "1 1 auto", minWidth: "0", padding: "12px", overflow: "auto" } },
-          e("div", { className: "d32-monitor-side-label" }, "多变量同图叠加 · 共用量程 " + flowFormatValue(low, "number") + " … " + flowFormatValue(high, "number")),
-          shown.length === 0
-            ? e("div", { className: "d32-flow-hint", style: { padding: "24px 0" } }, "勾选至少一个变量或固定一个常用变量。")
-            : e("svg", { width: "100%", viewBox: "0 0 " + chartWidth + " " + chartHeight, style: { display: "block", maxWidth: "760px", background: "var(--d32-bg)", border: "1px solid var(--d32-line)", marginTop: "8px" }, "aria-label": "多变量曲线图" },
-                [0, 0.25, 0.5, 0.75, 1].map((ratio) => e("line", { key: "grid-" + ratio, x1: 0, x2: chartWidth, y1: 8 + ratio * (chartHeight - 20), y2: 8 + ratio * (chartHeight - 20), stroke: "var(--d32-line)", strokeWidth: 1 })),
-                paths.map((item) => e("path", { key: "curve-" + item.name, d: item.path, fill: "none", stroke: item.color, strokeWidth: 1.6, opacity: 0.95 })),
-              ),
-          shown.length === 0 ? null : e("div", { style: { display: "flex", flexWrap: "wrap", gap: "10px 16px", marginTop: "10px", fontSize: "11px" } },
-            paths.map((item, index) => e("span", { key: "legend-" + shown[index], style: { display: "inline-flex", alignItems: "center", gap: "6px" } },
-              e("span", { style: { width: "10px", height: "10px", background: item.color, display: "inline-block" } }),
-              item.name + " = " + (item.current?.ok === true ? item.current.text : "—"),
-            )),
-          ),
-          e("div", { className: "d32-flow-hint", style: { marginTop: "10px" } }, "选择与分组配置会随工程保存在本机；固定变量始终排在曲线列表最前。当前显示最近 " + String(list.length) + " 个样本。"),
-        ),
-      );
-    }
-
     function MonitorPage(props) {
       const monitor = props.monitor;
       const flow = props.flow;
@@ -22366,12 +22362,8 @@ const FLOW_HEADER_H = 28;
           ),
         ),
         e("input", { type: "file", accept: ".json,application/json", style: { display: "none" }, ref: fileInputRef, onChange: importFlow }),
-        viewMode === "table"
-          ? e(MonitorTableView, { symbols: sourceSymbols, samples: displaySamples })
-          : viewMode === "dashboard"
+        viewMode === "dashboard"
           ? e(MonitorDashboardView, { symbols: sourceSymbols, samples: displaySamples, order: dashOrder, setOrder: setDashOrder, projectDir: dashboardProjectDir, monitor: monitor })
-          : viewMode === "curves"
-          ? e(MonitorCurvesView, { symbols: sourceSymbols, samples: displaySamples, projectDir: dashboardProjectDir })
           : e(
           "div",
           { className: "d32-flow-body" },
@@ -22463,6 +22455,8 @@ const FLOW_HEADER_H = 28;
                 triggerIndex: triggerIndex,
                 symbolById: symbolById,
                 image: displayImage,
+                symbols: sourceSymbols,
+                samples: displaySamples,
                 connectedInputs: connectedInputs,
                 connectedOutputs: connectedOutputs,
                 onSelect: (picked) => {

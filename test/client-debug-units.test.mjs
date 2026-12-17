@@ -2363,7 +2363,9 @@ test("S432：Monitor 监视表与仪表盘视图（含拖拽布局持久化）",
   assert.ok(client.includes("onDragStart") && client.includes("onDrop"), "拖拽事件");
   assert.ok(client.includes("dsh-stm32:monitor-dashboard:"), "按工程保存仪表盘布局");
   assert.ok(client.includes("readMonitorDashboardOrder"), "读取已保存布局");
-  assert.ok(client.includes("MonitorTableView, { symbols: sourceSymbols, samples: displaySamples }"), "视图接入采样");
+  assert.ok(client.includes("table: {") && client.includes('label: "监视表"'), "监视表节点");
+  assert.ok(client.includes("e(MonitorTableView, { symbols: Array.isArray(props.symbols) ? props.symbols : [], samples: Array.isArray(props.samples) ? props.samples : [] })"), "监视表节点接入采样");
+  assert.ok(!client.includes('["table", "监视表"]'), "不再有独立监视表页面");
 });
 
 test("S441：Monitor 监视表增加最小/最大/平均/RMS 统计列", () => {
@@ -2575,16 +2577,16 @@ test("S443：Monitor 仪表盘通用控件、多曲线与可视化节点", () =>
   }
   assert.ok(client.includes('input: "输入框"') && client.includes('button: "按钮"') && client.includes('dropdown: "下拉"') && client.includes('template: "模板"'), "输入/按钮/下拉/模板控件");
   assert.ok(client.includes("monitorDashConfigKey"), "仪表盘控件配置按工程保存");
-  assert.ok(client.includes("function MonitorCurvesView(props)"), "多曲线视图");
+  assert.ok(!client.includes("function MonitorCurvesView("), "多曲线页面组件已移除");
   assert.ok(client.includes("MONITOR_CURVE_COLORS"), "多曲线配色");
-  assert.ok(client.includes("dsh-stm32:monitor-curves:"), "多曲线配置持久化");
-  assert.ok(client.includes('"多曲线"'), "多曲线视图入口");
+  assert.ok(!client.includes('["curves", "多曲线"]'), "不再有独立多曲线页面");
+  assert.ok(client.includes("curves: {") && client.includes('label: "多曲线"'), "多曲线节点");
   assert.ok(!client.includes('["visual", "可视化"]'), "不再有独立可视化页面");
   assert.ok(!client.includes("function MonitorVisualsView("), "可视化页面组件已移除");
   assert.ok(client.includes("radar: {") && client.includes('label: "雷达图"'), "雷达图节点");
   assert.ok(client.includes("attitude: {") && client.includes('label: "3D 姿态"'), "3D 姿态节点");
   assert.ok(client.includes("activity: {") && client.includes('label: "信号活动"'), "信号活动节点");
-  assert.ok(client.includes('"graph", "radar", "attitude", "activity"'), "节点库包含可视化节点");
+  assert.ok(client.includes('"graph", "radar", "attitude", "activity", "table", "curves"'), "节点库包含可视化/监视表/多曲线节点");
 });
 
 test("S446：Monitor 可视化节点求值（雷达/3D 姿态/信号活动）", () => {
@@ -2629,6 +2631,45 @@ test("S446：Monitor 可视化节点求值（雷达/3D 姿态/信号活动）", 
   assert.deepEqual(out.values.act.value.values, [1, 2, 2], "信号活动保留最近 40 样本");
   assert.equal(out.values.act.value.changes, 1, "信号活动统计相邻跳变次数");
   assert.ok(client.includes("node.type === \"radar\"") && client.includes("node.type === \"attitude\"") && client.includes("node.type === \"activity\""), "节点卡片有专用预览");
+});
+
+test("S447：Monitor 多曲线与监视表节点", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("node.type === \"curves\"") && client.includes("node.type === \"table\""), "多曲线/监视表节点分支");
+  assert.ok(client.includes("e(MonitorTableView, { symbols: Array.isArray(props.symbols) ? props.symbols : [], samples: Array.isArray(props.samples) ? props.samples : [] })"), "监视表节点渲染表格");
+  assert.ok(client.includes("至少连接 1 个输入") && client.includes("1–8 路 · 180 样本叠加"), "多曲线节点提示");
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 必须在 client.js 里");
+    const end = client.indexOf("\n    }\n", start);
+    assert.ok(end > start, name + " 要有收尾");
+    return client.slice(start, end + 7);
+  };
+  const constStart = client.indexOf("const FLOW_WORLD");
+  const constEnd = client.indexOf("function readMonitorInterval");
+  const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("evaluateFlow")
+    + "; return { evaluateFlow };";
+  const api = new Function(src)();
+  const nodes = [
+    { id: "v", type: "variable", config: { symbolId: "x" } },
+    { id: "c", type: "constant", config: { value: 5 } },
+    { id: "cur", type: "curves", config: {} },
+    { id: "tab", type: "table", config: {} },
+  ];
+  const edges = [
+    ["v", "value", "cur", "v1"], ["c", "value", "cur", "v2"],
+  ].map(([fromNode, fromPort, toNode, toPort], index) => ({
+    id: "e" + index, from: { nodeId: fromNode, port: fromPort }, to: { nodeId: toNode, port: toPort },
+  }));
+  const samples = [1, 2, 3].map((x, index) => ({
+    seq: index + 1, t: index * 100, at: 1000 + index * 100,
+    values: { x: { ok: true, value: x, text: String(x), raw: "0x0" + x } },
+  }));
+  const out = api.evaluateFlow({ nodes, edges }, samples, { symbols: [{ id: "x", name: "x", selectable: true }] });
+  assert.equal(out.values.cur.value.series.length, 2, "多曲线收集 2 路输入");
+  assert.equal(out.values.cur.value.series[0].label, "x", "多曲线使用上游变量名");
+  assert.deepEqual(out.values.cur.value.series[0].values, [1, 2, 3], "多曲线保留历史样本");
+  assert.equal(out.values.tab.ok, true, "监视表节点求值正常");
 });
 
 test("S444：Monitor 实时曲线配置与 ELF 位域/附加符号提供器前端入口", () => {
