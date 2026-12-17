@@ -17,6 +17,7 @@ import { STATE_DIR } from "./generate.js";
 import { chooseOpenocdTarget, readProjectFamily } from "../data/family.js";
 import { findProjectConfig, quoteForDisplay, toOpenOcdPath } from "./flash.js";
 import { liveProbeChoice, openocdTransportArgs } from "./doctor.js";
+import { prepareProjectOpenOcdConfig } from "./openocd-config.js";
 import { resolveToolIn } from "./probe.js";
 import { runStreaming } from "./subprocess-runner.js";
 import type { RunOutcome } from "./subprocess-runner.js";
@@ -159,8 +160,16 @@ export async function runRegsRead(subprocess: SubprocessService, request: RegsRe
 
   const configs: string[] = [];
   const projectConfig = findProjectConfig(projectDir, request.configFile);
+  let preparedProjectConfig = projectConfig;
   if (projectConfig !== null) {
-    configs.push(toOpenOcdPath(projectConfig));
+    const live = await liveProbeChoice(subprocess, request.signal);
+    const interfaceConfig = live.swdProbes.length > 0 ? live.cfg : "";
+    const prepared = interfaceConfig === ""
+      ? { path: projectConfig, note: "", interfaceConfig: "" }
+      : prepareProjectOpenOcdConfig(projectDir, projectConfig, interfaceConfig);
+    preparedProjectConfig = prepared.path;
+    if (prepared.note !== "") notes.push(prepared.note);
+    configs.push(toOpenOcdPath(prepared.path));
   } else {
     // 按 .ioc 的 Mcu.Family 选 target：换族之后不能再用 F1 的脚本硬连。
     const family = readProjectFamily(projectDir);
@@ -208,14 +217,16 @@ export async function runRegsRead(subprocess: SubprocessService, request: RegsRe
     const transport = openocdTransportArgs(cfg);
     if (transport.length > 0) {
       args.push(...transport);
-    } else if (projectConfig !== null) {
+    } else if (preparedProjectConfig !== null) {
       let projectText = "";
       try {
-        projectText = readFileSync(projectConfig, "utf8");
+        projectText = readFileSync(preparedProjectConfig, "utf8");
       } catch {
         projectText = "";
       }
-      if (/interface\/jlink\.cfg/u.test(projectText)) args.push("-c", "transport select swd");
+      if (/interface\/jlink\.cfg/u.test(projectText) && !/^[ \t]*transport[ \t]+select[ \t]+/mu.test(projectText)) {
+        args.push("-c", "transport select swd");
+      }
     }
   }
   if (request.adapterSpeed !== undefined) args.push("-c", "adapter speed " + String(request.adapterSpeed));

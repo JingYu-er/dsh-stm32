@@ -22,6 +22,7 @@ Monitor 是调试台左侧活动栏里的独立视图，采用类似 LabVIEW / S
 - 流程节点扩展：节点库新增线性映射（x × 缩放 + 偏移）、平滑滤波（一阶指数滤波 alpha）、上下限判断（范围内布尔）、取反（逻辑非）、选择器（条件 ? A : B）、数学函数（sin/cos/abs/clamp）、流程内触发（上升沿/下降沿阈值脉冲）、日志显示（最近 8 条带时间文本，最多显示 5 条）；流程校验检查缩放/偏移/alpha/上下限/阈值合法性，求值器按样本序列维护滤波与触发状态。
 - 多核访问端口：探针配置可填 `accessPort`（AP 编号 0–255）或直接填 OpenOCD 目标核名称；目标核名称优先，否则通过 target 的 `-ap-num` 匹配，匹配不到时按 `cpuN` 命名回退，仍找不到会把可用 target 列表报出来。
 - 探针连接测试：属性面板的「测试连接」会起一个临时 OpenOCD 会话验证配置/探针/Tcl/目标核，完成后立即释放；Monitor 正在运行时不可测试。
+- 探针接口自动覆盖：工程自带的 `openocd.cfg` 保留 target / transport / speed 等设置；启动 OpenOCD 前按当前 USB 实见探针把 `interface` 行替换为对应接口（ST-Link → `stlink-dap.cfg`、CMSIS-DAP/DAPLink → `cmsis-dap.cfg`、J-Link → `jlink.cfg` 并补 `transport select swd`），运行时副本写到 `.dsh-stm32/tmp/`，不改工程原文件。换探针后无需手改工程配置；直接用 VSCode OpenOCD 启动时仍以工程 `openocd.cfg` 的 interface 为准。
 
 ## 流程求值
 

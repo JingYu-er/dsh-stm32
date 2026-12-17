@@ -46,6 +46,7 @@ import type { WatchEntry, WatchKind } from "./watch.js";
 import { chooseOpenocdTarget, readProjectFamily } from "../data/family.js";
 import { findProjectConfig, toOpenOcdPath } from "./flash.js";
 import { liveProbeChoice, openocdTransportArgs } from "./doctor.js";
+import { prepareProjectOpenOcdConfig } from "./openocd-config.js";
 import { resolveToolIn } from "./probe.js";
 import { buildProbeRsGdbArgs, probeRsPreflight, resolveProbeRsBinary } from "./probe-rs.js";
 import type { ProbeRsPreflight } from "./probe-rs.js";
@@ -591,7 +592,13 @@ export class DebugSessionManager {
     const argv: string[] = [openOcd];
     const projectConfig = findProjectConfig(projectDir, request.configFile);
     if (projectConfig !== null) {
-      argv.push("-f", toOpenOcdPath(projectConfig));
+      const live = await liveProbeChoice(subprocess);
+      const interfaceConfig = live.swdProbes.length > 0 ? live.cfg : "";
+      const prepared = interfaceConfig === ""
+        ? { path: projectConfig, note: "", interfaceConfig: "" }
+        : prepareProjectOpenOcdConfig(projectDir, projectConfig, interfaceConfig);
+      if (prepared.note !== "") backendNote = [backendNote, prepared.note].filter((item) => item !== "").join("；");
+      argv.push("-f", toOpenOcdPath(prepared.path));
     } else {
       // 按 .ioc 的 Mcu.Family 选 target（与 stm32_flash / stm32_debug_run 同一套规则）。
       const family = readProjectFamily(projectDir);

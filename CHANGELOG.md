@@ -4,6 +4,7 @@
 
 ### 新增
 
+- **探针接口自动识别**：烧录、调试会话、`stm32_debug_run`、寄存器读取和 Monitor 在启动 OpenOCD 前探测当前 USB 探针，自动把工程 `openocd.cfg` 的 `interface/...` 行覆盖为对应接口（ST-Link → `stlink-dap.cfg`，DAPLink/CMSIS-DAP → `cmsis-dap.cfg`，J-Link → `jlink.cfg` 并补 `transport select swd`），运行时配置写到工程 `.dsh-stm32/tmp/`，工程原 `openocd.cfg` 保持不变；换探针后无需手改配置。
 - **Monitor 非侵入变量监视（流程画布版）**：调试台左侧 `Monitor` 活动视图改为类似 LabVIEW / Simulink 的流程画布；从 ELF/DWARF 读取全局变量表，未暂停目标的情况下通过 OpenOCD Tcl 批量读 RAM。节点库提供变量读取、常量、数学运算、比较、逻辑运算、数值显示与实时曲线；支持拖动节点、端口连线、选中删除、节点属性面板、三种示例流程、暂停/继续/停止/清空、CSV 导出与流程 JSON 导入导出。流程按工程保存到浏览器本地存储，运行前执行变量、连线与循环依赖校验。
 - **可扩展的监视层**：把符号提供器、内存后端、连接、解码与采样服务拆成独立契约；当前内置 `elf-dwarf` + `openocd-tcl`，后续芯片/调试器实现 `MonitorSymbolProvider` / `MonitorBackend` 并注册即可，页面无需改动。文档见 `docs/monitor.md`。
 - **Monitor 配置节点**：流程画布新增探针配置（OpenOCD 配置、适配器速率、访问端口/AP、目标核名称）、ELF 配置（显式 ELF 路径与重新解析）、变量组（变量搜索/勾选、采样间隔、采集模式、触发方式、触发变量与阈值）；旧流程无变量组时保持按变量读取节点汇总的兼容行为。
@@ -25,7 +26,7 @@
 
 ### 验证
 
-- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1491 fail=0；含 monitor M2b 区域合并、M3 成员展开、M6 触发增强、M7 快照/多核、M8 target 解析、M9 目标核列表、stability S1–S4、write W1–W4、recording R1–R3、flow-store F1–F4、monitor-access A1–A2 与 client S424–S438）。
+- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1494 fail=0；含 monitor M2b 区域合并、M3 成员展开、M6 触发增强、M7 快照/多核、M8 target 解析、M9 目标核列表、stability S1–S4、write W1–W4、recording R1–R3、flow-store F1–F4、monitor-access A1–A2、client S424–S438 与探针接口自动覆盖单测）。
 - harness 内置 Monitor 桩验证：变量读取 → 实时曲线、阈值判断、变量/常量/数学运算/数值显示手工连线、运行/暂停、示例替换与刷新后流程持久化均通过。
 - 真机（ST-Link + STM32F103C8T6）：探针连接测试成功（target `stm32f1x.cpu`）；ELF 变量表展开 858 个符号（852 个可采样），含 `g_rtt.acID[0]`；快照模式采样时 `g_work_loops`/`g_led_blink_count` 递增，触发模式在阈值穿越后命中并开始记录；`g_work_loops` 在读取时继续运行，快照读取后目标恢复运行。
 - 文件操作与界面验证所用的临时脚本不入库；正式界面/后端改动已通过 harness 重建与包体护栏检查。

@@ -90,13 +90,21 @@ t("mismatch 自动换 interface 重试：第一次 cmsis-dap 失败、第二次 
   assert.ok(report.notes.some((n) => n.includes("自动换 interface/stlink-dap.cfg 重试") && n.includes("第 1 次")), report.notes.join(" | "));
 });
 
-t("工程自带 openocd.cfg：不插手 interface、不自动重试（手写配置交给 hint 让人改）", async () => {
-  const fake = fakeSpawner({ pnputil: PNPUTIL_STLINK, openocdLogs: ["Error: unable to find a matching CMSIS-DAP device"] });
-  const report = await runFlash(fake, { projectDir: makeProject(true), timeoutMs: 10_000 });
+t("工程自带 openocd.cfg：接口按实见探针覆盖（target 等设置保留），不自动重试", async () => {
+  const projectDir = makeProject(true);
+  const fake = fakeSpawner({ pnputil: PNPUTIL_STLINK, openocdLogs: ["Error: unable to find a matching ST-LINK device"] });
+  const report = await runFlash(fake, { projectDir, timeoutMs: 10_000 });
   assert.equal(report.ok, false);
   assert.equal(report.probeError?.kind, "probe-interface-mismatch");
   const ocCalls = fake.calls.filter((c) => /openocd/i.test(c) && !/pnputil|Programmer/i.test(c));
-  assert.equal(ocCalls.length, 1, "手写 cfg 的不匹配不自动改写用户配置：" + ocCalls.join(" ;; ").slice(0, 200));
+  assert.equal(ocCalls.length, 1, "工程 cfg 路径不自动重试：" + ocCalls.join(" ;; ").slice(0, 200));
+  assert.ok(ocCalls[0].includes("openocd.interface_stlink-dap.cfg"), "实见 ST-Link 时用运行时覆盖配置：" + ocCalls[0]);
+  assert.ok(report.notes.some((n) => n.includes("自动覆盖 openocd.cfg 的 interface") && n.includes("interface/stlink-dap.cfg")), report.notes.join(" | "));
+  const original = fs.readFileSync(path.join(projectDir, "openocd.cfg"), "utf8");
+  assert.ok(original.includes("interface/cmsis-dap.cfg"), "工程原 openocd.cfg 不能被修改");
+  const runtime = fs.readFileSync(path.join(projectDir, ".dsh-stm32", "tmp", "openocd.interface_stlink-dap.cfg"), "utf8");
+  assert.ok(runtime.includes("source [find interface/stlink-dap.cfg]"));
+  assert.ok(runtime.includes("source [find target/stm32f1x.cfg]"));
 });
 
 t("ST-LINK + openocd 两条都败 + 本机有 CubeProgrammer：CLI 兜底成功，报告署名后端", async () => {
