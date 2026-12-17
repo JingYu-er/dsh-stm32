@@ -21838,10 +21838,9 @@ const FLOW_HEADER_H = 28;
         if (node === null || node === undefined) return undefined;
         const onWheel = (event) => {
           const target = event.target;
+          /* 节点与连线同样响应滚轮缩放；仅跳过面板控件，避免与输入控件滚动冲突。 */
           if (target !== null && target !== undefined && target.closest !== undefined
-            && (target.closest(".d32-flow-node") !== null
-              || target.closest(".d32-flow-edge-hit") !== null
-              || target.closest("button, input, select, textarea") !== null)) return;
+            && target.closest("button, input, select, textarea") !== null) return;
           event.preventDefault();
           if (event.deltaY === 0) return;
           const rect = node.getBoundingClientRect();

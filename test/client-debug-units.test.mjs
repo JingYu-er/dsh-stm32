@@ -2293,6 +2293,9 @@ test("S427：流程画布支持空白拖拽平移与滚轮缩放", () => {
   assert.ok(client.includes('transform: "translate(" + view.x + "px, " + view.y + "px) scale(" + view.scale + ")"'), "画布变换");
   assert.ok(client.includes("const scale = rect.width > 0 ? rect.width / FLOW_WORLD.width : 1;"), "缩放后的坐标换算");
   assert.ok(client.includes("(moveEvent.clientX - origin.x) / dragScale"), "缩放后的节点拖拽步长");
+  assert.ok(client.includes("/* 节点与连线同样响应滚轮缩放；仅跳过面板控件，避免与输入控件滚动冲突。 */"), "滚轮缩放应覆盖节点与连线区域");
+  const flowWheel = client.slice(client.indexOf("/* 节点与连线同样响应滚轮缩放"), client.indexOf("node.addEventListener(\"wheel\", onWheel"));
+  assert.ok(!flowWheel.includes(".d32-flow-node") && !flowWheel.includes(".d32-flow-edge-hit"), "滚轮缩放不应跳过节点/连线");
 });
 
 test("S428：Monitor 触发配置支持电平/保持/超时/连续/预触发与当前值、触发标记", () => {
