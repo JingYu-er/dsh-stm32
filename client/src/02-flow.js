@@ -4148,7 +4148,7 @@ const FLOW_HEADER_H = 28;
               event.stopPropagation();
               props.onDelete(node);
             },
-          }, "×"),
+          }, icon("close", { style: { fontSize: "12px", lineHeight: 1 } })),
         ),
         e("div", { className: "d32-flow-node-body" }, rows, preview, outputView, metaView),
         e("div", {
@@ -5429,7 +5429,7 @@ const FLOW_HEADER_H = 28;
                         title: "回放这条记录",
                         "aria-label": "回放记录 " + item.name,
                         onClick: () => void rec.load(item.name),
-                      }, "▶"),
+                      }, icon("play", { style: { fontSize: "12px", lineHeight: 1 } })),
                     )),
                   ),
               rec.replay === null
@@ -5614,7 +5614,7 @@ const FLOW_HEADER_H = 28;
                           : (symbol.kind === "array" || symbol.kind === "struct" ? "请选择下面展开的标量成员" : "该变量类型暂不支持采样"),
                         "aria-label": "添加变量读取节点 " + symbol.name,
                         onClick: () => flow.addNode("variable", { symbolId: symbol.id }),
-                      }, "+"),
+                      }, icon("add", { style: { fontSize: "15px", lineHeight: 1 } })),
                     )),
                   ),
             ),

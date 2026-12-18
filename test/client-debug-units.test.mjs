@@ -2975,3 +2975,33 @@ test("S464：多曲线节点使用单个多路输入口并兼容旧版 v1–v8 �
   const capped = api.evaluateFlow({ nodes: manyNodes, edges: manyEdges }, [{ seq: 1, t: 0, at: 1000, values: {} }], image);
   assert.equal(capped.values.cur.value.series.length, 8, "单个多路输入口最多接收 8 路");
 });
+
+test("S465：图标按钮的叉号/加号与同类小按钮统一居中", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const centered = (selector) => {
+    const start = client.indexOf(selector + " {");
+    assert.ok(start >= 0, selector + " 的样式存在");
+    const end = client.indexOf("}", start);
+    const rule = client.slice(start, end);
+    assert.ok(rule.includes("display: inline-flex") && rule.includes("align-items: center") && rule.includes("justify-content: center"), selector + " 用 flex 居中图标");
+  };
+  for (const selector of [
+    ".d32-flow-node-close",
+    ".d32-flow-var-add",
+    ".d32-watch-del",
+    ".d32-bp-remove",
+    ".d32-bp-edit-btn",
+    ".d32-lsp-refs-close",
+    ".d32-wave-btn",
+    ".d32-wave-mini",
+    ".d32-wave-toggle",
+    ".d32-wave-tb-btn",
+    ".d32-wave-quote-btn",
+    ".d32-flow-chart-quote",
+    ".d32-tb-btn",
+  ]) centered(selector);
+  assert.ok(client.includes('icon("close", { style: { fontSize: "12px", lineHeight: 1 } })'), "流程节点关闭按钮改用 Codicon 图标");
+  assert.ok(client.includes('icon("add", { style: { fontSize: "15px", lineHeight: 1 } })'), "变量列表加号改用 Codicon 图标");
+  assert.ok(client.includes('icon("play", { style: { fontSize: "12px", lineHeight: 1 } })'), "记录回放播放按钮改用 Codicon 图标");
+  assert.ok(client.includes('justifyContent: "center"') && client.includes('width: "22px"') && client.includes('height: "22px"'), "失败提示的关闭按钮也固定为居中图标按钮");
+});
