@@ -1969,9 +1969,11 @@ export async function handleWebApi(input: {
     }
     const targetName = typeof parsed.value["targetName"] === "string" ? parsed.value["targetName"].trim() : "";
     const elfPath = typeof parsed.value["elfPath"] === "string" ? parsed.value["elfPath"].trim() : "";
+    const backend = typeof parsed.value["backend"] === "string" && parsed.value["backend"] !== "" ? parsed.value["backend"] : undefined;
     const result = await monitorService.testConnection({
       projectDir,
       variables: [],
+      ...(backend === undefined ? {} : { backend }),
       ...(configFile === "" ? {} : { configFile }),
       ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
       ...(accessPort === undefined ? {} : { accessPort }),
@@ -1987,6 +1989,7 @@ export async function handleWebApi(input: {
     monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
     const configFile = typeof parsed.value["configFile"] === "string" ? parsed.value["configFile"].trim() : "";
     const elfPath = typeof parsed.value["elfPath"] === "string" ? parsed.value["elfPath"].trim() : "";
+    const backend = typeof parsed.value["backend"] === "string" && parsed.value["backend"] !== "" ? parsed.value["backend"] : undefined;
     let adapterSpeed: number | undefined;
     if (parsed.value["adapterSpeed"] !== undefined && parsed.value["adapterSpeed"] !== null && parsed.value["adapterSpeed"] !== "") {
       const rawSpeed = Number(parsed.value["adapterSpeed"]);
@@ -1996,6 +1999,7 @@ export async function handleWebApi(input: {
     const result = await monitorService.listTargets({
       projectDir,
       variables: [],
+      ...(backend === undefined ? {} : { backend }),
       ...(configFile === "" ? {} : { configFile }),
       ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
       ...(elfPath === "" ? {} : { elfPath }),

@@ -4,7 +4,7 @@
 // 钉住两件事：两个槽位都注册了；调试台组件能完成一次渲染。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { tags as lezerTags } from "@lezer/highlight";
 
 /** 最小 React 桩：只实现 client/client.js 用到的 API。 */
@@ -2824,4 +2824,16 @@ test("S457：多标签页编辑流程/仪表盘时广播冲突并暂停自动保
   assert.ok(client.includes('if (conflictRef.current !== "") return;') && client.includes('type: "dashboard-saved"'), "冲突期间暂停仪表盘自动保存");
   assert.ok(client.includes("const reloadConflict = useCallback") && client.includes("const keepConflict = useCallback") && client.includes("reloadDashboardConflict") && client.includes("keepDashboardConflict"), "流程和仪表盘都提供冲突解决动作");
   assert.ok(client.includes("e(MonitorConflictBanner, { flow: flow })") && client.includes("e(MonitorConflictBanner, {"), "流程侧栏、监视页和仪表盘显示冲突横幅");
+});
+
+test("S458：混合采样按时间戳线性对齐，客户端拆分后仍拼成单入口", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const merge = client.slice(client.indexOf("function flowMergeChannelSamples("), client.indexOf("function useFlowChannelSources("));
+  assert.ok(merge.includes("按真实时间戳线性插值") && merge.includes("const ratio = (at - prevAt) / (nextAt - prevAt)"), "通道样本按时间戳做线性插值");
+  assert.ok(merge.includes("a + (b - a) * ratio"), "插值结果按前后样本线性计算");
+  assert.ok(client.includes("const useBackend = options.backend === \"probe-rs-cli\" ? \"probe-rs-cli\" : \"openocd-tcl\";"), "流程开始请求传递 Monitor 内存后端");
+  assert.ok(client.includes('useProbeRsCli ? "probe-rs-cli" : "openocd-tcl"') && client.includes("当前后端：probe-rs CLI"), "探针节点可选择 probe-rs CLI 并显示能力提示");
+  const parts = readdirSync(new URL("../client/src", import.meta.url)).filter((name) => name.endsWith(".js"));
+  assert.ok(parts.includes("02-flow.js") && parts.includes("03-monitor-dashboard.js") && parts.includes("04-debug-console.js"), "客户端源码按职责拆分");
+  assert.ok(client.startsWith("window.__ModuleLoader__.load({") && client.includes("exports.apply = apply;"), "构建产物仍保持单文件客户端入口");
 });

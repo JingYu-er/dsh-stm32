@@ -21,6 +21,7 @@ import { elfDwarfProvider } from "./elf-dwarf.js";
 import { jsonSymbolsProvider } from "./json-symbols.js";
 import { classifyMonitorError } from "./errors.js";
 import { MONITOR_OWNER, openOcdTclBackend } from "./openocd.js";
+import { probeRsCliBackend } from "./probe-rs-cli.js";
 import {
   createMonitorRecorder,
   listMonitorRecordings,
@@ -44,6 +45,18 @@ import type {
   MonitorWriteRequest,
   MonitorWriteResult,
 } from "./types.js";
+
+/** 按后端实际能力返回标志：probe-rs CLI 每次 read 会重新 attach，不能声称无侵入/快照/写入/多核。 */
+export function monitorCapabilities(backend: string, mode: "direct" | "snapshot") {
+  const openOcd = backend === "openocd-tcl";
+  return {
+    nonIntrusive: openOcd && mode === "direct",
+    write: openOcd,
+    trigger: true,
+    snapshot: openOcd,
+    multiCore: openOcd,
+  };
+}
 import type { MonitorErrorCode } from "./errors.js";
 import type {
   MonitorRecordingData,
@@ -205,6 +218,7 @@ export class MonitorService {
     if (getMonitorSymbolProvider(elfDwarfProvider.id) === undefined) registerMonitorSymbolProvider(elfDwarfProvider);
     if (getMonitorSymbolProvider(jsonSymbolsProvider.id) === undefined) registerMonitorSymbolProvider(jsonSymbolsProvider);
     if (getMonitorBackend(openOcdTclBackend.id) === undefined) registerMonitorBackend(openOcdTclBackend);
+    if (getMonitorBackend(probeRsCliBackend.id) === undefined) registerMonitorBackend(probeRsCliBackend);
   }
 
   configure(subprocess: SubprocessService, binDirs: readonly string[]): void {
@@ -270,13 +284,7 @@ export class MonitorService {
       },
       accessPort: runtime.accessPort,
       targetName: runtime.targetName,
-      capabilities: {
-        nonIntrusive: runtime.mode === "direct",
-        write: true,
-        trigger: true,
-        snapshot: true,
-        multiCore: true,
-      },
+      capabilities: monitorCapabilities(runtime.backend, runtime.mode),
     };
   }
 
@@ -316,13 +324,16 @@ export class MonitorService {
     if (debugSessions.isActive()) {
       return { ok: false, message: "探针正被调试会话或 RTT 占用：先关闭它们，再测试探针连接", target: "", elapsedMs: Date.now() - startedAt };
     }
+    const backendId = request.backend !== undefined && request.backend !== "" ? request.backend : "openocd-tcl";
+    const backend = getMonitorBackend(backendId);
+    if (backend === undefined) return { ok: false, message: "没有注册 Monitor 内存后端：" + backendId, target: "", elapsedMs: Date.now() - startedAt };
     let connection: MonitorConnection | null = null;
     try {
       const configFile = typeof request.configFile === "string" ? request.configFile.trim() : "";
       const adapterSpeed = typeof request.adapterSpeed === "number" && Number.isFinite(request.adapterSpeed) && request.adapterSpeed > 0
         ? request.adapterSpeed
         : undefined;
-      connection = await openOcdTclBackend.open({
+      connection = await backend.open({
         projectDir,
         elfPath: typeof request.elfPath === "string" ? request.elfPath.trim() : "",
         subprocess: this.configuredSubprocess,
@@ -333,7 +344,7 @@ export class MonitorService {
         ...(typeof request.targetName === "string" && request.targetName.trim() !== "" ? { targetName: request.targetName.trim() } : {}),
       });
       const target = connection.target;
-      return { ok: true, message: "OpenOCD Tcl 已就绪", target, elapsedMs: Date.now() - startedAt };
+      return { ok: true, message: backend.label + " 已就绪", target, elapsedMs: Date.now() - startedAt };
     } catch (error) {
       return { ok: false, message: errorMessage(error), target: "", elapsedMs: Date.now() - startedAt };
     } finally {
@@ -355,12 +366,15 @@ export class MonitorService {
     if (debugSessions.isActive()) {
       return { ok: false, targets: [], message: "探针正被调试会话或 RTT 占用：先关闭它们，再列出目标核", elapsedMs: Date.now() - startedAt };
     }
+    const backendId = request.backend !== undefined && request.backend !== "" ? request.backend : "openocd-tcl";
+    const backend = getMonitorBackend(backendId);
+    if (backend === undefined) return { ok: false, targets: [], message: "没有注册 Monitor 内存后端：" + backendId, elapsedMs: Date.now() - startedAt };
     let connection: MonitorConnection | null = null;
     try {
       const configFile = typeof request.configFile === "string" ? request.configFile.trim() : "";
       const adapterSpeed = typeof request.adapterSpeed === "number" && Number.isFinite(request.adapterSpeed) && request.adapterSpeed > 0
         ? request.adapterSpeed : undefined;
-      connection = await openOcdTclBackend.open({
+      connection = await backend.open({
         projectDir,
         elfPath: typeof request.elfPath === "string" ? request.elfPath.trim() : "",
         subprocess: this.configuredSubprocess,
