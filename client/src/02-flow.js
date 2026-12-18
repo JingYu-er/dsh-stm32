@@ -3055,7 +3055,6 @@ const FLOW_HEADER_H = 28;
         const geom = geomRef.current;
         const host = plotRef.current;
         if (geom === null || host === null || event.button !== 0) return;
-        if (!timeSelectable) return;
         const target = event.target;
         if (target !== null && target !== undefined && typeof target.closest === "function"
           && target.closest("button, input, select, textarea, .d32-flow-chart-brush, .d32-flow-chart-ybar") !== null) return;
@@ -3065,7 +3064,7 @@ const FLOW_HEADER_H = 28;
         event.stopPropagation();
         if (typeof props.onActivate === "function") props.onActivate();
         try { host.setPointerCapture(event.pointerId); } catch (error) { /* 合成事件 */ }
-        if (event.shiftKey === true || quoteMode === true) {
+        if (timeSelectable && (event.shiftKey === true || quoteMode === true)) {
           setQuoteFrac(null);
           quoteFracRef.current = null;
           setQuoteRange(null);
@@ -3573,7 +3572,7 @@ const FLOW_HEADER_H = 28;
           style: Object.assign({ width: "100%", minHeight: "112px" }, props.style ?? {}),
           title: timeSelectable
             ? "Shift+滚轮缩放 X · Ctrl+滚轮缩放 Y · 普通滚轮平移 · 拖拽平移 · Shift+拖拽框选引用"
-            : "Ctrl+滚轮缩放 Y · 双击恢复范围 · 引用当前" + String(props.kindLabel ?? "波形") + "（可见时间窗内的数据）",
+            : "Shift+滚轮缩放样本窗 · Ctrl+滚轮缩放 Y · 普通滚轮平移 · 拖拽平移/上下拖拽 · 双击恢复范围 · 引用当前" + String(props.kindLabel ?? "波形") + "（可见时间窗内的数据）",
         },
         e(
           "div",
@@ -3620,7 +3619,7 @@ const FLOW_HEADER_H = 28;
                 style: { left: selectionButtonLeft + "px", top: (margin.top + 2) + "px", right: "auto" },
               }, "引用到对话")
             : null,
-          timeSelectable ? e(
+          e(
             "div",
             {
               className: "d32-flow-chart-ybar",
@@ -3646,14 +3645,16 @@ const FLOW_HEADER_H = 28;
                 onPointerDown: (event) => startYbar(event, "bottom"),
               }),
             ),
-          ) : null,
+          ),
         ),
-        timeSelectable ? e(
+        e(
           "div",
           {
             className: "d32-flow-chart-brush",
             style: { marginLeft: margin.left + "px", marginRight: margin.right + "px" },
-            title: "拖动滑块平移 X 范围，拖动两端缩放 X 范围，双击恢复全程",
+            title: timeSelectable
+              ? "拖动滑块平移 X 范围，拖动两端缩放 X 范围，双击恢复全程"
+              : "拖动滑块选择参与统计的样本窗口，拖动两端缩放，双击恢复全程",
             onPointerDown: (event) => startBrush(event, "auto"),
             onPointerMove: moveBrush,
             onPointerUp: endBrush,
@@ -3669,7 +3670,7 @@ const FLOW_HEADER_H = 28;
             e("div", { className: "d32-flow-chart-brush-handle d32-flow-chart-brush-handle-left", onPointerDown: (event) => startBrush(event, "l") }),
             e("div", { className: "d32-flow-chart-brush-handle d32-flow-chart-brush-handle-right", onPointerDown: (event) => startBrush(event, "r") }),
           ),
-        ) : null,
+        ),
         e("div", { className: "d32-flow-chart-readout", title: rangeText + " · " + String(props.kindLabel ?? "曲线") }, rangeText),
       );
     }

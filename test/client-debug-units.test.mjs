@@ -3005,3 +3005,15 @@ test("S465：图标按钮的叉号/加号与同类小按钮统一居中", () => 
   assert.ok(client.includes('icon("play", { style: { fontSize: "12px", lineHeight: 1 } })'), "记录回放播放按钮改用 Codicon 图标");
   assert.ok(client.includes('justifyContent: "center"') && client.includes('width: "22px"') && client.includes('height: "22px"'), "失败提示的关闭按钮也固定为居中图标按钮");
 });
+
+test("S466：Monitor 所有曲线图形都显示范围条并支持拖拽", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = client.indexOf("function FlowCurveChart(props)");
+  const end = client.indexOf("function FlowNodeCard(props)");
+  assert.ok(start >= 0 && end > start, "FlowCurveChart 存在");
+  const chart = client.slice(start, end);
+  assert.ok(!chart.includes("if (!timeSelectable) return;"), "非时间类图形也允许拖拽平移");
+  assert.ok(!chart.includes("timeSelectable ? e("), "X/Y 范围条不再只对时间类图形渲染");
+  assert.ok(chart.includes('title: timeSelectable') && chart.includes('"Shift+滚轮缩放样本窗'), "非时间类图形显示样本窗口交互提示");
+  assert.ok(chart.includes("timeSelectable && (event.shiftKey === true || quoteMode === true)"), "框选引用只对时间类图形启用");
+});
