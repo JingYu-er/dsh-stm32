@@ -17952,21 +17952,51 @@ const FLOW_HEADER_H = 28;
             publishSnapshot();
           }, 200);
         };
+        for (const node of list) stateRef.current.statusByNode[node.id] = {};
+        const groups = new Map();
         for (const node of list) {
-          const cfg = flowSourceWaveConfig(node);
-          const streamSource = waveStreamSource(cfg);
-          const protocol = flowSourceProtocol(node);
-          const initialChannels = flowChannelCount(node);
-          stateRef.current.channelsByNode[node.id] = stateRef.current.channelsByNode[node.id] ?? initialChannels;
-          stateRef.current.rowsByNode[node.id] = stateRef.current.rowsByNode[node.id] ?? [];
-          let channels = stateRef.current.channelsByNode[node.id];
-          let rows = stateRef.current.rowsByNode[node.id];
+          const streamSource = waveStreamSource(flowSourceWaveConfig(node));
+          const connectionKey = flowChannelConnectionKey(node);
+          const group = groups.get(streamSource);
+          if (group === undefined) {
+            groups.set(streamSource, { source: streamSource, connectionKey: connectionKey, nodes: [node] });
+          } else if (group.connectionKey === connectionKey) {
+            group.nodes.push(node);
+          } else {
+            stateRef.current.statusByNode[node.id] = {
+              connected: false,
+              error: "数据源配置冲突：同一" + flowChannelBucketLabel(streamSource) + "接口只能使用一套配置",
+            };
+          }
+        }
+        for (const group of groups.values()) {
+          const leader = group.nodes[0];
+          const cfg = flowSourceWaveConfig(leader);
+          const streamSource = group.source;
+          const protocol = flowSourceProtocol(leader);
+          let channels = group.nodes.reduce((max, node) => Math.max(max, stateRef.current.channelsByNode[node.id] ?? flowChannelCount(node)), 0);
+          let rows = Array.isArray(stateRef.current.rowsByNode[leader.id]) ? stateRef.current.rowsByNode[leader.id] : [];
+          for (const node of group.nodes) {
+            stateRef.current.channelsByNode[node.id] = channels;
+            stateRef.current.rowsByNode[node.id] = rows;
+          }
           let stopped = false;
           let controller = null;
           let retryTimer = null;
           const updateStatus = (patch) => {
-            stateRef.current.statusByNode[node.id] = Object.assign({}, stateRef.current.statusByNode[node.id], patch);
+            for (const node of group.nodes) {
+              stateRef.current.statusByNode[node.id] = Object.assign({}, stateRef.current.statusByNode[node.id], patch);
+            }
             schedulePublish();
+          };
+          const syncRows = (next) => {
+            rows = next;
+            for (const node of group.nodes) stateRef.current.rowsByNode[node.id] = next;
+          };
+          const syncChannels = () => {
+            for (const node of group.nodes) {
+              if (channels > 0) stateRef.current.channelsByNode[node.id] = channels;
+            }
           };
           const appendFrames = (frames) => {
             if (!Array.isArray(frames)) return;
@@ -17982,15 +18012,14 @@ const FLOW_HEADER_H = 28;
             }
             channels = maxChannels;
             if (next.length > 360) next.splice(0, next.length - 360);
-            rows = next;
-            stateRef.current.rowsByNode[node.id] = next;
-            if (channels > 0) stateRef.current.channelsByNode[node.id] = channels;
+            syncRows(next);
+            syncChannels();
             schedulePublish();
           };
           const connect = async () => {
             if (stopped) return;
             controller = new AbortController();
-            stateRef.current.controllers[node.id] = controller;
+            stateRef.current.controllers[streamSource] = controller;
             updateStatus({ connected: false, error: "" });
             try {
               const since = Math.max(0, Date.now() - 5000);
@@ -18016,7 +18045,7 @@ const FLOW_HEADER_H = 28;
                   if (kind === "meta") {
                     const count = Number(payload.channels);
                     if (Number.isInteger(count) && count > 0) channels = Math.max(channels, count);
-                    if (channels > 0) stateRef.current.channelsByNode[node.id] = channels;
+                    syncChannels();
                     updateStatus({
                       connected: true,
                       pumping: payload.pumping === true,
@@ -18027,7 +18056,7 @@ const FLOW_HEADER_H = 28;
                     const count = Number(payload.channels);
                     if (Number.isInteger(count) && count > 0) {
                       channels = Math.max(channels, count);
-                      stateRef.current.channelsByNode[node.id] = channels;
+                      syncChannels();
                     }
                     appendFrames(payload.frames);
                   } else if (kind === "batch") {
@@ -18068,6 +18097,7 @@ const FLOW_HEADER_H = 28;
             try { if (controller !== null) controller.abort(); } catch { /* 忽略 */ }
           });
         }
+        schedulePublish();
         return () => {
           cancelled = true;
           for (const cleanup of cleanups) cleanup();
@@ -18123,10 +18153,9 @@ const FLOW_HEADER_H = 28;
       return false;
     }
 
-    function flowChannelStreamSeed(node) {
+    function flowChannelConnectionKey(node) {
       const cfg = flowSourceWaveConfig(node);
       return [
-        node.id,
         node.type,
         flowSourceProtocol(node),
         waveStreamSource(cfg),
@@ -18141,6 +18170,18 @@ const FLOW_HEADER_H = 28;
         cfg.rttChip,
         cfg.rttAddress,
       ].join("|");
+    }
+
+    function flowChannelStreamSeed(node) {
+      return node.id + "|" + flowChannelConnectionKey(node);
+    }
+
+    function flowChannelBucketLabel(source) {
+      if (source === "serial") return "串口（含蓝牙 SPP）";
+      if (source === "bt") return "蓝牙 BLE";
+      if (source === "wifi") return "WiFi";
+      if (source === "rtt") return "RTT";
+      return String(source);
     }
 
     function flowSafeFormula(expression, vars) {
@@ -18514,13 +18555,19 @@ const FLOW_HEADER_H = 28;
       const variableNodes = flow.nodes.filter((node) => node.type === "variable");
       const channelNodes = flow.nodes.filter((node) => FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0);
       if (variableNodes.length === 0 && channelNodes.length === 0) return "流程中至少需要一个「变量读取」节点，或一个串口/蓝牙/WiFi/RTT 数据源节点";
-      for (const type of FLOW_CHANNEL_TYPES) {
-        const list = flow.nodes.filter((node) => node.type === type);
-        if (list.length > 1) return "流程中只能有一个「" + FLOW_CATALOG[type].label + "」节点";
-      }
+      const channelBuckets = new Map();
       for (const node of channelNodes) {
         const problem = flowValidateChannelNode(node);
         if (problem !== "") return problem;
+        const bucket = waveStreamSource(flowSourceWaveConfig(node));
+        const connectionKey = flowChannelConnectionKey(node);
+        const previous = channelBuckets.get(bucket);
+        if (previous === undefined) {
+          channelBuckets.set(bucket, { node: node, connectionKey: connectionKey });
+        } else if (previous.connectionKey !== connectionKey) {
+          return "数据源配置冲突：「" + flowNodeTitle(previous.node) + "」与「" + flowNodeTitle(node) + "」共用 "
+            + flowChannelBucketLabel(bucket) + " 数据源接口，但端口/协议配置不一致；同一接口只能使用一套配置";
+        }
       }
       if (variableNodes.length > 0 && (image === null || image === undefined || !Array.isArray(image.symbols))) return "变量表尚未加载，先点「刷新变量」";
       const byId = new Map((Array.isArray(image?.symbols) ? image.symbols : []).map((symbol) => [symbol.id, symbol]));
@@ -20032,12 +20079,16 @@ const FLOW_HEADER_H = 28;
         const protocol = flowSourceProtocol(node);
         const protocolLabel = WAVE_PROTOCOLS.find((item) => item.key === protocol)?.label ?? protocol;
         const values = state !== null && state.ok === true && Array.isArray(state.value) ? state.value : null;
+        const channelStatus = props.channelStatus !== null && typeof props.channelStatus === "object" ? props.channelStatus : null;
+        const channelError = channelStatus !== null && typeof channelStatus.error === "string" ? channelStatus.error : "";
         preview = e(
           "div",
-          { className: "d32-flow-node-preview", title: count + " 个通道 · " + protocolLabel },
-          count > 0
-            ? String(count) + " 个通道 · " + protocolLabel + (values === null ? "" : " · " + values.slice(0, 3).map((value) => waveNumber(value, 2)).join(", "))
-            : "等待数据源检测通道 · " + protocolLabel,
+          { className: "d32-flow-node-preview", title: channelError !== "" ? channelError : count + " 个通道 · " + protocolLabel, style: channelError !== "" ? { color: "var(--d32-danger)" } : undefined },
+          channelError !== ""
+            ? channelError
+            : count > 0
+              ? String(count) + " 个通道 · " + protocolLabel + (values === null ? "" : " · " + values.slice(0, 3).map((value) => waveNumber(value, 2)).join(", "))
+              : "等待数据源检测通道 · " + protocolLabel,
         );
       } else if (node.type === "constant") {
         preview = e("div", { className: "d32-flow-node-preview" }, "常量 " + flowFormatValue(node.config?.value, "number"));
@@ -24751,6 +24802,10 @@ function MonitorPage(props) {
                 logs: result.logs?.[node.id] ?? [],
                 trigger: triggerStatus,
                 triggerIndex: triggerIndex,
+                channelStatus: channelRuntime !== null && channelRuntime.data !== null && typeof channelRuntime.data === "object"
+                  && channelRuntime.data.statusByNode !== null && typeof channelRuntime.data.statusByNode === "object"
+                  ? channelRuntime.data.statusByNode[node.id] ?? null
+                  : null,
                 symbolById: symbolById,
                 image: displayImage,
                 symbols: sourceSymbols,

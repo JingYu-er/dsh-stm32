@@ -2788,3 +2788,16 @@ test("S454：流程节点调整大小后内部图表与内容自适应", () => {
   const graphBranch = client.slice(client.indexOf('} else if (node.type === "graph") {'), client.indexOf('} else if (node.type === "radar") {'));
   assert.ok(!graphBranch.includes("212, 64") && !graphBranch.includes("viewBox: \"0 0 212 64\""), "实时曲线不再使用固定 212×64 画布");
 });
+
+test("S455：通道数据源节点按物理数据源共享连接并校验配置冲突", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function flowChannelConnectionKey(node)") && client.includes("function flowChannelBucketLabel(source)"), "通道节点提供连接配置键与数据源名称");
+  assert.ok(client.includes("const channelBuckets = new Map();") && client.includes("同一接口只能使用一套配置"), "flowValidate 校验同数据源配置冲突");
+  assert.ok(!client.includes("for (const type of FLOW_CHANNEL_TYPES)"), "不再按节点类型限制只能存在一个数据源节点");
+  const hook = client.slice(client.indexOf("function useFlowChannelSources"), client.indexOf("function flowValidateChannelNode"));
+  assert.ok(hook.includes("const groups = new Map();") && hook.includes("groups.set(streamSource") && hook.includes("group.nodes.push(node)"), "同数据源同配置节点分组共享流");
+  assert.ok(hook.includes("stateRef.current.controllers[streamSource] = controller;"), "每个物理数据源只建立一条连接");
+  assert.ok(hook.includes("for (const node of group.nodes) stateRef.current.rowsByNode[node.id] = next;"), "共享样本分发给组内全部节点");
+  assert.ok(hook.includes("for (const node of group.nodes)") && hook.includes("statusByNode[node.id] = Object.assign"), "连接状态同步到组内全部节点");
+  assert.ok(client.includes("channelStatus: channelRuntime !== null") && client.includes("channelError"), "通道节点预览显示连接冲突错误");
+});
