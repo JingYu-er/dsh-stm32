@@ -2756,3 +2756,20 @@ test("S452：节点库与配置节点支持拖拽进流程画布，按落点创�
   assert.ok(nodePalette.includes("draggable: true") && nodePalette.includes("application/x-dsh-flow-type"), "节点库可拖拽");
   assert.ok(client.includes("flow.addNode(type, undefined, world)"), "拖拽按落点创建节点");
 });
+
+test("S453：串口/蓝牙/WiFi/RTT 可作为流程数据源节点，按检测通道数生成动态输出口", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('const FLOW_CHANNEL_TYPES = ["serial", "bt", "wifi", "rtt"]'), "定义四类通道数据源节点");
+  assert.ok(client.includes('serial: {\n        label: "串口"') && client.includes('bt: {\n        label: "蓝牙"') && client.includes('wifi: {\n        label: "WiFi"') && client.includes('rtt: {\n        label: "RTT"'), "节点表包含四类数据源");
+  assert.ok(client.includes('const FLOW_PALETTE_ORDER = ["serial", "bt", "wifi", "rtt"'), "节点库包含通道数据源");
+  assert.ok(client.includes("function flowNodeOutputs(node)") && client.includes('id: "ch" + String(index + 1)'), "输出口按通道数动态生成");
+  assert.ok(!client.includes("!fromCatalog.outputs.some((port) => port.id === String(from.port))"), "flowSanitize 不再使用固定输出端口");
+  assert.ok(client.includes("const list = side === \"input\" ? catalog.inputs : flowNodeOutputs(node)"), "端口坐标按动态输出口计算");
+  assert.ok(client.includes("if (variableNodes.length === 0 && channelNodes.length === 0)"), "允许仅通道数据源的流程");
+  assert.ok(client.includes("if (!(flow?.nodes ?? []).some((node) => node.type === \"variable\")) return [];"), "无变量节点时不向后端申请变量采样");
+  assert.ok(client.includes("sample.channels[node.id]") && client.includes('type: "channels", value: valuesList, outputs: outputs'), "求值器支持通道输出端口");
+  assert.ok(client.includes("function flowMergeChannelSamples(") && client.includes("function useFlowChannelSources("), "通道数据参与流程样本合并");
+  assert.ok(client.includes("function flowChannelSourceReady(") && client.includes("function flowChannelStreamSeed("), "未配置完成的数据源不提前连接，配置变化会重连");
+  assert.ok(client.includes("fixedSource") && client.includes("flowSourceWaveConfig(node)"), "数据源节点检查器复用通道页配置组件");
+  assert.ok(client.includes('"运行中（通道）"') && client.includes("channelRuntime.start()"), "通道数据源支持独立运行状态");
+});
