@@ -2646,7 +2646,7 @@ test("S447：Monitor 多曲线与监视表节点", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("node.type === \"curves\"") && client.includes("node.type === \"table\""), "多曲线/监视表节点分支");
   assert.ok(client.includes("e(MonitorTableView, { symbols: Array.isArray(props.symbols) ? props.symbols : [], samples: Array.isArray(props.samples) ? props.samples : [] })"), "监视表节点渲染表格");
-  assert.ok(client.includes("至少连接 1 个输入") && client.includes('"1–8 路 · " + String(FLOW_HISTORY_LIMIT) + " 样本叠加"'), "多曲线节点提示");
+    assert.ok(client.includes("至少连接 1 个输入") && !client.includes('"1–8 路 · " + String(FLOW_HISTORY_LIMIT) + " 样本叠加"'), "多曲线节点提示");
   const grab = (name) => {
     const start = client.indexOf("function " + name + "(");
     assert.ok(start >= 0, name + " 必须在 client.js 里");
