@@ -1281,8 +1281,30 @@
   ".d32-lsp-ref { background: transparent; border: 0; border-bottom: 1px solid color-mix(in srgb, currentColor 8%, transparent); color: var(--d32-text); font-family: var(--d32-mono); font-size: 11px; text-align: left; padding: 3px 8px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
   ".d32-lsp-ref:hover { background: var(--d32-hover); }",
   ".d32-cm6 .cm-editor { height: 100%; background: var(--d32-bg); color: var(--d32-text); font-family: var(--d32-mono); font-size: 12px; }",
+  ".d32-cm6 .cm-editor { position: relative; }",
   ".d32-cm6 .cm-editor.cm-focused { outline: none; }",
   ".d32-cm6 .cm-gutters, .d32-page .cm-gutters { background: var(--d32-bg); color: var(--d32-text-3); border-right: 1px solid var(--d32-line); }",
+  /* 查找/替换：VS Code 式悬浮在编辑器右上角的查找面板（S462）。 */
+  ".d32-cm6 .cm-panels.cm-panels-top { position: absolute; top: 6px; right: 18px; left: auto; width: min(460px, calc(100% - 20px)); z-index: 30; padding: 0; border: 0; background: transparent; pointer-events: none; }",
+  ".d32-cm6 .cm-panels.cm-panels-top .cm-panel { pointer-events: auto; }",
+  ".d32-find-panel { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px 6px 6px; border: 1px solid var(--d32-line-2); border-radius: 6px; background: var(--d32-panel); color: var(--d32-text); box-shadow: 0 6px 20px rgba(0, 0, 0, .38); font-family: var(--d32-ui-font); font-size: 12px; }",
+  ".d32-find-row, .d32-find-replace-row { display: flex; align-items: center; gap: 3px; min-width: 0; }",
+  ".d32-find-replace-row[hidden] { display: none; }",
+  ".d32-find-toggle, .d32-find-toggle-spacer { flex: 0 0 18px; width: 18px; height: 22px; }",
+  ".d32-find-toggle { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--d32-text-2); cursor: pointer; }",
+  ".d32-find-toggle:hover { background: var(--d32-hover); color: var(--d32-text); }",
+  ".d32-find-input-wrap { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 1px; height: 26px; padding: 0 3px 0 4px; border: 1px solid var(--d32-line-2); border-radius: 4px; background: var(--d32-bg); }",
+  ".d32-find-input-wrap:focus-within { border-color: var(--d32-accent); }",
+  ".d32-find-input, .d32-find-replace-input { flex: 1 1 auto; min-width: 0; height: 22px; padding: 0 4px; border: 0; outline: 0; background: transparent; color: var(--d32-text); font-family: var(--d32-ui-font); font-size: 12px; }",
+  ".d32-find-input::placeholder, .d32-find-replace-input::placeholder { color: var(--d32-text-3); }",
+  ".d32-find-option { flex: 0 0 22px; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--d32-text-2); cursor: pointer; }",
+  ".d32-find-option:hover:not(:disabled), .d32-find-nav:hover:not(:disabled), .d32-find-close:hover, .d32-find-replace-button:hover:not(:disabled) { background: var(--d32-hover); color: var(--d32-text); }",
+  ".d32-find-option[aria-pressed=\"true\"] { color: var(--d32-text); border-color: var(--d32-accent); background: var(--d32-sel); }",
+  ".d32-find-option:disabled, .d32-find-nav:disabled, .d32-find-replace-button:disabled { opacity: .38; cursor: default; }",
+  ".d32-find-count { flex: 0 0 auto; min-width: 40px; padding: 0 4px; text-align: center; color: var(--d32-text-2); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }",
+  ".d32-find-nav, .d32-find-close, .d32-find-replace-button { flex: 0 0 24px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--d32-text-2); cursor: pointer; }",
+  ".d32-find-panel .codicon { font-size: 14px; line-height: 1; }",
+  ".d32-find-toggle .codicon { font-size: 12px; }",
   ".d32-page .cm-lineNumbers .cm-gutterElement { position: relative; padding: 0 10px 0 12px; min-width: 52px; cursor: pointer; }",
   ".d32-page .cm-lineNumbers .cm-gutterElement:hover:not(.d32-bp-dot):not(.d32-dbg-arrow)::before { content: \"\"; position: absolute; left: 7px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: rgba(229, 20, 0, .38); }",
   ".d32-page .cm-lineNumbers .cm-gutterElement.cm-activeLineGutter { color: var(--d32-text); }",
@@ -12306,7 +12328,8 @@ function waveRobustRange(rows, channelCount) {
       { keys: "Ctrl+PageDown / Ctrl+PageUp", action: "切到下一个 / 上一个页签" },
       { keys: "Ctrl+Z", action: "撤销" },
       { keys: "Ctrl+Y", action: "重做" },
-      { keys: "Ctrl+F", action: "查找；Enter / Shift+Enter 下一个、上一个，Esc 关闭" },
+      { keys: "Ctrl+F", action: "查找（右上角）；Enter / Shift+Enter 下一个、上一个，Esc 关闭" },
+      { keys: "Ctrl+H", action: "查找与替换（右上角）；Enter 替换，Ctrl+Alt+Enter 全部替换" },
       { keys: "Ctrl+Alt+G", action: "跳到指定行" },
       { keys: "Ctrl+D", action: "选中下一个相同文本" },
       { keys: "Ctrl+/", action: "切换行注释" },
@@ -14648,6 +14671,453 @@ function waveRobustRange(rows, channelCount) {
       return [theme, api.syntaxHighlighting(highlight)];
     }
 
+    /* S462：VS Code 式查找/替换面板。编辑器内所有文件共用这一套 DOM 行为，
+       面板只读写 CodeMirror 的搜索状态，不把查询文本塞进 React state。 */
+    function d32FindApplyCase(text, matched, preserve) {
+      if (preserve !== true || typeof text !== "string" || text === "" || typeof matched !== "string" || matched === "") return text;
+      const letters = matched.replace(/[^A-Za-z]/gu, "");
+      if (letters === "") return text;
+      if (matched === matched.toLowerCase()) return text.toLowerCase();
+      if (matched === matched.toUpperCase()) return text.toUpperCase();
+      if (/^[A-Z]/u.test(matched) && matched.slice(1) === matched.slice(1).toLowerCase()) {
+        return text.charAt(0).toUpperCase() + text.slice(1);
+      }
+      return text;
+    }
+
+    function d32FindReplaceOnePreserve(api, view, query) {
+      if (query === null || query.valid !== true || view.state.readOnly === true) return false;
+      if (typeof query.create !== "function") return typeof api.replaceNext === "function" ? api.replaceNext(view) : false;
+      const impl = query.create();
+      if (impl === null || typeof impl !== "object" || typeof impl.nextMatch !== "function" || typeof impl.getReplacement !== "function") {
+        return typeof api.replaceNext === "function" ? api.replaceNext(view) : false;
+      }
+      const selection = view.state.selection.main;
+      let next = impl.nextMatch(view.state, selection.from, selection.from);
+      if (!next) return false;
+      const changes = [];
+      if (next.precise !== true) {
+        next = impl.nextMatch(view.state, next.from, next.to);
+      } else if (next.from === selection.from && next.to === selection.to) {
+        changes.push({
+          from: next.from,
+          to: next.to,
+          insert: d32FindApplyCase(impl.getReplacement(next), view.state.sliceDoc(next.from, next.to), true),
+        });
+        next = impl.nextMatch(view.state, next.from, next.to);
+      }
+      const changeSet = view.state.changes(changes);
+      if (next) {
+        view.dispatch({
+          changes: changeSet,
+          selection: { anchor: changeSet.mapPos(next.from, 1), head: changeSet.mapPos(next.to, -1) },
+          scrollIntoView: true,
+          userEvent: "input.replace",
+        });
+      } else if (changes.length > 0) {
+        view.dispatch({ changes: changeSet, userEvent: "input.replace" });
+      }
+      return true;
+    }
+
+    function d32FindReplaceAllPreserve(api, view, query) {
+      if (query === null || query.valid !== true || view.state.readOnly === true) return false;
+      if (typeof query.create !== "function") return typeof api.replaceAll === "function" ? api.replaceAll(view) : false;
+      const impl = query.create();
+      if (impl === null || typeof impl !== "object" || typeof impl.matchAll !== "function" || typeof impl.getReplacement !== "function") {
+        return typeof api.replaceAll === "function" ? api.replaceAll(view) : false;
+      }
+      const ranges = impl.matchAll(view.state, 1e9);
+      if (!Array.isArray(ranges) || ranges.length === 0) return false;
+      const changes = [];
+      for (const range of ranges) {
+        if (range.precise !== true) continue;
+        changes.push({
+          from: range.from,
+          to: range.to,
+          insert: d32FindApplyCase(impl.getReplacement(range), view.state.sliceDoc(range.from, range.to), true),
+        });
+      }
+      if (changes.length === 0) return false;
+      view.dispatch({ changes, userEvent: "input.replace.all" });
+      return true;
+    }
+
+    function d32FindCreatePanel(api, view) {
+      const initial = (function () {
+        try {
+          return typeof api.getSearchQuery === "function" ? api.getSearchQuery(view.state) : null;
+        } catch {
+          return null;
+        }
+      })();
+      const status = {
+        caseSensitive: initial !== null && initial.caseSensitive === true,
+        regexp: initial !== null && initial.regexp === true,
+        wholeWord: initial !== null && initial.wholeWord === true,
+        preserveCase: false,
+        replaceOpen: false,
+        inSelection: false,
+        selectionRange: null,
+      };
+      const make = (tag, className, text) => {
+        const node = document.createElement(tag);
+        if (className !== undefined) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      };
+      const icon = (name) => make("span", "codicon codicon-" + name);
+      const button = (className, iconName, title, label, run) => {
+        const node = make("button", className);
+        node.type = "button";
+        node.title = title;
+        node.setAttribute("aria-label", label);
+        node.appendChild(icon(iconName));
+        node.addEventListener("mousedown", (event) => event.preventDefault());
+        node.addEventListener("click", run);
+        return node;
+      };
+      const setPressed = (node, on) => node.setAttribute("aria-pressed", on === true ? "true" : "false");
+
+      const dom = make("div", "d32-find-panel");
+      dom.setAttribute("role", "search");
+      dom.setAttribute("aria-label", "在文件中查找");
+      const searchRow = make("div", "d32-find-row");
+      const replaceRow = make("div", "d32-find-replace-row");
+      replaceRow.hidden = true;
+      const toggle = button("d32-find-toggle", "chevron-right", "在查找和替换之间切换", "切换替换", () => {
+        if (view.state.readOnly === true) return;
+        setReplaceOpen(!status.replaceOpen);
+        if (status.replaceOpen === true) {
+          replaceInput.focus();
+          replaceInput.select();
+        } else if (document.activeElement === replaceInput) {
+          searchInput.focus();
+          searchInput.select();
+        }
+      });
+      const searchWrap = make("div", "d32-find-input-wrap");
+      const searchInput = make("input", "d32-find-input");
+      searchInput.type = "text";
+      searchInput.placeholder = "查找";
+      searchInput.setAttribute("aria-label", "查找");
+      searchInput.setAttribute("main-field", "true");
+      searchInput.autocomplete = "off";
+      searchInput.spellcheck = false;
+      searchWrap.appendChild(searchInput);
+      const caseBtn = button("d32-find-option", "case-sensitive", "区分大小写 (Alt+C)", "区分大小写", () => {
+        status.caseSensitive = !status.caseSensitive;
+        syncButtons();
+        commit();
+      });
+      const wordBtn = button("d32-find-option", "whole-word", "全字匹配 (Alt+W)", "全字匹配", () => {
+        status.wholeWord = !status.wholeWord;
+        syncButtons();
+        commit();
+      });
+      const regexBtn = button("d32-find-option", "regex", "使用正则表达式 (Alt+R)", "使用正则表达式", () => {
+        status.regexp = !status.regexp;
+        syncButtons();
+        commit();
+      });
+      searchWrap.appendChild(caseBtn);
+      searchWrap.appendChild(wordBtn);
+      searchWrap.appendChild(regexBtn);
+      const count = make("span", "d32-find-count", "无结果");
+      count.setAttribute("aria-live", "polite");
+      const prevBtn = button("d32-find-nav", "arrow-up", "上一个匹配项 (Shift+Enter)", "上一个匹配项", () => {
+        if (typeof api.findPrevious === "function") api.findPrevious(view);
+      });
+      const nextBtn = button("d32-find-nav", "arrow-down", "下一个匹配项 (Enter)", "下一个匹配项", () => {
+        if (typeof api.findNext === "function") api.findNext(view);
+      });
+      const selectionBtn = button("d32-find-option", "selection", "在选定内容中查找", "在选定内容中查找", () => {
+        if (status.inSelection === true) {
+          status.inSelection = false;
+          status.selectionRange = null;
+        } else {
+          const range = view.state.selection.main;
+          if (range.empty === true) return;
+          status.inSelection = true;
+          status.selectionRange = { from: range.from, to: range.to };
+        }
+        syncButtons();
+        commit();
+      });
+      const closeBtn = button("d32-find-close", "close", "关闭查找 (Esc)", "关闭查找", () => {
+        if (typeof api.closeSearchPanel === "function") api.closeSearchPanel(view);
+      });
+      searchRow.appendChild(toggle);
+      searchRow.appendChild(searchWrap);
+      searchRow.appendChild(count);
+      searchRow.appendChild(prevBtn);
+      searchRow.appendChild(nextBtn);
+      searchRow.appendChild(selectionBtn);
+      searchRow.appendChild(closeBtn);
+
+      const replaceSpacer = make("span", "d32-find-toggle-spacer");
+      const replaceWrap = make("div", "d32-find-input-wrap");
+      const replaceInput = make("input", "d32-find-replace-input");
+      replaceInput.type = "text";
+      replaceInput.placeholder = "替换";
+      replaceInput.setAttribute("aria-label", "替换");
+      replaceInput.autocomplete = "off";
+      replaceInput.spellcheck = false;
+      replaceWrap.appendChild(replaceInput);
+      const preserveBtn = button("d32-find-option", "preserve-case", "保留大小写 (Alt+P)", "保留大小写", () => {
+        status.preserveCase = !status.preserveCase;
+        syncButtons();
+      });
+      replaceWrap.appendChild(preserveBtn);
+      const replaceBtn = button("d32-find-replace-button", "replace", "替换 (Enter)", "替换", () => runReplace(false));
+      const replaceAllBtn = button("d32-find-replace-button", "replace-all", "全部替换 (Ctrl+Alt+Enter)", "全部替换", () => runReplace(true));
+      replaceRow.appendChild(replaceSpacer);
+      replaceRow.appendChild(replaceWrap);
+      replaceRow.appendChild(replaceBtn);
+      replaceRow.appendChild(replaceAllBtn);
+      dom.appendChild(searchRow);
+      dom.appendChild(replaceRow);
+      if (view.state.readOnly === true) {
+        toggle.disabled = true;
+        replaceRow.hidden = true;
+      }
+
+      let currentQuery = null;
+      let lastKey = "";
+      function queryKey() {
+        const range = status.inSelection === true && status.selectionRange !== null ? status.selectionRange : null;
+        return JSON.stringify([
+          searchInput.value,
+          status.caseSensitive,
+          status.regexp,
+          status.wholeWord,
+          replaceInput.value,
+          range === null ? null : [range.from, range.to],
+        ]);
+      }
+      function makeQuery() {
+        const range = status.inSelection === true && status.selectionRange !== null ? status.selectionRange : null;
+        return new api.SearchQuery({
+          search: searchInput.value,
+          caseSensitive: status.caseSensitive,
+          regexp: status.regexp,
+          wholeWord: status.wholeWord,
+          replace: replaceInput.value,
+          test: range === null ? undefined : (match, state, from, to) => from >= range.from && to <= range.to,
+        });
+      }
+      function commit() {
+        const key = queryKey();
+        if (key === lastKey) return;
+        lastKey = key;
+        const query = makeQuery();
+        currentQuery = query;
+        view.dispatch({ effects: api.setSearchQuery.of(query) });
+      }
+      function syncButtons() {
+        setPressed(caseBtn, status.caseSensitive);
+        setPressed(wordBtn, status.wholeWord);
+        setPressed(regexBtn, status.regexp);
+        setPressed(selectionBtn, status.inSelection);
+        setPressed(preserveBtn, status.preserveCase);
+        if (view.state.readOnly !== true) {
+          selectionBtn.disabled = status.inSelection !== true && view.state.selection.main.empty === true;
+        }
+      }
+      function setReplaceOpen(open) {
+        status.replaceOpen = open === true && view.state.readOnly !== true;
+        replaceRow.hidden = !status.replaceOpen;
+        toggle.replaceChildren(icon(status.replaceOpen ? "chevron-down" : "chevron-right"));
+        toggle.title = status.replaceOpen ? "隐藏替换" : "在查找和替换之间切换";
+        dom.setAttribute("data-replace-open", status.replaceOpen ? "1" : "0");
+      }
+      function syncFromQuery(query) {
+        if (query === null || query === undefined) return;
+        if (searchInput.value !== query.search) searchInput.value = query.search;
+        if (replaceInput.value !== query.replace) replaceInput.value = query.replace;
+        status.caseSensitive = query.caseSensitive === true;
+        status.regexp = query.regexp === true;
+        status.wholeWord = query.wholeWord === true;
+        if (query.test === undefined) {
+          status.inSelection = false;
+          status.selectionRange = null;
+        }
+        lastKey = queryKey();
+        syncButtons();
+      }
+      function refresh() {
+        let query = null;
+        try {
+          query = typeof api.getSearchQuery === "function" ? api.getSearchQuery(view.state) : null;
+        } catch {
+          query = null;
+        }
+        if (query === null) return;
+        if (query !== currentQuery && (currentQuery === null || !query.eq(currentQuery))) {
+          currentQuery = query;
+          syncFromQuery(query);
+        }
+        let total = 0;
+        let index = -1;
+        if (query.valid === true) {
+          const selection = view.state.selection.main;
+          for (const match of query.getCursor(view.state.doc)) {
+            if (index < 0 && match.from === selection.from && match.to === selection.to) index = total;
+            if (index < 0 && match.from >= selection.from) index = total;
+            total += 1;
+          }
+        }
+        count.textContent = total === 0 ? "无结果" : String(index < 0 ? total : Math.min(index + 1, total)) + "/" + String(total);
+        const disabled = total === 0;
+        prevBtn.disabled = disabled;
+        nextBtn.disabled = disabled;
+        const readOnly = view.state.readOnly === true;
+        replaceBtn.disabled = readOnly || disabled;
+        replaceAllBtn.disabled = readOnly || disabled;
+        selectionBtn.disabled = readOnly !== true && status.inSelection !== true && view.state.selection.main.empty === true;
+      }
+      function runReplace(all) {
+        commit();
+        let query = null;
+        try {
+          query = typeof api.getSearchQuery === "function" ? api.getSearchQuery(view.state) : null;
+        } catch {
+          query = null;
+        }
+        if (all === true) {
+          if (status.preserveCase === true) d32FindReplaceAllPreserve(api, view, query);
+          else if (typeof api.replaceAll === "function") api.replaceAll(view);
+        } else if (status.preserveCase === true) {
+          d32FindReplaceOnePreserve(api, view, query);
+        } else if (typeof api.replaceNext === "function") {
+          api.replaceNext(view);
+        }
+        refresh();
+      }
+      searchInput.addEventListener("input", commit);
+      replaceInput.addEventListener("input", commit);
+      dom.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          if (typeof api.closeSearchPanel === "function") api.closeSearchPanel(view);
+          return;
+        }
+        if ((event.ctrlKey === true || event.metaKey === true) && event.altKey !== true) {
+          const key = event.key.toLowerCase();
+          if (key === "f") {
+            event.preventDefault();
+            searchInput.focus();
+            searchInput.select();
+            return;
+          }
+          if (key === "h") {
+            event.preventDefault();
+            if (view.state.readOnly !== true) {
+              setReplaceOpen(true);
+              replaceInput.focus();
+              replaceInput.select();
+            }
+            return;
+          }
+          if (key === "g") {
+            event.preventDefault();
+            if (event.shiftKey === true) {
+              if (typeof api.findPrevious === "function") api.findPrevious(view);
+            } else if (typeof api.findNext === "function") {
+              api.findNext(view);
+            }
+            return;
+          }
+        }
+        if (event.key === "F3") {
+          event.preventDefault();
+          if (event.shiftKey === true) {
+            if (typeof api.findPrevious === "function") api.findPrevious(view);
+          } else if (typeof api.findNext === "function") {
+            api.findNext(view);
+          }
+          return;
+        }
+        if (event.key === "Enter") {
+          if (event.target === searchInput) {
+            event.preventDefault();
+            if (event.shiftKey === true) {
+              if (typeof api.findPrevious === "function") api.findPrevious(view);
+            } else if (typeof api.findNext === "function") {
+              api.findNext(view);
+            }
+          } else if (event.target === replaceInput) {
+            event.preventDefault();
+            runReplace(event.ctrlKey === true && event.altKey === true);
+          }
+          return;
+        }
+        if (event.altKey === true && event.ctrlKey !== true && event.metaKey !== true) {
+          const key = event.key.toLowerCase();
+          if (key === "c") {
+            event.preventDefault();
+            status.caseSensitive = !status.caseSensitive;
+            syncButtons();
+            commit();
+          } else if (key === "w") {
+            event.preventDefault();
+            status.wholeWord = !status.wholeWord;
+            syncButtons();
+            commit();
+          } else if (key === "r") {
+            event.preventDefault();
+            status.regexp = !status.regexp;
+            syncButtons();
+            commit();
+          } else if (key === "p" && status.replaceOpen === true) {
+            event.preventDefault();
+            status.preserveCase = !status.preserveCase;
+            syncButtons();
+          }
+        }
+      });
+      dom.__d32SetReplace = (open) => {
+        if (view.state.readOnly === true) return;
+        setReplaceOpen(open === true);
+        if (open === true) {
+          replaceInput.focus();
+          replaceInput.select();
+        }
+      };
+      const onDocumentMouseDown = (event) => {
+        if (dom.contains(event.target) === false && typeof api.closeSearchPanel === "function") {
+          api.closeSearchPanel(view);
+        }
+      };
+      document.addEventListener("mousedown", onDocumentMouseDown, true);
+      syncFromQuery(initial);
+      refresh();
+      return {
+        dom,
+        top: true,
+        mount() {
+          searchInput.focus();
+          searchInput.select();
+        },
+        update() {
+          refresh();
+        },
+        destroy() {
+          document.removeEventListener("mousedown", onDocumentMouseDown, true);
+        },
+      };
+    }
+
+    function d32FindOpen(api, view, withReplace) {
+      if (typeof api.openSearchPanel !== "function") return false;
+      const opened = api.openSearchPanel(view);
+      if (withReplace === true) {
+        const panel = view.dom.querySelector(".d32-find-panel");
+        if (panel && typeof panel.__d32SetReplace === "function") panel.__d32SetReplace(true);
+      }
+      return opened;
+    }
+
     /**
      * 中栏的编辑器（S249）：CodeMirror 6。
      *
@@ -16721,6 +17191,9 @@ function installLspUi(view, api, propsRef, note) {
                   : [],
                 ...(typeof api.lintGutter === "function" ? [api.lintGutter()] : []),
                 api.highlightSelectionMatches(),
+                typeof api.search === "function" && api.SearchQuery !== undefined
+                  ? api.search({ top: true, createPanel: (panelView) => d32FindCreatePanel(api, panelView) })
+                  : [],
               /* 缩进宽度来自设置页；没有这两个 facet，Tab 永远是两格（S250）。 */
               api.EditorState.tabSize.of(tabSize),
               api.indentUnit.of(" ".repeat(tabSize)),
@@ -16736,6 +17209,9 @@ function installLspUi(view, api, propsRef, note) {
                   { key: "Ctrl-PageDown", preventDefault: true, run: () => { runProps("onNextTab"); return true; } },
                   { key: "Ctrl-PageUp", preventDefault: true, run: () => { runProps("onPrevTab"); return true; } },
                   { key: "Mod-Shift-i", preventDefault: true, run: () => { if (typeof formatRef.current === "function") formatRef.current(); return true; } },
+                  { key: "Mod-f", preventDefault: true, run: (target) => d32FindOpen(api, target, false) },
+                  { key: "Mod-h", preventDefault: true, run: (target) => d32FindOpen(api, target, true) },
+                  { key: "Mod-/", preventDefault: true, run: (target) => { if (propsRef.current.readOnly === true) return true; return typeof api.toggleComment === "function" ? api.toggleComment(target) : false; } },
                   api.indentWithTab,
                   ...api.closeBracketsKeymap,
                   ...api.defaultKeymap,

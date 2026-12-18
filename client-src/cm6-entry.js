@@ -47,6 +47,7 @@ import {
   historyKeymap,
   defaultKeymap,
   indentWithTab,
+  toggleComment,
 } from "@codemirror/commands";
 import {
   bracketMatching,
@@ -61,7 +62,21 @@ import {
   closeBrackets,
   closeBracketsKeymap,
 } from "@codemirror/autocomplete";
-import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
+import {
+  searchKeymap,
+  highlightSelectionMatches,
+  search,
+  SearchQuery,
+  setSearchQuery,
+  getSearchQuery,
+  openSearchPanel,
+  closeSearchPanel,
+  findNext,
+  findPrevious,
+  replaceNext,
+  replaceAll,
+  searchPanelOpen,
+} from "@codemirror/search";
 import { setDiagnostics, lintGutter } from "@codemirror/lint";
 import { cpp } from "@codemirror/lang-cpp";
 import { tags } from "@lezer/highlight";
@@ -91,6 +106,18 @@ export const cm6 = {
   closeBracketsKeymap,
   searchKeymap,
   highlightSelectionMatches,
+  search,
+  SearchQuery,
+  setSearchQuery,
+  getSearchQuery,
+  openSearchPanel,
+  closeSearchPanel,
+  findNext,
+  findPrevious,
+  replaceNext,
+  replaceAll,
+  searchPanelOpen,
+  toggleComment,
   cpp,
   syntaxHighlighting,
   HighlightStyle,

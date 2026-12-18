@@ -2875,3 +2875,21 @@ test("S461：Monitor 曲线缓存大容量化与绘制降采样", () => {
   const service = readFileSync(new URL("../src/engine/monitor/service.ts", import.meta.url), "utf8");
   assert.ok(service.includes("const MAX_BUFFER_SAMPLES = 20000;") && service.includes("const MAX_RETURN_SAMPLES = MAX_BUFFER_SAMPLES;"), "Monitor 服务端缓冲与初始返回上限提升");
 });
+
+test("S462：文件编辑器查找替换为右上角 VS Code 式面板并支持 Ctrl+/ 行注释", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const entry = readFileSync(new URL("../client-src/cm6-entry.js", import.meta.url), "utf8");
+  const vendor = readFileSync(new URL("../client/vendor/cm6/cm6.min.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function d32FindCreatePanel(api, view)") && client.includes('setAttribute("main-field", "true")'), "查找面板接入 CM6 搜索状态并保留 [main-field] 焦点契约");
+  assert.ok(client.includes('api.search({ top: true, createPanel: (panelView) => d32FindCreatePanel(api, panelView) })'), "编辑器注册自定义顶部查找面板");
+  assert.ok(client.includes('"chevron-right"') && client.includes("d32-find-replace-row") && client.includes("preserveCase"), "支持折叠替换行与保留大小写");
+  assert.ok(client.includes("d32-find-count") && client.includes("无结果") && client.includes("api.findPrevious(view)") && client.includes("api.findNext(view)"), "显示当前/总数并支持上下跳转");
+  assert.ok(client.includes('event.ctrlKey === true && event.altKey === true') && client.includes("d32FindReplaceAllPreserve") && client.includes("d32FindReplaceOnePreserve"), "替换当前/全部替换并支持保留大小写");
+  assert.ok(client.includes("query.test === undefined") && client.includes("from >= range.from && to <= range.to"), "选区查找用 SearchQuery.test 限定匹配范围");
+  assert.ok(client.includes('{ key: "Mod-f", preventDefault: true, run: (target) => d32FindOpen(api, target, false) }') && client.includes('{ key: "Mod-h", preventDefault: true, run: (target) => d32FindOpen(api, target, true) }'), "Ctrl+F 打开查找，Ctrl+H 打开替换");
+  assert.ok(client.includes('{ key: "Mod-/", preventDefault: true, run: (target) =>') && client.includes("api.toggleComment(target)"), "Ctrl+/ 切换行注释");
+  assert.ok(client.includes(".d32-cm6 .cm-panels.cm-panels-top { position: absolute; top: 6px; right: 18px;"), "查找面板悬浮在编辑器右上角");
+  assert.ok(client.includes('{ keys: "Ctrl+H", action: "查找与替换（右上角）'), "快捷键清单列出 Ctrl+H");
+  assert.ok(entry.includes("toggleComment") && entry.includes("search,") && entry.includes("SearchQuery") && entry.includes("setSearchQuery") && entry.includes("replaceNext") && entry.includes("replaceAll"), "CM6 vendor entry 导出查找替换与注释所需 API");
+  assert.ok(vendor.includes("openSearchPanel") && vendor.includes("toggleComment") && vendor.includes("SearchQuery"), "CM6 预构建产物包含新增导出");
+});
