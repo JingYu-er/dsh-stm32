@@ -1488,6 +1488,7 @@ window.__ModuleLoader__.load({
   ".d32-monitor-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 220px; padding: 24px; text-align: center; border: 1px dashed var(--d32-line-2); border-radius: 8px; color: var(--d32-text-3); font-size: 12px; line-height: 1.7; }",
   ".d32-monitor-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-family: var(--d32-font-code); font-size: 10.5px; color: var(--d32-text-3); }",
   ".d32-monitor-error { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-err) 45%, transparent); border-radius: 6px; color: var(--d32-err); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
+  ".d32-monitor-notice { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-accent) 45%, transparent); border-radius: 6px; color: var(--d32-text-2); background: color-mix(in srgb, var(--d32-accent) 8%, transparent); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
   ".d32-monitor-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-family: var(--d32-font); }",
   ".d32-monitor-side-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }",
   ".d32-monitor-side-label { font-size: 11px; color: var(--d32-text-3); }",
@@ -21577,7 +21578,7 @@ const FLOW_HEADER_H = 28;
         ),
         monitor.error === "" && notice === ""
           ? null
-          : e("div", { className: "d32-monitor-error" }, monitor.error !== "" ? monitor.error : notice),
+          : e("div", { className: monitor.error !== "" ? "d32-monitor-error" : "d32-monitor-notice" }, monitor.error !== "" ? monitor.error : notice),
         monitor.readOnly === true
           ? e("div", { className: "d32-monitor-note", style: { color: "var(--d32-warn)" }, title: "同一个探针只允许一个控制会话；其它会话可查看采样与流程" }, "只读查看 · 另一个会话正在控制探针")
           : null,
@@ -22245,23 +22246,31 @@ const FLOW_HEADER_H = 28;
       if (state === null || state === undefined) return e("div", { style: muted }, "等待采样…");
       if (state.ok !== true) return e("div", { className: "d32-flow-hint", style: { padding: "4px", color: "var(--d32-warn, #e6c07b)" } }, state.error ?? "节点未产生输出");
       if (type === "display") {
-        return e("div", { className: "d32-dash-embedded-display", style: { display: "flex", flexDirection: "column", gap: "4px" } },
-          e("div", { style: { fontSize: "24px", fontWeight: "700", color: "var(--d32-text)" } }, flowFormatValue(state.value, state.type)),
+        return e("div", { className: "d32-dash-embedded-display", style: { display: "flex", flexDirection: "column", gap: "4px", height: "100%", minHeight: 0 } },
+          e(FlowPlotArea, { style: { minHeight: "48px" } }, (plotWidth, plotHeight) => {
+            const size = Math.max(16, Math.min(96, Math.round(Math.min(plotHeight * 0.62, plotWidth / 5))));
+            return e("div", { style: { width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: size + "px", fontWeight: "700", color: "var(--d32-text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, flowFormatValue(state.value, state.type));
+          }),
           e("div", { style: muted }, state.type ?? "number"),
         );
       }
       if (type === "log") {
         const lines = result?.logs?.[node.id] ?? [];
-        return e("pre", { className: "d32-dash-embedded-log", style: { margin: "0", fontFamily: "monospace", fontSize: "10px", lineHeight: 1.5, whiteSpace: "pre-wrap", color: "var(--d32-text-2)" } },
-          lines.length === 0 ? "等待日志…" : lines.slice(-8).join("\n"));
+        return e("div", { className: "d32-dash-embedded-log-wrap", style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
+          e(FlowPlotArea, { style: { minHeight: "60px" } }, (plotWidth, plotHeight) => {
+            const maxLines = Math.max(3, Math.min(200, Math.floor(plotHeight / 15)));
+            const shown = lines.slice(-maxLines);
+            return e("pre", { className: "d32-dash-embedded-log", style: { margin: "0", width: "100%", height: "100%", overflow: "auto", fontFamily: "monospace", fontSize: "10px", lineHeight: 1.5, whiteSpace: "pre-wrap", color: "var(--d32-text-2)" } },
+              shown.length === 0 ? "等待日志…" : shown.join("\n"));
+          }),
+        );
       }
       if (type === "graph") {
         const values = result?.histories?.[node.id] ?? result?.nodeHistories?.[node.id] ?? [];
-        const path = flowPolylinePath(values, 240, 70);
-        return e("div", { className: "d32-dash-embedded-graph", style: { display: "flex", flexDirection: "column", gap: "4px", height: "100%" } },
-          e("svg", { viewBox: "0 0 240 70", preserveAspectRatio: "none", style: { width: "100%", flex: "1 1 auto", minHeight: "32px" } },
-            e("path", { d: path, fill: "none", stroke: "var(--d32-accent)", strokeWidth: 1.5, vectorEffect: "non-scaling-stroke" }),
-          ),
+        return e("div", { className: "d32-dash-embedded-graph", style: { display: "flex", flexDirection: "column", gap: "4px", height: "100%", minHeight: 0 } },
+          e(FlowPlotArea, { style: { minHeight: "48px" } }, (plotWidth, plotHeight) => e("svg", { width: plotWidth, height: plotHeight, viewBox: "0 0 " + plotWidth + " " + plotHeight, style: { display: "block", width: "100%", height: "100%" } },
+            e("path", { d: flowPolylinePath(values, plotWidth, plotHeight), fill: "none", stroke: "var(--d32-accent)", strokeWidth: 1.5, vectorEffect: "non-scaling-stroke" }),
+          )),
           e("div", { style: Object.assign({}, muted, { display: "flex", justifyContent: "space-between" }) },
             e("span", null, values.length > 0 ? String(values[values.length - 1]) : "—"),
             e("span", null, values.length + " 样本"),
@@ -22276,19 +22285,18 @@ const FLOW_HEADER_H = 28;
         const min = finite.length > 0 ? Math.min(...finite) : 0;
         const max = finite.length > 0 ? Math.max(...finite) : 1;
         const span = max === min ? 1 : max - min;
-        return e("div", { className: "d32-dash-embedded-curves", style: { display: "flex", flexDirection: "column", gap: "4px", height: "100%" } },
-          e("svg", { viewBox: "0 0 240 70", preserveAspectRatio: "none", style: { width: "100%", flex: "1 1 auto", minHeight: "32px" } },
+        return e("div", { className: "d32-dash-embedded-curves", style: { display: "flex", flexDirection: "column", gap: "4px", height: "100%", minHeight: 0 } },
+          e(FlowPlotArea, { style: { minHeight: "48px" } }, (plotWidth, plotHeight) => e("svg", { width: plotWidth, height: plotHeight, viewBox: "0 0 " + plotWidth + " " + plotHeight, style: { display: "block", width: "100%", height: "100%" } },
             series.map((item, index) => {
               const values = (item.values ?? []).map(Number);
-              const step = values.length > 1 ? 240 / (values.length - 1) : 0;
               const path = values.map((value, position) => {
-                const x = values.length > 1 ? position * step : 120;
-                const y = max === min ? 35 : 68 - ((value - min) / span) * 66;
+                const x = values.length > 1 ? (position / (values.length - 1)) * plotWidth : plotWidth / 2;
+                const y = plotHeight - 2 - ((value - min) / span) * Math.max(1, plotHeight - 4);
                 return (position === 0 ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1);
               }).join(" ");
               return e("path", { key: item.port ?? index, d: path, fill: "none", stroke: colors[index % colors.length], strokeWidth: 1.2, vectorEffect: "non-scaling-stroke" });
             }),
-          ),
+          )),
           e("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", fontSize: "10px", color: "var(--d32-text-3)" } },
             series.map((item, index) => e("span", { key: item.port ?? index, style: { color: colors[index % colors.length] } },
               item.label + "=" + (item.values?.length ? item.values[item.values.length - 1] : "—"))),
@@ -22297,28 +22305,29 @@ const FLOW_HEADER_H = 28;
       }
       if (type === "radar") {
         const axes = state.value?.axes ?? [];
-        const size = 150;
-        const cx = size / 2;
-        const cy = size / 2 + 4;
-        const radius = 52;
-        const point = (index, ratio) => {
-          const angle = -Math.PI / 2 + (index * Math.PI * 2) / Math.max(1, axes.length);
-          return [cx + Math.cos(angle) * radius * ratio, cy + Math.sin(angle) * radius * ratio];
-        };
-        const polygon = axes.map((axis, index) => point(index, Math.max(0.02, Number(axis.ratio) || 0)).map((value) => value.toFixed(1)).join(",")).join(" ");
-        return e("div", { className: "d32-dash-embedded-radar", style: { display: "flex", flexDirection: "column", alignItems: "center", gap: "4px" } },
-          e("svg", { viewBox: "0 0 " + size + " " + size, style: { width: "100%", maxWidth: "190px", height: "auto" } },
-            [0.25, 0.5, 0.75, 1].map((ratio) => e("polygon", { key: "ring" + ratio, points: axes.map((_, index) => point(index, ratio).map((value) => value.toFixed(1)).join(",")).join(" "), fill: "none", stroke: "var(--d32-border)", strokeWidth: 0.8 })),
-            axes.map((_, index) => {
-              const end = point(index, 1);
-              return e("line", { key: "axis" + index, x1: cx, y1: cy, x2: end[0], y2: end[1], stroke: "var(--d32-border)", strokeWidth: 0.8 });
-            }),
-            e("polygon", { points: polygon, fill: "rgba(59,130,246,0.25)", stroke: "var(--d32-accent)", strokeWidth: 1.5 }),
-            axes.map((axis, index) => {
-              const end = point(index, 1.16);
-              return e("text", { key: "label" + index, x: end[0], y: end[1], textAnchor: "middle", fill: "var(--d32-text-3)", fontSize: "9" }, String(axis.label ?? axis.port ?? ("轴" + (index + 1))));
-            }),
-          ),
+        return e("div", { className: "d32-dash-embedded-radar", style: { display: "flex", flexDirection: "column", alignItems: "center", gap: "4px", height: "100%", minHeight: 0 } },
+          e(FlowPlotArea, { style: { minHeight: "110px" } }, (plotWidth, plotHeight) => {
+            const cx = plotWidth / 2;
+            const cy = plotHeight / 2;
+            const radius = Math.max(10, Math.min(plotWidth, plotHeight) * 0.36);
+            const point = (index, ratio) => {
+              const angle = -Math.PI / 2 + (index * Math.PI * 2) / Math.max(1, axes.length);
+              return [cx + Math.cos(angle) * radius * ratio, cy + Math.sin(angle) * radius * ratio];
+            };
+            const polygon = axes.map((axis, index) => point(index, Math.max(0.02, Number(axis.ratio) || 0)).map((value) => value.toFixed(1)).join(",")).join(" ");
+            return e("svg", { width: plotWidth, height: plotHeight, viewBox: "0 0 " + plotWidth + " " + plotHeight, style: { display: "block", width: "100%", height: "100%" } },
+              [0.25, 0.5, 0.75, 1].map((ratio) => e("polygon", { key: "ring" + ratio, points: axes.map((_, index) => point(index, ratio).map((value) => value.toFixed(1)).join(",")).join(" "), fill: "none", stroke: "var(--d32-border)", strokeWidth: 0.8 })),
+              axes.map((_, index) => {
+                const end = point(index, 1);
+                return e("line", { key: "axis" + index, x1: cx, y1: cy, x2: end[0], y2: end[1], stroke: "var(--d32-border)", strokeWidth: 0.8 });
+              }),
+              e("polygon", { points: polygon, fill: "rgba(59,130,246,0.25)", stroke: "var(--d32-accent)", strokeWidth: 1.5 }),
+              axes.map((axis, index) => {
+                const end = point(index, 1.16);
+                return e("text", { key: "label" + index, x: end[0], y: end[1], textAnchor: "middle", fill: "var(--d32-text-3)", fontSize: "9" }, String(axis.label ?? axis.port ?? ("轴" + (index + 1))));
+              }),
+            );
+          }),
           e("div", { style: Object.assign({}, muted, { textAlign: "center" }) }, axes.map((axis) => axis.label + "=" + axis.text).join(" · ")),
         );
       }
@@ -22326,40 +22335,46 @@ const FLOW_HEADER_H = 28;
         const pitch = ((Number(state.value?.pitch) || 0) * Math.PI) / 180;
         const yaw = ((Number(state.value?.yaw) || 0) * Math.PI) / 180;
         const roll = ((Number(state.value?.roll) || 0) * Math.PI) / 180;
-        const project = (point) => {
-          let [x, y, z] = point;
-          const nextX = x * Math.cos(yaw) + z * Math.sin(yaw);
-          let nextZ = -x * Math.sin(yaw) + z * Math.cos(yaw);
-          const nextY = y * Math.cos(pitch) - nextZ * Math.sin(pitch);
-          nextZ = y * Math.sin(pitch) + nextZ * Math.cos(pitch);
-          const rotatedX = nextX * Math.cos(roll) - nextY * Math.sin(roll);
-          const rotatedY = nextX * Math.sin(roll) + nextY * Math.cos(roll);
-          const scale = 2.2 / (4.5 - nextZ);
-          return [75 + rotatedX * 34 * scale, 72 - rotatedY * 34 * scale];
-        };
         const vertices = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]];
         const edges = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
-        const projected = vertices.map(project);
-        return e("div", { className: "d32-dash-embedded-attitude", style: { display: "flex", flexDirection: "column", alignItems: "center", gap: "4px" } },
-          e("svg", { viewBox: "0 0 150 144", style: { width: "100%", maxWidth: "190px", height: "auto" } },
-            edges.map((edge, index) => e("line", { key: "edge" + index, x1: projected[edge[0]][0], y1: projected[edge[0]][1], x2: projected[edge[1]][0], y2: projected[edge[1]][1], stroke: "var(--d32-border-strong, #7a7a7a)", strokeWidth: 1 })),
-            e("line", { x1: 75, y1: 72, x2: 108, y2: 72, stroke: "#ef4444", strokeWidth: 1.5 }),
-            e("line", { x1: 75, y1: 72, x2: 75, y2: 39, stroke: "#22c55e", strokeWidth: 1.5 }),
-            e("line", { x1: 75, y1: 72, x2: 92, y2: 88, stroke: "#3b82f6", strokeWidth: 1.5 }),
-          ),
+        return e("div", { className: "d32-dash-embedded-attitude", style: { display: "flex", flexDirection: "column", alignItems: "center", gap: "4px", height: "100%", minHeight: 0 } },
+          e(FlowPlotArea, { style: { minHeight: "110px" } }, (plotWidth, plotHeight) => {
+            const cx = plotWidth / 2;
+            const cy = plotHeight / 2;
+            const axis = Math.min(plotWidth, plotHeight) * 0.22;
+            const unit = Math.min(plotWidth, plotHeight) * 0.2267;
+            const project = (point) => {
+              let [x, y, z] = point;
+              const nextX = x * Math.cos(yaw) + z * Math.sin(yaw);
+              let nextZ = -x * Math.sin(yaw) + z * Math.cos(yaw);
+              const nextY = y * Math.cos(pitch) - nextZ * Math.sin(pitch);
+              nextZ = y * Math.sin(pitch) + nextZ * Math.cos(pitch);
+              const rotatedX = nextX * Math.cos(roll) - nextY * Math.sin(roll);
+              const rotatedY = nextX * Math.sin(roll) + nextY * Math.cos(roll);
+              const scale = 2.2 / (4.5 - nextZ);
+              return [cx + rotatedX * unit * scale, cy - rotatedY * unit * scale];
+            };
+            const projected = vertices.map(project);
+            return e("svg", { width: plotWidth, height: plotHeight, viewBox: "0 0 " + plotWidth + " " + plotHeight, style: { display: "block", width: "100%", height: "100%" } },
+              edges.map((edge, index) => e("line", { key: "edge" + index, x1: projected[edge[0]][0], y1: projected[edge[0]][1], x2: projected[edge[1]][0], y2: projected[edge[1]][1], stroke: "var(--d32-border-strong, #7a7a7a)", strokeWidth: 1 })),
+              e("line", { x1: cx, y1: cy, x2: cx + axis, y2: cy, stroke: "#ef4444", strokeWidth: 1.5 }),
+              e("line", { x1: cx, y1: cy, x2: cx, y2: cy - axis, stroke: "#22c55e", strokeWidth: 1.5 }),
+              e("line", { x1: cx, y1: cy, x2: cx + axis * 0.52, y2: cy + axis * 0.48, stroke: "#3b82f6", strokeWidth: 1.5 }),
+            );
+          }),
           e("div", { style: muted }, "Roll " + (Number(state.value?.roll) || 0).toFixed(1) + "° · Pitch " + (Number(state.value?.pitch) || 0).toFixed(1) + "° · Yaw " + (Number(state.value?.yaw) || 0).toFixed(1) + "°"),
         );
       }
       if (type === "activity") {
         const values = Array.isArray(state.value?.values) ? state.value.values : [];
         const recent = values.slice(-40);
-        return e("div", { className: "d32-dash-embedded-activity", style: { display: "flex", flexDirection: "column", gap: "4px" } },
-          e("div", { style: { display: "flex", alignItems: "flex-end", gap: "2px", height: "36px" } },
+        return e("div", { className: "d32-dash-embedded-activity", style: { display: "flex", flexDirection: "column", gap: "4px", height: "100%", minHeight: 0 } },
+          e(FlowPlotArea, { style: { minHeight: "36px" } }, () => e("div", { style: { display: "flex", alignItems: "flex-end", gap: "2px", width: "100%", height: "100%" } },
             recent.map((value, index) => {
               const changed = index > 0 && value !== recent[index - 1];
-              return e("div", { key: index, title: String(value), style: { flex: "1 1 0", height: changed ? "100%" : "18%", background: changed ? "var(--d32-accent)" : "var(--d32-panel-2, #2a2a2a)" } });
+              return e("div", { key: index, title: String(value), style: { flex: "1 1 0", minWidth: "1px", height: changed ? "100%" : "18%", background: changed ? "var(--d32-accent)" : "var(--d32-panel-2, #2a2a2a)" } });
             }),
-          ),
+          )),
           e("div", { style: muted }, "跳变 " + String(state.value?.changes ?? 0) + " · 最新 " + String(state.value?.latest ?? "—")),
         );
       }

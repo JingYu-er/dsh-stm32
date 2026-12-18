@@ -2801,3 +2801,14 @@ test("S455：通道数据源节点按物理数据源共享连接并校验配置�
   assert.ok(hook.includes("for (const node of group.nodes)") && hook.includes("statusByNode[node.id] = Object.assign"), "连接状态同步到组内全部节点");
   assert.ok(client.includes("channelStatus: channelRuntime !== null") && client.includes("channelError"), "通道节点预览显示连接冲突错误");
 });
+
+test("S456：仪表盘嵌入节点内容随卡片尺寸自适应，成功提示使用信息样式", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const embedded = client.slice(client.indexOf("function MonitorEmbeddedNodeView"), client.indexOf("function MonitorDashCard"));
+  assert.ok(embedded.includes("e(FlowPlotArea") && embedded.includes("plotWidth, plotHeight"), "仪表盘嵌入图表使用实测尺寸");
+  assert.ok(!embedded.includes('viewBox: "0 0 240 70"') && !embedded.includes('viewBox: "0 0 150 144"'), "仪表盘嵌入图表不再使用固定画布");
+  assert.ok(embedded.includes("const size = Math.max(16, Math.min(96, Math.round(Math.min(plotHeight * 0.62, plotWidth / 5))))"), "仪表盘数值显示按卡片尺寸缩放");
+  assert.ok(embedded.includes("const maxLines = Math.max(3, Math.min(200, Math.floor(plotHeight / 15)))"), "仪表盘日志按高度裁剪显示行数");
+  assert.ok(embedded.includes("minHeight: 0") && embedded.includes('height: "100%"'), "嵌入节点占满卡片内容区");
+  assert.ok(client.includes(".d32-monitor-notice {") && client.includes('className: monitor.error !== "" ? "d32-monitor-error" : "d32-monitor-notice"'), "成功提示使用信息样式而不是错误样式");
+});
