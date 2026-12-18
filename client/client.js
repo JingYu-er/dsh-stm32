@@ -22962,7 +22962,291 @@ const FLOW_HEADER_H = 28;
       );
     }
 
-    function MonitorPage(props) {
+function MonitorDashboardPlaceModal(props) {
+  const projectDir = typeof props.projectDir === "string" ? props.projectDir : "";
+  const flow = props.flow !== null && typeof props.flow === "object" ? props.flow : { nodes: [], edges: [] };
+  const flowNodes = Array.isArray(flow.nodes) ? flow.nodes : [];
+  const nodeById = new Map(flowNodes.map((node) => [node.id, node]));
+  const pending = props.pending !== null && typeof props.pending === "object" && typeof props.pending.nodeId === "string" ? props.pending : null;
+  const initialDocument = () => {
+    const local = readMonitorDashboardDocument(projectDir);
+    if (local !== null) return local;
+    const migrated = migrateLegacyMonitorDashboard(projectDir, flow);
+    return migrated !== null ? migrated : { version: 2, grid: { cols: 12, rows: 8 }, widgets: [] };
+  };
+  const [doc, setDoc] = useState(initialDocument);
+  const docRef = React.useRef(doc);
+  docRef.current = doc;
+  const [placing, setPlacing] = useState(null);
+  const [placementNotice, setPlacementNotice] = useState("");
+  const miniRef = React.useRef(null);
+  const rectClash = (left, right) => (
+    left.col < right.col + right.colSpan && left.col + left.colSpan > right.col
+    && left.row < right.row + right.rowSpan && left.row + left.rowSpan > right.row
+  );
+  const findSpot = (occupied, cols, rows, width, height) => {
+    for (let row = 0; row <= rows - height; row += 1) {
+      for (let col = 0; col <= cols - width; col += 1) {
+        let clash = false;
+        for (const item of occupied) {
+          if (rectClash(item, { col: col, row: row, colSpan: width, rowSpan: height })) {
+            clash = true;
+            break;
+          }
+        }
+        if (!clash) return { col: col, row: row, colSpan: width, rowSpan: height };
+      }
+    }
+    return { col: 0, row: 0, colSpan: Math.min(width, cols), rowSpan: Math.min(height, rows) };
+  };
+  const resolveLayouts = (widgets, grid) => {
+    const map = {};
+    const occupied = [];
+    for (const widget of widgets) {
+      if (!nodeById.has(widget.nodeId)) continue;
+      const node = nodeById.get(widget.nodeId);
+      const defaults = MONITOR_DASH_DEFAULT_SPANS[node.type] ?? { colSpan: 4, rowSpan: 4 };
+      let rect;
+      if (widget.layout !== null && widget.layout !== undefined) {
+        rect = clampMonitorDashboardPlacement(widget.layout, grid.cols, grid.rows);
+        if (occupied.some((item) => rectClash(item, rect))) {
+          rect = findSpot(occupied, grid.cols, grid.rows, rect.colSpan, rect.rowSpan);
+        }
+      } else {
+        rect = findSpot(occupied, grid.cols, grid.rows, Math.min(grid.cols, defaults.colSpan), Math.min(grid.rows, defaults.rowSpan));
+      }
+      map[widget.id] = rect;
+      occupied.push(rect);
+    }
+    return map;
+  };
+  const grid = doc.grid;
+  const visibleWidgets = doc.widgets.filter((widget) => nodeById.has(widget.nodeId));
+  const resolvedLayouts = resolveLayouts(visibleWidgets, grid);
+  const miniCellW = Math.max(10, Math.min(26, Math.floor(560 / Math.max(1, grid.cols))));
+  const miniCellH = Math.max(9, Math.min(22, Math.floor(360 / Math.max(1, grid.rows))));
+  const cancel = () => {
+    setPlacing(null);
+    setPlacementNotice("");
+    if (typeof props.onCancel === "function") props.onCancel();
+  };
+  const miniCellAt = (event) => {
+    const node = miniRef.current;
+    if (node === null || node === undefined) return { col: 0, row: 0 };
+    const rect = node.getBoundingClientRect();
+    const col = Math.floor((event.clientX - rect.left) / miniCellW);
+    const row = Math.floor((event.clientY - rect.top) / miniCellH);
+    return {
+      col: Math.min(grid.cols - 1, Math.max(0, col)),
+      row: Math.min(grid.rows - 1, Math.max(0, row)),
+    };
+  };
+  useEffect(() => {
+    if (pending === null) return undefined;
+    setPlacing(null);
+    setPlacementNotice("");
+    const onKey = (event) => {
+      if (event.key === "Escape") cancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pending?.nodeId, pending?.port, projectDir]);
+  useEffect(() => {
+    let cancelled = false;
+    try {
+      if (typeof callApi === "function") {
+        Promise.resolve(callApi("GET", "monitor/dashboard?projectDir=" + encodeURIComponent(projectDir))).then((response) => {
+          if (cancelled || response === null || response === undefined || response.ok !== true) return;
+          const value = response.value ?? {};
+          if (value.exists !== true || value.document === null || value.document === undefined) return;
+          const dashboard = value.document.dashboard ?? value.document;
+          const remote = {
+            version: 2,
+            grid: clampMonitorDashboardGridSize(dashboard?.grid?.cols, dashboard?.grid?.rows),
+            widgets: normalizeMonitorDashboardWidgets(dashboard?.widgets ?? []),
+          };
+          docRef.current = remote;
+          setDoc(remote);
+          writeMonitorDashboardDocument(projectDir, remote);
+        }).catch(() => {});
+      }
+    } catch { /* 后端不可用时使用本机文档 */ }
+    return () => { cancelled = true; };
+  }, [projectDir]);
+  const placingClash = placing !== null && Object.values(resolvedLayouts).some((item) => rectClash(item, placing));
+  const startPlacement = (event) => {
+    if (pending === null || event.button !== 0) return;
+    if (!nodeById.has(pending.nodeId)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const occupied = Object.values(resolveLayouts(docRef.current.widgets, grid));
+    const start = miniCellAt(event);
+    const startRect = { col: start.col, row: start.row, colSpan: 1, rowSpan: 1 };
+    if (occupied.some((item) => rectClash(item, startRect))) {
+      setPlacementNotice("该格子已被占用，不能放置");
+      return;
+    }
+    setPlacementNotice("");
+    let current = { col: start.col, row: start.row, colSpan: 1, rowSpan: 1 };
+    setPlacing(current);
+    const onMove = (moveEvent) => {
+      const cell = miniCellAt(moveEvent);
+      current = {
+        col: Math.min(start.col, cell.col),
+        row: Math.min(start.row, cell.row),
+        colSpan: Math.abs(cell.col - start.col) + 1,
+        rowSpan: Math.abs(cell.row - start.row) + 1,
+      };
+      setPlacing(current);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      document.body.style.userSelect = "";
+      setPlacing(null);
+      const nowOccupied = Object.values(resolveLayouts(docRef.current.widgets, grid));
+      if (nowOccupied.some((item) => rectClash(item, current))) {
+        setPlacementNotice("选区包含已占用位置，请重新框选");
+        return;
+      }
+      const nextWidget = {
+        id: "w-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
+        nodeId: pending.nodeId,
+        port: typeof pending.port === "string" ? pending.port : "",
+        layout: current,
+        config: {},
+        locked: false,
+      };
+      const nextDoc = {
+        version: 2,
+        grid: grid,
+        widgets: normalizeMonitorDashboardWidgets(docRef.current.widgets.concat([nextWidget])),
+      };
+      docRef.current = nextDoc;
+      setDoc(nextDoc);
+      writeMonitorDashboardDocument(projectDir, nextDoc);
+      try {
+        if (typeof callApi === "function") {
+          Promise.resolve(callApi("POST", "monitor/dashboard", {
+            projectDir: projectDir,
+            dashboard: { grid: nextDoc.grid, widgets: nextDoc.widgets },
+          })).catch(() => {});
+        }
+      } catch { /* 工程文件写入失败时仍保留本机布局 */ }
+      setPlacementNotice("");
+      if (typeof props.onInserted === "function") props.onInserted(monitorFlowNodeTitle(nodeById.get(pending.nodeId)));
+      if (typeof props.onDone === "function") props.onDone();
+    };
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+  if (pending === null) return null;
+  return e(
+    "div",
+    {
+      className: "d32-dash-place-modal",
+      style: { position: "fixed", inset: "0", zIndex: 6000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.55)" },
+      onPointerDown: (event) => { if (event.target === event.currentTarget) cancel(); },
+    },
+    e(
+      "div",
+      {
+        className: "d32-dash-place-dialog",
+        style: { padding: "14px", background: "var(--d32-panel)", border: "1px solid var(--d32-border)", borderRadius: "4px", boxShadow: "0 12px 32px rgba(0,0,0,0.5)", color: "var(--d32-text)", fontSize: "12px", maxWidth: "calc(100vw - 40px)", maxHeight: "calc(100vh - 40px)", overflow: "auto" },
+      },
+      e(
+        "div",
+        { style: { display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" } },
+        e("strong", { style: { flex: "1 1 auto" } }, "插入到仪表盘 · " + monitorFlowNodeTitle(nodeById.get(pending.nodeId))),
+        e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: cancel }, "取消"),
+      ),
+      e("div", { style: { marginBottom: "8px", color: "var(--d32-text-3)", fontSize: "11px" } }, "拖动框选空闲格子；灰色区域已被占用"),
+      e(
+        "div",
+        {
+          className: "d32-dash-mini-grid",
+          ref: miniRef,
+          onPointerDown: startPlacement,
+          style: {
+            position: "relative",
+            width: grid.cols * miniCellW + "px",
+            height: grid.rows * miniCellH + "px",
+            boxSizing: "content-box",
+            border: "1px solid var(--d32-border)",
+            cursor: "crosshair",
+            userSelect: "none",
+            backgroundImage: "linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px)",
+            backgroundSize: miniCellW + "px " + miniCellH + "px",
+          },
+        },
+        visibleWidgets.map((widget) => {
+          const rect = resolvedLayouts[widget.id];
+          const node = nodeById.get(widget.nodeId);
+          if (rect === undefined || node === undefined) return null;
+          const title = monitorFlowNodeTitle(node);
+          return e(
+            "div",
+            {
+              key: "mini-occ-" + widget.id,
+              className: "d32-dash-mini-occupied",
+              title: title,
+              style: {
+                position: "absolute",
+                left: rect.col * miniCellW + "px",
+                top: rect.row * miniCellH + "px",
+                width: rect.colSpan * miniCellW + "px",
+                height: rect.rowSpan * miniCellH + "px",
+                boxSizing: "border-box",
+                background: "rgba(130,130,140,0.45)",
+                border: "1px solid rgba(255,255,255,0.35)",
+                overflow: "hidden",
+                padding: "1px 3px",
+                color: "var(--d32-text-2)",
+                fontSize: "9px",
+                lineHeight: "12px",
+                whiteSpace: "nowrap",
+                textOverflow: "ellipsis",
+                pointerEvents: "none",
+              },
+            },
+            title,
+          );
+        }),
+        placing === null ? null : e("div", {
+          className: "d32-dash-place-box",
+          style: {
+            position: "absolute",
+            left: placing.col * miniCellW + "px",
+            top: placing.row * miniCellH + "px",
+            width: placing.colSpan * miniCellW + "px",
+            height: placing.rowSpan * miniCellH + "px",
+            border: "2px solid " + (placingClash ? "var(--d32-danger, #e06c75)" : "var(--d32-accent)"),
+            background: placingClash ? "rgba(224, 108, 117, 0.25)" : "rgba(79, 140, 255, 0.25)",
+            boxSizing: "border-box",
+            pointerEvents: "none",
+            zIndex: 2,
+          },
+        }),
+      ),
+      e(
+        "div",
+        { style: { marginTop: "8px", minHeight: "16px", color: placementNotice !== "" || placingClash ? "var(--d32-danger, #e06c75)" : "var(--d32-text-3)", fontSize: "11px" } },
+        placementNotice !== ""
+          ? placementNotice
+          : placingClash
+            ? "选区包含已占用位置"
+            : placing === null
+              ? "在缩略网格中拖动框选位置"
+              : "列 " + String(placing.col + 1) + "–" + String(placing.col + placing.colSpan) + " · 行 " + String(placing.row + 1) + "–" + String(placing.row + placing.rowSpan) + " · " + String(placing.colSpan) + "×" + String(placing.rowSpan),
+      ),
+    ),
+  );
+}
+
+function MonitorPage(props) {
       const monitor = props.monitor;
       const flow = props.flow;
       const image = monitor.image ?? null;
@@ -23596,7 +23880,6 @@ const FLOW_HEADER_H = 28;
             run: () => {
               if (!contextInsertable) return;
               setDashboardPending({ nodeId: contextNode.id, port: contextPort.port });
-              setViewMode("dashboard");
             },
           }
         : null;
@@ -23631,6 +23914,16 @@ const FLOW_HEADER_H = 28;
           ),
         ),
         e("input", { type: "file", accept: ".json,application/json", style: { display: "none" }, ref: fileInputRef, onChange: importFlow }),
+        viewMode !== "dashboard" && dashboardPending !== null
+          ? e(MonitorDashboardPlaceModal, {
+              projectDir: dashboardProjectDir,
+              flow: flow.flow,
+              pending: dashboardPending,
+              onInserted: (title) => setNotice("已插入节点：" + title),
+              onDone: () => setDashboardPending(null),
+              onCancel: () => setDashboardPending(null),
+            })
+          : null,
         viewMode === "dashboard"
           ? e(MonitorDashboardView, {
               projectDir: dashboardProjectDir,

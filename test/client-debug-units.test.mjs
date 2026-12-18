@@ -2717,3 +2717,12 @@ test("S449：插入仪表盘使用缩略网格，并显示占用格、禁止框�
   assert.ok(client.includes("该格子已被占用，不能放置") && client.includes("选区包含已占用位置，请重新框选"), "占用位置不可框选");
   assert.ok(client.includes("pointerEvents: \"none\"") && client.includes("const startRect ="), "占用块不接收指针，起点也被拒绝");
 });
+
+test("S450：插入仪表盘后停留在流程画布，缩略网格作为独立弹窗可连续插入", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function MonitorDashboardPlaceModal(props)"), "独立于仪表盘视图的放置弹窗");
+  assert.ok(client.includes('viewMode !== "dashboard" && dashboardPending !== null'), "画布视图下渲染放置弹窗");
+  const insertRun = client.slice(client.indexOf('label: "插入到仪表盘"'), client.indexOf('const flowMenuEntries'));
+  assert.ok(insertRun.includes("setDashboardPending({ nodeId: contextNode.id, port: contextPort.port });"), "记录待插入节点");
+  assert.ok(!insertRun.includes('setViewMode("dashboard")'), "插入后不切换视图");
+});
