@@ -2837,3 +2837,16 @@ test("S458：混合采样按时间戳线性对齐，客户端拆分后仍拼成�
   assert.ok(parts.includes("02-flow.js") && parts.includes("03-monitor-dashboard.js") && parts.includes("04-debug-console.js"), "客户端源码按职责拆分");
   assert.ok(client.startsWith("window.__ModuleLoader__.load({") && client.includes("exports.apply = apply;"), "构建产物仍保持单文件客户端入口");
 });
+
+test("S459：Monitor 节点展示按尺寸分层，状态、摘要与嵌入式表格不重复", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function flowNodeSizeInfo(width, height)") && client.includes("const compact = width < 190"), "节点尺寸分为紧凑、常规与宽节点");
+  assert.ok(client.includes("function flowNodeStatusInfo(node, state, channelStatus)") && client.includes('return { key: "live", label: "实时", title: "输出正常" };'), "节点显示实时/错误/待机状态");
+  assert.ok(client.includes("data-size") && client.includes("data-status") && client.includes("d32-flow-node-state-dot"), "节点 DOM 标记尺寸与状态点");
+  assert.ok(client.includes("d32-flow-node-meta") && client.includes("d32-flow-node-bool"), "节点具有类型/地址摘要与布尔强调样式");
+  assert.ok(client.includes("等待采样…") && client.includes("d32-flow-node-legend"), "空曲线与图例使用统一占位和有界摘要");
+  assert.ok(client.includes('className: "d32-flow-node-error", title: state.error'), "错误文本可悬停查看完整内容");
+  assert.ok(client.includes("embedded ? (symbol?.typeName ?") && !client.includes('"节点显示"'), "仪表盘嵌入节点不再重复节点显示文案");
+  assert.ok(client.includes("d32-monitor-col-addr") && client.includes("@container (max-width: 620px)"), "监视表按容器宽度隐藏次要列");
+  assert.ok(client.includes("d32-flow-node-legend span + span::before"), "多段图例之间有统一样式分隔");
+});

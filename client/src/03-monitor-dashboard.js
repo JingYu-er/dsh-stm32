@@ -240,6 +240,8 @@
       }
       const cell = { padding: "7px 10px", borderBottom: "1px solid var(--d32-border)", textAlign: "left", whiteSpace: "nowrap" };
       const head = { padding: "7px 10px", borderBottom: "1px solid var(--d32-border)", textAlign: "left", color: "var(--d32-text-3)", fontWeight: "600" };
+      const headerLabels = ["变量", "当前值", "变化", "最小", "最大", "平均", "RMS", "地址", "类型", "原始字节"];
+      const columns = ["name", "value", "delta", "min", "max", "mean", "rms", "addr", "type", "raw"].map((key, index) => [key, headerLabels[index]]);
       return e(
         "div",
         { className: "d32-monitor-table-wrap", style: { flex: "1 1 auto", overflow: "auto", padding: "16px" } },
@@ -247,7 +249,12 @@
           "table",
           { className: "d32-monitor-table", style: { width: "100%", borderCollapse: "collapse", fontSize: "12px" } },
           e("thead", null, e("tr", null,
-            ["变量", "当前值", "变化", "最小", "最大", "平均", "RMS", "地址", "类型", "原始字节"].map((text) => e("th", { key: text, style: head, title: ["最小", "最大", "平均", "RMS"].includes(text) ? "基于当前缓冲区内的样本" : undefined }, text)),
+            columns.map(([key, text]) => e("th", {
+              key: key,
+              className: "d32-monitor-col-" + key,
+              style: head,
+              title: ["最小", "最大", "平均", "RMS"].includes(text) ? "基于当前缓冲区内的样本" : undefined,
+            }, text)),
           )),
           e("tbody", null, symbols.map((symbol) => {
             const current = latest?.values?.[symbol.id];
@@ -260,16 +267,16 @@
             return e(
               "tr",
               { key: symbol.id, className: "d32-monitor-table-row" },
-              e("td", { style: cell, title: symbol.name }, symbol.name),
-              e("td", { style: { ...cell, fontWeight: "600" }, title: current?.raw ?? "" }, current?.ok === true ? current.text : (current?.error ?? "—")),
-              e("td", { style: { ...cell, color: delta === 0 || delta === null ? "var(--d32-text-3)" : (delta > 0 ? "var(--d32-ok, #7ddc9b)" : "var(--d32-warn, #e6c07b)") } }, changeText),
-              e("td", { style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.min)),
-              e("td", { style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.max)),
-              e("td", { style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.mean)),
-              e("td", { style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.rms)),
-              e("td", { style: { ...cell, color: "var(--d32-text-3)" }, title: symbol.addressHex }, symbol.addressHex),
-              e("td", { style: cell }, symbol.typeName),
-              e("td", { style: { ...cell, color: "var(--d32-text-3)", fontFamily: "monospace" } }, current?.raw ?? "—"),
+              e("td", { className: "d32-monitor-col-name", style: cell, title: symbol.name }, symbol.name),
+              e("td", { className: "d32-monitor-col-value", style: { ...cell, fontWeight: "600" }, title: current?.raw ?? "" }, current?.ok === true ? current.text : (current?.error ?? "—")),
+              e("td", { className: "d32-monitor-col-delta", style: { ...cell, color: delta === 0 || delta === null ? "var(--d32-text-3)" : (delta > 0 ? "var(--d32-ok, #7ddc9b)" : "var(--d32-warn, #e6c07b)") } }, changeText),
+              e("td", { className: "d32-monitor-col-min", style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.min)),
+              e("td", { className: "d32-monitor-col-max", style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.max)),
+              e("td", { className: "d32-monitor-col-mean", style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.mean)),
+              e("td", { className: "d32-monitor-col-rms", style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.rms)),
+              e("td", { className: "d32-monitor-col-addr", style: { ...cell, color: "var(--d32-text-3)" }, title: symbol.addressHex }, symbol.addressHex),
+              e("td", { className: "d32-monitor-col-type", style: cell }, symbol.typeName),
+              e("td", { className: "d32-monitor-col-raw", style: { ...cell, color: "var(--d32-text-3)", fontFamily: "monospace" } }, current?.raw ?? "—"),
             );
           })),
         ),
@@ -435,7 +442,7 @@
             e("path", { d: flowPolylinePath(values, plotWidth, plotHeight), fill: "none", stroke: "var(--d32-accent)", strokeWidth: 1.5, vectorEffect: "non-scaling-stroke" }),
           )),
           e("div", { style: Object.assign({}, muted, { display: "flex", justifyContent: "space-between" }) },
-            e("span", null, values.length > 0 ? String(values[values.length - 1]) : "—"),
+            e("span", null, values.length > 0 ? flowFormatValue(values[values.length - 1], "number") : "—"),
             e("span", null, values.length + " 样本"),
           ),
         );
@@ -461,8 +468,9 @@
             }),
           )),
           e("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", fontSize: "10px", color: "var(--d32-text-3)" } },
-            series.map((item, index) => e("span", { key: item.port ?? index, style: { color: colors[index % colors.length] } },
+            series.slice(0, 6).map((item, index) => e("span", { key: item.port ?? index, style: { color: colors[index % colors.length] } },
               item.label + "=" + (item.values?.length ? item.values[item.values.length - 1] : "—"))),
+            series.length > 6 ? e("span", { key: "more" }, "+" + String(series.length - 6)) : null,
           ),
         );
       }
@@ -491,7 +499,7 @@
               }),
             );
           }),
-          e("div", { style: Object.assign({}, muted, { textAlign: "center" }) }, axes.map((axis) => axis.label + "=" + axis.text).join(" · ")),
+          e("div", { style: Object.assign({}, muted, { textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }), title: axes.map((axis) => axis.label + "=" + axis.text).join(" · ") }, axes.map((axis) => axis.label + "=" + axis.text).join(" · ")),
         );
       }
       if (type === "attitude") {
@@ -841,14 +849,14 @@
         },
           e("span", { style: { fontWeight: "600", color: "var(--d32-text)" } }, locked ? "🔒 " : "", props.title || symbol.name),
           e("span", { style: { flex: "1 1 auto" } }),
-          embedded ? e("span", { title: symbol.typeName, style: { fontSize: "10px" } }, "节点显示") : e("select", {
+          embedded ? (symbol?.typeName ? e("span", { title: symbol.typeName, style: { fontSize: "10px" } }, symbol.typeName) : null) : e("select", {
             className: "d32-dash-type",
             value: widget,
             title: "控件类型",
             style: { fontSize: "10px", maxWidth: "78px" },
             onChange: (event) => update({ widget: event.target.value }),
           }, Object.keys(MONITOR_DASH_WIDGETS).map((key) => e("option", { key: key, value: key }, MONITOR_DASH_WIDGETS[key]))),
-          e("span", { title: symbol.addressHex }, symbol.addressHex),
+          embedded ? null : e("span", { title: symbol.addressHex }, symbol.addressHex),
         ),
         embedded
           ? e("div", { className: "d32-dash-card-body d32-dash-embedded-body", style: { flex: "1 1 auto", minHeight: "0", overflow: "auto", padding: "8px" } }, props.embedded)
@@ -3184,4 +3192,3 @@ function MonitorPage(props) {
             ),
       );
     }
-

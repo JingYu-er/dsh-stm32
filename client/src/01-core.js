@@ -1515,6 +1515,27 @@
   ".d32-flow-node-chart { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 2px 10px 0; }",
   ".d32-flow-plot { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; }",
   ".d32-flow-node-error { padding: 2px 10px 0; font-family: var(--d32-font); font-size: 10px; line-height: 1.35; color: var(--d32-err); overflow-wrap: anywhere; }",
+  /* Monitor 节点展示：统一标题状态、数值层级、摘要与图例的显示密度。 */
+  ".d32-flow-node { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16); }",
+  ".d32-flow-node[data-status='error'] { border-color: color-mix(in srgb, var(--d32-err) 55%, var(--d32-line-2)); }",
+  ".d32-flow-node[data-size='compact'] .d32-flow-node-preview { padding: 3px 8px 1px; font-size: 10px; }",
+  ".d32-flow-node[data-size='compact'] .d32-flow-node-value { padding: 4px 8px 1px; font-size: 18px; }",
+  ".d32-flow-node[data-size='compact'] .d32-flow-node-meta, .d32-flow-node[data-size='compact'] .d32-flow-node-badge { display: none; }",
+  ".d32-flow-node[data-size='compact'] .d32-flow-node-state-label { display: none; }",
+  ".d32-flow-node[data-size='wide'] .d32-flow-node-value { font-size: 24px; }",
+  ".d32-flow-node-state { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; color: var(--d32-text-3); font-family: var(--d32-font); font-size: 9px; white-space: nowrap; }",
+  ".d32-flow-node-state-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--d32-text-3); opacity: 0.65; }",
+  ".d32-flow-node-state[data-state='live'] .d32-flow-node-state-dot { background: var(--d32-ok, #7ddc9b); opacity: 1; }",
+  ".d32-flow-node-state[data-state='error'] .d32-flow-node-state-dot { background: var(--d32-err); opacity: 1; }",
+  ".d32-flow-node-meta { flex: 0 0 auto; padding: 2px 10px 0; font-family: var(--d32-font-code); font-size: 9.5px; line-height: 1.4; color: var(--d32-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+  ".d32-flow-node-legend { white-space: normal; max-height: 2.8em; line-height: 1.4; }",
+  ".d32-flow-node-legend span + span::before { content: ' · '; color: var(--d32-text-3); }",
+  ".d32-flow-node-bool { font-size: 15px; font-weight: 600; color: var(--d32-accent); }",
+  ".d32-flow-node-error { max-height: 3em; overflow: hidden; }",
+  ".d32-monitor-table-wrap { container-type: inline-size; }",
+  "@container (max-width: 620px) { .d32-monitor-table .d32-monitor-col-addr, .d32-monitor-table .d32-monitor-col-type, .d32-monitor-table .d32-monitor-col-raw, .d32-monitor-table .d32-monitor-col-rms { display: none; } }",
+  "@container (max-width: 480px) { .d32-monitor-table .d32-monitor-col-mean, .d32-monitor-table .d32-monitor-col-max { display: none; } }",
+  "@container (max-width: 360px) { .d32-monitor-table .d32-monitor-col-min, .d32-monitor-table .d32-monitor-col-delta { display: none; } .d32-monitor-table th, .d32-monitor-table td { padding: 5px 6px !important; font-size: 11px; } }",
   ".d32-flow-edge { fill: none; stroke: var(--d32-accent); stroke-width: 1.5; pointer-events: none; }",
   ".d32-flow-edge[data-selected='1'] { stroke: #f5c542; stroke-width: 2.2; }",
   ".d32-flow-edge-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; }",
@@ -17495,4 +17516,3 @@ function installLspUi(view, api, propsRef, note) {
         props.versionText === "" ? null : e("span", { style: Object.assign({}, D32_LABEL_MONO, { opacity: 0.45 }) }, props.versionText),
       );
     }
-

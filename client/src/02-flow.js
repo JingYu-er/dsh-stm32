@@ -763,6 +763,26 @@ const FLOW_HEADER_H = 28;
       return catalog === undefined ? "节点" : catalog.label;
     }
 
+    function flowNodeSizeInfo(width, height) {
+      const compact = width < 190 || (height !== null && height > 0 && height < 140);
+      const spacious = width >= 320 || (height !== null && height >= 240);
+      return { compact, spacious };
+    }
+
+    function flowNodeStatusInfo(node, state, channelStatus) {
+      if (FLOW_CHANNEL_TYPES.indexOf(node?.type) >= 0) {
+        if (channelStatus !== null && channelStatus !== undefined && typeof channelStatus === "object") {
+          if (typeof channelStatus.error === "string" && channelStatus.error !== "") return { key: "error", label: "错误", title: channelStatus.error };
+          if (channelStatus.connected === true) return { key: "live", label: "已连接", title: "数据源已连接" };
+          if (channelStatus.connected === false) return { key: "idle", label: "未连接", title: "数据源未连接" };
+        }
+        return { key: "idle", label: "待机", title: "尚未打开数据源" };
+      }
+      if (state === null || state === undefined) return { key: "idle", label: "待机", title: "等待采样" };
+      if (state.ok !== true) return { key: "error", label: "错误", title: state.error ?? "节点计算失败" };
+      return { key: "live", label: "实时", title: "输出正常" };
+    }
+
     function flowDefaultConfig(type, extra) {
       const source = extra !== null && typeof extra === "object" ? extra : {};
       if (type === "probe") {
@@ -2572,6 +2592,8 @@ const FLOW_HEADER_H = 28;
       const width = flowNodeWidth(node);
       const height = flowNodeHeight(node);
       const isConfig = catalog?.config === true;
+      const sizeInfo = flowNodeSizeInfo(width, height);
+      const statusInfo = flowNodeStatusInfo(node, state, props.channelStatus);
       const symbol = node.type === "variable" && typeof node.config?.symbolId === "string"
         ? props.symbolById.get(node.config.symbolId)
         : undefined;
@@ -2632,12 +2654,14 @@ const FLOW_HEADER_H = 28;
         const configFile = typeof node.config?.configFile === "string" ? node.config.configFile.trim() : "";
         const accessPort = Number(node.config?.accessPort);
         const targetName = typeof node.config?.targetName === "string" ? node.config.targetName.trim() : "";
+        const backendLabel = node.config?.backend === "probe-rs-cli" ? "probe-rs CLI" : "OpenOCD Tcl";
+        const detail = configFile === "" ? "自动配置" : configFile.split(/[\\/]/u).pop();
         preview = e(
           "div",
           { className: "d32-flow-node-preview", title: configFile === "" ? "自动使用工程 OpenOCD 配置" : configFile },
-          (configFile === "" ? "自动配置" : configFile.split(/[\\/]/u).pop())
-            + (Number.isFinite(speed) && speed > 0 ? " · " + String(Math.round(speed)) + " kHz" : "")
-            + (targetName !== "" ? " · " + targetName : (Number.isInteger(accessPort) && accessPort > 0 ? " · AP" + String(accessPort) : "")),
+          backendLabel + " · " + detail
+            + (!sizeInfo.compact && Number.isFinite(speed) && speed > 0 ? " · " + String(Math.round(speed)) + " kHz" : "")
+            + (!sizeInfo.compact && targetName !== "" ? " · " + targetName : (!sizeInfo.compact && Number.isInteger(accessPort) && accessPort > 0 ? " · AP" + String(accessPort) : "")),
         );
       } else if (node.type === "elf") {
         const raw = typeof node.config?.elfPath === "string" ? node.config.elfPath.trim() : "";
@@ -2665,7 +2689,7 @@ const FLOW_HEADER_H = 28;
         preview = e(
           "div",
           { className: "d32-flow-node-preview", title: symbol === undefined ? "" : symbol.typeName + " · " + symbol.addressHex },
-          symbol === undefined ? "未选择变量" : symbol.name + " · " + symbol.typeName,
+          symbol === undefined ? "未选择变量" : symbol.name + (sizeInfo.spacious ? " · " + symbol.typeName : ""),
         );
       } else if (FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0) {
         const count = flowChannelCount(node);
@@ -2680,11 +2704,11 @@ const FLOW_HEADER_H = 28;
           channelError !== ""
             ? channelError
             : count > 0
-              ? String(count) + " 个通道 · " + protocolLabel + (values === null ? "" : " · " + values.slice(0, 3).map((value) => waveNumber(value, 2)).join(", "))
+              ? String(count) + " 通道 · " + protocolLabel + (values === null || sizeInfo.compact ? "" : " · " + values.slice(0, 3).map((value) => waveNumber(value, 2)).join(", "))
               : "等待数据源检测通道 · " + protocolLabel,
         );
       } else if (node.type === "constant") {
-        preview = e("div", { className: "d32-flow-node-preview" }, "常量 " + flowFormatValue(node.config?.value, "number"));
+        preview = null;
       } else if (node.type === "math") {
         preview = e("div", { className: "d32-flow-node-preview" }, FLOW_MATH_OPS[node.config?.op] ?? FLOW_MATH_OPS.add);
       } else if (node.type === "formula") {
@@ -2711,20 +2735,26 @@ const FLOW_HEADER_H = 28;
       } else if (node.type === "trigger") {
         preview = e("div", { className: "d32-flow-node-preview" }, (FLOW_TRIGGER_MODES[node.config?.mode] ?? FLOW_TRIGGER_MODES.rising) + " · 阈值 " + flowFormatValue(node.config?.threshold, "number"));
       } else if (node.type === "log") {
-        preview = e("div", { className: "d32-flow-node-preview" }, "文本日志");
+        preview = null;
       } else if (node.type === "radar") {
-        preview = e("div", { className: "d32-flow-node-preview" }, "3–8 轴 · 120 样本归一化");
+        const axisCount = state !== null && state.ok === true && state.value !== null && typeof state.value === "object" && Array.isArray(state.value.axes)
+          ? state.value.axes.length
+          : 0;
+        preview = e("div", { className: "d32-flow-node-preview" }, (axisCount > 0 ? String(axisCount) + " 轴" : "3–8 轴") + " · 120 样本归一化");
       } else if (node.type === "attitude") {
-        preview = e("div", { className: "d32-flow-node-preview" }, "Roll / Pitch / Yaw · 度");
+        preview = null;
       } else if (node.type === "activity") {
-        preview = e("div", { className: "d32-flow-node-preview" }, "最近 40 样本跳变");
+        preview = null;
       } else if (node.type === "table") {
-        preview = e("div", { className: "d32-flow-node-preview" }, "流程全部变量 · 实时统计");
+        const tableSymbols = Array.isArray(props.symbols) ? props.symbols : [];
+        preview = e("div", { className: "d32-flow-node-preview" }, String(tableSymbols.length) + " 个变量 · 实时统计");
       } else if (node.type === "curves") {
         preview = e("div", { className: "d32-flow-node-preview" }, "1–8 路 · 180 样本叠加");
       }
       let valueText = "—";
       if (state !== null && state.ok === true) valueText = flowFormatValue(state.value, state.type);
+      else if (node.type === "constant") valueText = flowFormatValue(node.config?.value, "number");
+      const valueTitle = typeof valueText === "string" ? valueText : String(valueText ?? "");
       let outputView = null;
       if (node.type === "display") {
         const displayFont = height === null
@@ -2786,6 +2816,9 @@ const FLOW_HEADER_H = 28;
               "svg",
               { width: plotWidth, height: plotHeight, viewBox: "0 0 " + plotWidth + " " + plotHeight, style: { display: "block", width: "100%", height: "100%" }, "aria-label": "实时曲线" },
               e("line", { x1: 0, x2: plotWidth, y1: middle, y2: middle, stroke: "var(--d32-line)", strokeWidth: 1 }),
+              visible.length === 0
+                ? e("text", { x: plotWidth / 2, y: middle, textAnchor: "middle", fill: "var(--d32-text-3)", fontSize: 11, fontFamily: "var(--d32-font)" }, "等待采样…")
+                : null,
               visible.length > 0 && !isBar && node.config?.fill === true
                 ? e("path", { d: area, fill: "var(--d32-accent)", opacity: 0.18 })
                 : null,
@@ -2811,7 +2844,19 @@ const FLOW_HEADER_H = 28;
               triggerMarker,
             );
           }),
-          e("div", { className: "d32-flow-node-preview", style: { padding: "2px 0 0" } }, visible.length === 0 ? "等待采样" : valueText + " · " + (FLOW_GRAPH_TYPES[node.config?.chartType] ?? FLOW_GRAPH_TYPES.line) + " · " + String(windowSamples) + " 点"),
+          e("div", {
+            className: "d32-flow-node-preview",
+            style: { padding: "2px 0 0" },
+            title: visible.length === 0 ? "等待采样" : "最新 " + valueText + " · 窗口 " + String(windowSamples) + " 点 · " + (FLOW_GRAPH_TYPES[node.config?.chartType] ?? FLOW_GRAPH_TYPES.line),
+          }, (() => {
+            if (visible.length === 0) return "等待采样";
+            const numbers = visible.map((item) => Number(item)).filter((item) => Number.isFinite(item));
+            const range = numbers.length > 0
+              ? flowFormatValue(Math.min(...numbers), "number") + "–" + flowFormatValue(Math.max(...numbers), "number")
+              : "—";
+            if (sizeInfo.compact) return valueText + " · " + String(visible.length) + " 点";
+            return "最新 " + valueText + (sizeInfo.spacious ? " · 范围 " + range : "") + " · " + String(visible.length) + " 点 · " + (FLOW_GRAPH_TYPES[node.config?.chartType] ?? FLOW_GRAPH_TYPES.line);
+          })()),
         );
       } else if (node.type === "radar") {
         const axes = state !== null && state.ok === true && state.value !== null && typeof state.value === "object" && Array.isArray(state.value.axes)
@@ -2860,9 +2905,25 @@ const FLOW_HEADER_H = 28;
                   });
                 }),
                 e("path", { d: path, fill: "rgba(79,140,255,0.22)", stroke: "var(--d32-accent)", strokeWidth: 1.8 }),
+                axes.map((item, index) => {
+                  const angle = -Math.PI / 2 + (index / axes.length) * Math.PI * 2;
+                  return e("text", {
+                    key: "radar-label-" + item.port,
+                    x: centerX + (outer + 10) * Math.cos(angle),
+                    y: centerY + (outer + 10) * Math.sin(angle) + 3,
+                    textAnchor: "middle",
+                    fill: "var(--d32-text-3)",
+                    fontSize: 9,
+                  }, item.label);
+                }),
               );
             }),
-            e("div", { className: "d32-flow-node-preview", style: { padding: "2px 0 0" } }, axes.map((item) => item.label + "=" + item.text).join(" · ")),
+            e("div", { className: "d32-flow-node-preview d32-flow-node-legend", style: { padding: "2px 0 0" } }, (() => {
+              const limit = sizeInfo.compact ? 2 : (sizeInfo.spacious ? 8 : 4);
+              const shown = axes.slice(0, limit).map((item) => item.label + "=" + item.text);
+              if (axes.length > limit) shown.push("+" + String(axes.length - limit));
+              return shown.join(" · ");
+            })()),
           );
         }
       } else if (node.type === "attitude") {
@@ -2909,8 +2970,10 @@ const FLOW_HEADER_H = 28;
                 ...segments,
               );
             }),
-            e("div", { className: "d32-flow-node-preview", style: { padding: "2px 0 0" } },
-              "Roll " + flowFormatValue(pose.roll, "number") + " · Pitch " + flowFormatValue(pose.pitch, "number") + " · Yaw " + flowFormatValue(pose.yaw, "number")),
+            e("div", { className: "d32-flow-node-preview d32-flow-node-legend", style: { padding: "2px 0 0" } },
+              (sizeInfo.compact ? "R " : "Roll ") + flowFormatValue(pose.roll, "number") + "° · "
+                + (sizeInfo.compact ? "P " : "Pitch ") + flowFormatValue(pose.pitch, "number") + "° · "
+                + (sizeInfo.compact ? "Y " : "Yaw ") + flowFormatValue(pose.yaw, "number") + "°"),
           );
         }
       } else if (node.type === "activity") {
@@ -2939,8 +3002,8 @@ const FLOW_HEADER_H = 28;
                     },
                   })),
             )),
-            e("div", { className: "d32-flow-node-preview", style: { padding: "2px 0 0" } },
-              "跳变 " + String(state !== null && state.ok === true && state.value !== null && typeof state.value === "object" ? state.value.changes ?? 0 : 0) + " · " + (values.length > 0 ? flowFormatValue(values[values.length - 1], "number") : "—")),
+            e("div", { className: "d32-flow-node-preview d32-flow-node-legend", style: { padding: "2px 0 0" } },
+              "跳变 " + String(state !== null && state.ok === true && state.value !== null && typeof state.value === "object" ? state.value.changes ?? 0 : 0) + " · " + (sizeInfo.compact ? "" : "当前 ") + (values.length > 0 ? flowFormatValue(values[values.length - 1], "number") : "—")),
           );
         }
       } else if (node.type === "table") {
@@ -2982,28 +3045,42 @@ const FLOW_HEADER_H = 28;
                   return e("path", { key: "curve-" + item.port, d: path, fill: "none", stroke: color, strokeWidth: 1.5 });
                 }),
               )),
-              e("div", { className: "d32-flow-node-preview", style: { padding: "2px 0 0" } },
-                series.map((item, index) => {
+              e("div", { className: "d32-flow-node-preview d32-flow-node-legend", style: { padding: "2px 0 0" }, title: series.map((item) => {
+                const values = Array.isArray(item.values) ? item.values : [];
+                const latest = values.length > 0 ? values[values.length - 1] : null;
+                return item.label + "=" + (latest === null ? "—" : flowFormatValue(latest, "number"));
+              }).join(" · ") }, (() => {
+                const limit = sizeInfo.compact ? 3 : (sizeInfo.spacious ? 6 : 4);
+                const shown = series.slice(0, limit).map((item, index) => {
                   const values = Array.isArray(item.values) ? item.values : [];
                   const latest = values.length > 0 ? values[values.length - 1] : null;
                   const color = MONITOR_CURVE_COLORS[index % MONITOR_CURVE_COLORS.length];
                   return e("span", { key: "curve-label-" + item.port, style: { color: color } },
                     item.label + "=" + (latest === null ? "—" : flowFormatValue(latest, "number")));
-                }).reduce((items, item, index) => {
-                  if (index > 0 && items.length > 0) items.push(e("span", { key: "curve-sep-" + index, style: { color: "var(--d32-text-3)" } }, " · "));
-                  items.push(item);
-                  return items;
-                }, []),
-              ),
+                });
+                return shown.concat(series.length > limit
+                  ? [e("span", { key: "curve-more", style: { color: "var(--d32-text-3)" } }, " +" + String(series.length - limit))]
+                  : []);
+              })()),
             );
           }
         }
-      } else if (node.type !== "variable" && node.type !== "constant" && node.type !== "math" && node.type !== "compare" && node.type !== "logic") {
-        outputView = e("div", { className: "d32-flow-node-value" }, valueText);
       } else {
-        outputView = e("div", { className: "d32-flow-node-value d32-flow-node-small" }, valueText);
+        const boolClass = state !== null && state.ok === true && state.type === "bool" ? " d32-flow-node-bool" : "";
+        outputView = e("div", { className: "d32-flow-node-value" + boolClass, title: valueTitle }, valueText);
       }
       if (isConfig) outputView = null;
+      const metaParts = [];
+      if (!isConfig && node.type !== "log" && node.type !== "graph" && node.type !== "radar" && node.type !== "attitude" && node.type !== "activity" && node.type !== "table" && node.type !== "curves" && FLOW_CHANNEL_TYPES.indexOf(node.type) < 0) {
+        if (node.type === "variable" && symbol !== undefined) {
+          metaParts.push(symbol.typeName);
+          if (sizeInfo.spacious) metaParts.push(symbol.addressHex);
+        } else {
+          if (state !== null && state.ok === true && typeof state.type === "string" && state.type !== "") metaParts.push(state.type);
+          else if (node.type === "constant") metaParts.push("固定值");
+        }
+      }
+      const metaView = metaParts.length > 0 ? e("div", { className: "d32-flow-node-meta", title: metaParts.join(" · ") }, metaParts.join(" · ")) : null;
       return e(
         "div",
         {
@@ -3011,6 +3088,8 @@ const FLOW_HEADER_H = 28;
           "data-flow-node": node.id,
           "data-selected": props.selected ? "1" : "0",
           "data-node-type": node.type,
+          "data-size": sizeInfo.compact ? "compact" : (sizeInfo.spacious ? "wide" : "normal"),
+          "data-status": statusInfo.key,
           style: { left: node.x + "px", top: node.y + "px", width: width + "px", ...(height === null ? {} : { height: height + "px" }) },
           onPointerDown: (event) => {
             if (event.target.closest !== undefined && event.target.closest("button")) return;
@@ -3026,6 +3105,12 @@ const FLOW_HEADER_H = 28;
           },
           icon(catalog?.icon ?? "symbol-misc", { style: { fontSize: "13px" } }),
           e("span", { className: "d32-flow-node-title" }, flowNodeTitle(node)),
+          e("span", {
+            className: "d32-flow-node-state",
+            "data-state": statusInfo.key,
+            title: statusInfo.title,
+            "aria-label": statusInfo.title,
+          }, e("span", { className: "d32-flow-node-state-dot" }), sizeInfo.spacious ? e("span", { className: "d32-flow-node-state-label" }, statusInfo.label) : null),
           isConfig ? e("span", { className: "d32-flow-node-badge" }, "配置") : null,
           e("button", {
             type: "button",
@@ -3038,7 +3123,7 @@ const FLOW_HEADER_H = 28;
             },
           }, "×"),
         ),
-        e("div", { className: "d32-flow-node-body" }, rows, preview, outputView),
+        e("div", { className: "d32-flow-node-body" }, rows, preview, outputView, metaView),
         e("div", {
           className: "d32-flow-node-resize d32-flow-node-resize-e",
           title: "拖拽调整宽度",
@@ -3061,7 +3146,7 @@ const FLOW_HEADER_H = 28;
           onPointerDown: (event) => props.onResizeStart(event, node, "se"),
         }),
         state !== null && state.ok !== true && typeof state.error === "string" && state.error !== ""
-          ? e("div", { className: "d32-flow-node-error" }, state.error)
+          ? e("div", { className: "d32-flow-node-error", title: state.error }, state.error)
           : null,
       );
     }
