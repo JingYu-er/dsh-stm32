@@ -21148,26 +21148,81 @@ const FLOW_HEADER_H = 28;
       return "dsh-stm32:monitor-dashboard-layout:" + String(projectDir || "");
     }
 
+    const MONITOR_DASHBOARD_DEFAULT_GRID = { cols: 12, rows: 8 };
+    const MONITOR_DASHBOARD_CELL_WIDTH = 64;
+    const MONITOR_DASHBOARD_CELL_HEIGHT = 56;
+
+    function monitorDashboardGridKey(projectDir) {
+      return "dsh-stm32:monitor-dashboard-grid:" + String(projectDir || "");
+    }
+
+    function clampMonitorDashboardGridSize(cols, rows) {
+      return {
+        cols: Math.min(32, Math.max(4, Math.round(Number(cols) || MONITOR_DASHBOARD_DEFAULT_GRID.cols))),
+        rows: Math.min(32, Math.max(4, Math.round(Number(rows) || MONITOR_DASHBOARD_DEFAULT_GRID.rows))),
+      };
+    }
+
+    function readMonitorDashboardGrid(projectDir) {
+      try {
+        const raw = window.localStorage.getItem(monitorDashboardGridKey(projectDir));
+        const parsed = raw === null ? {} : JSON.parse(raw);
+        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return Object.assign({}, MONITOR_DASHBOARD_DEFAULT_GRID);
+        return clampMonitorDashboardGridSize(parsed.cols, parsed.rows);
+      } catch {
+        return Object.assign({}, MONITOR_DASHBOARD_DEFAULT_GRID);
+      }
+    }
+
+    function writeMonitorDashboardGrid(projectDir, grid) {
+      try {
+        window.localStorage.setItem(monitorDashboardGridKey(projectDir), JSON.stringify(clampMonitorDashboardGridSize(grid?.cols, grid?.rows)));
+      } catch {
+        /* 只保留本次会话布局 */
+      }
+    }
+
+    function clampMonitorDashboardPlacement(rect, cols, rows) {
+      const grid = clampMonitorDashboardGridSize(cols, rows);
+      const colSpan = Math.min(grid.cols, Math.max(1, Math.round(Number(rect?.colSpan) || 1)));
+      const rowSpan = Math.min(grid.rows, Math.max(1, Math.round(Number(rect?.rowSpan) || 1)));
+      return {
+        col: Math.min(grid.cols - colSpan, Math.max(0, Math.round(Number(rect?.col) || 0))),
+        row: Math.min(grid.rows - rowSpan, Math.max(0, Math.round(Number(rect?.row) || 0))),
+        colSpan,
+        rowSpan,
+      };
+    }
+
     function readMonitorDashboardLayout(projectDir) {
       try {
         const raw = window.localStorage.getItem(monitorDashboardLayoutKey(projectDir));
         const parsed = raw === null ? {} : JSON.parse(raw);
         if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+        const grid = readMonitorDashboardGrid(projectDir);
         const result = {};
         for (const id of Object.keys(parsed)) {
           const item = parsed[id];
           if (item === null || typeof item !== "object") continue;
+          const col = Number(item.col);
+          const row = Number(item.row);
+          const colSpan = Number(item.colSpan);
+          const rowSpan = Number(item.rowSpan);
+          if (Number.isFinite(col) && Number.isFinite(row) && Number.isFinite(colSpan) && Number.isFinite(rowSpan)) {
+            result[id] = clampMonitorDashboardPlacement({ col, row, colSpan, rowSpan }, grid.cols, grid.rows);
+            continue;
+          }
           const x = Number(item.x);
           const y = Number(item.y);
           const w = Number(item.w);
           const h = Number(item.h);
           if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) continue;
-          result[id] = {
-            x: Math.max(0, Math.round(x)),
-            y: Math.max(0, Math.round(y)),
-            w: Math.min(1200, Math.max(200, Math.round(w))),
-            h: Math.min(900, Math.max(110, Math.round(h))),
-          };
+          result[id] = clampMonitorDashboardPlacement({
+            col: Math.floor(x / 72),
+            row: Math.floor(y / 56),
+            colSpan: Math.max(1, Math.round(w / MONITOR_DASHBOARD_CELL_WIDTH)),
+            rowSpan: Math.max(1, Math.round(h / MONITOR_DASHBOARD_CELL_HEIGHT)),
+          }, grid.cols, grid.rows);
         }
         return result;
       } catch {
@@ -21392,7 +21447,12 @@ const FLOW_HEADER_H = 28;
       const template = String(config.text ?? "{{name}} = {{value}}").replace(/\{\{\s*name\s*\}\}/gu, symbol.name).replace(/\{\{\s*value\s*\}\}/gu, current?.text ?? "—");
       const layout = props.layout !== null && typeof props.layout === "object"
         ? props.layout
-        : { x: 0, y: 0, w: 280, h: 192 };
+        : { col: 0, row: 0, colSpan: 4, rowSpan: 4 };
+      const grid = props.grid !== null && typeof props.grid === "object"
+        ? props.grid
+        : { cols: 12, rows: 8 };
+      const cellWidth = MONITOR_DASHBOARD_CELL_WIDTH;
+      const cellHeight = MONITOR_DASHBOARD_CELL_HEIGHT;
       const startMove = (event) => {
         if (event.button !== 0) return;
         if (event.target !== null && event.target !== undefined && event.target.closest !== undefined
@@ -21401,13 +21461,20 @@ const FLOW_HEADER_H = 28;
         event.stopPropagation();
         const startX = event.clientX;
         const startY = event.clientY;
-        const base = { x: layout.x, y: layout.y, w: layout.w, h: layout.h };
+        const base = {
+          col: Math.max(0, Math.round(Number(layout.col) || 0)),
+          row: Math.max(0, Math.round(Number(layout.row) || 0)),
+          colSpan: Math.min(grid.cols, Math.max(1, Math.round(Number(layout.colSpan) || 1))),
+          rowSpan: Math.min(grid.rows, Math.max(1, Math.round(Number(layout.rowSpan) || 1))),
+        };
         const onMove = (moveEvent) => {
+          const deltaCol = Math.round((moveEvent.clientX - startX) / cellWidth);
+          const deltaRow = Math.round((moveEvent.clientY - startY) / cellHeight);
           props.onLayout({
-            x: Math.max(0, base.x + moveEvent.clientX - startX),
-            y: Math.max(0, base.y + moveEvent.clientY - startY),
-            w: base.w,
-            h: base.h,
+            col: Math.min(grid.cols - base.colSpan, Math.max(0, base.col + deltaCol)),
+            row: Math.min(grid.rows - base.rowSpan, Math.max(0, base.row + deltaRow)),
+            colSpan: base.colSpan,
+            rowSpan: base.rowSpan,
           });
         };
         const onUp = () => {
@@ -21427,13 +21494,20 @@ const FLOW_HEADER_H = 28;
         event.stopPropagation();
         const startX = event.clientX;
         const startY = event.clientY;
-        const base = { x: layout.x, y: layout.y, w: layout.w, h: layout.h };
+        const base = {
+          col: Math.max(0, Math.round(Number(layout.col) || 0)),
+          row: Math.max(0, Math.round(Number(layout.row) || 0)),
+          colSpan: Math.min(grid.cols, Math.max(1, Math.round(Number(layout.colSpan) || 1))),
+          rowSpan: Math.min(grid.rows, Math.max(1, Math.round(Number(layout.rowSpan) || 1))),
+        };
         const onMove = (moveEvent) => {
+          const deltaCol = Math.round((moveEvent.clientX - startX) / cellWidth);
+          const deltaRow = Math.round((moveEvent.clientY - startY) / cellHeight);
           props.onLayout({
-            x: base.x,
-            y: base.y,
-            w: Math.max(200, base.w + moveEvent.clientX - startX),
-            h: Math.max(110, base.h + moveEvent.clientY - startY),
+            col: base.col,
+            row: base.row,
+            colSpan: Math.min(grid.cols - base.col, Math.max(1, base.colSpan + deltaCol)),
+            rowSpan: Math.min(grid.rows - base.row, Math.max(1, base.rowSpan + deltaRow)),
           });
         };
         const onUp = () => {
@@ -21584,13 +21658,15 @@ const FLOW_HEADER_H = 28;
         {
           className: "d32-dash-card",
           "data-widget": widget,
-          title: "拖动标题移动卡片；拖动右下角调整宽度和高度",
+          title: "拖动标题移动格子；拖动右下角调整占用格数",
           style: {
-            position: "absolute",
-            left: layout.x + "px",
-            top: layout.y + "px",
-            width: layout.w + "px",
-            height: layout.h + "px",
+            gridColumn: String((Number(layout.col) || 0) + 1) + " / span " + String(Math.max(1, Number(layout.colSpan) || 1)),
+            gridRow: String((Number(layout.row) || 0) + 1) + " / span " + String(Math.max(1, Number(layout.rowSpan) || 1)),
+            minWidth: "0",
+            minHeight: "0",
+            width: "100%",
+            height: "100%",
+            position: "relative",
             boxSizing: "border-box",
             border: "1px solid var(--d32-border)",
             borderRadius: "3px",
@@ -21630,7 +21706,7 @@ const FLOW_HEADER_H = 28;
         ),
         e("div", {
           className: "d32-dash-resize",
-          title: "拖动调整宽度和高度",
+          title: "拖动调整占用格数",
           onPointerDown: startResize,
           style: {
             position: "absolute",
@@ -21650,49 +21726,89 @@ const FLOW_HEADER_H = 28;
       const samples = props.samples;
       const order = Array.isArray(props.order) ? props.order : [];
       const projectDir = typeof props.projectDir === "string" ? props.projectDir : "";
+      const pendingSymbol = typeof props.pendingSymbol === "string" ? props.pendingSymbol : "";
       const [config, setConfig] = useState(() => readMonitorDashConfig(projectDir));
       const [layout, setLayout] = useState(() => readMonitorDashboardLayout(projectDir));
+      const [grid, setGrid] = useState(() => readMonitorDashboardGrid(projectDir));
+      const [placing, setPlacing] = useState(null);
+      const surfaceRef = React.useRef(null);
       useEffect(() => {
-        const loaded = readMonitorDashConfig(projectDir);
-        setConfig(loaded);
+        setConfig(readMonitorDashConfig(projectDir));
         setLayout(readMonitorDashboardLayout(projectDir));
+        setGrid(readMonitorDashboardGrid(projectDir));
       }, [projectDir]);
+      useEffect(() => {
+        if (pendingSymbol === "") {
+          setPlacing(null);
+          return undefined;
+        }
+        const onKey = (event) => {
+          if (event.key !== "Escape") return;
+          setPlacing(null);
+          if (typeof props.onCancelPlacement === "function") props.onCancelPlacement();
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+      }, [pendingSymbol]);
       const latest = samples.length > 0 ? samples[samples.length - 1] : null;
       const ordered = (() => {
-        const ids = symbols.map((symbol) => symbol.id);
-        const ranked = ids.slice().sort((left, right) => {
-          const leftIndex = order.indexOf(left);
-          const rightIndex = order.indexOf(right);
-          return (leftIndex < 0 ? 9999 : leftIndex) - (rightIndex < 0 ? 9999 : rightIndex);
-        });
-        return ranked.map((id) => symbols.find((symbol) => symbol.id === id)).filter((symbol) => symbol !== undefined);
+        const result = [];
+        for (const id of order) {
+          if (result.some((symbol) => symbol.id === id)) continue;
+          const symbol = symbols.find((item) => item.id === id);
+          if (symbol !== undefined) result.push(symbol);
+        }
+        return result;
       })();
-      const defaultLayout = (symbolId) => {
-        const index = ordered.findIndex((symbol) => symbol.id === symbolId);
-        const column = index < 0 ? 0 : index % 3;
-        const row = index < 0 ? 0 : Math.floor(index / 3);
-        return {
-          x: 16 + column * 296,
-          y: 16 + row * 208,
-          w: 280,
-          h: 192,
-        };
+      const visibleOrdered = ordered.filter((symbol) => !(pendingSymbol === symbol.id && (layout[symbol.id] === undefined || layout[symbol.id] === null)));
+      const findSpot = (occupied, cols, rows, width, height) => {
+        for (let row = 0; row <= rows - height; row += 1) {
+          for (let col = 0; col <= cols - width; col += 1) {
+            let clash = false;
+            for (const item of occupied) {
+              if (col < item.col + item.colSpan && col + width > item.col
+                && row < item.row + item.rowSpan && row + height > item.row) {
+                clash = true;
+                break;
+              }
+            }
+            if (!clash) return { col: col, row: row, colSpan: width, rowSpan: height };
+          }
+        }
+        return { col: 0, row: 0, colSpan: Math.min(width, cols), rowSpan: Math.min(height, rows) };
       };
-      const cardLayout = (symbolId) => {
-        const saved = layout[symbolId];
-        if (saved !== null && saved !== undefined) return saved;
-        return defaultLayout(symbolId);
-      };
+      const resolvedLayout = (() => {
+        const result = {};
+        const occupied = [];
+        const width = Math.min(4, grid.cols);
+        const height = Math.min(4, grid.rows);
+        for (const symbol of visibleOrdered) {
+          const saved = layout[symbol.id];
+          const rect = saved !== null && saved !== undefined
+            ? clampMonitorDashboardPlacement(saved, grid.cols, grid.rows)
+            : findSpot(occupied, grid.cols, grid.rows, width, height);
+          result[symbol.id] = rect;
+          occupied.push(rect);
+        }
+        return result;
+      })();
       const updateLayout = (symbolId, rect) => {
+        const nextRect = clampMonitorDashboardPlacement(rect, grid.cols, grid.rows);
         setLayout((previous) => {
-          const next = Object.assign({}, previous, {
-            [symbolId]: {
-              x: Math.max(0, Math.round(rect.x / 8) * 8),
-              y: Math.max(0, Math.round(rect.y / 8) * 8),
-              w: Math.min(1200, Math.max(200, Math.round(rect.w / 8) * 8)),
-              h: Math.min(900, Math.max(110, Math.round(rect.h / 8) * 8)),
-            },
-          });
+          const next = Object.assign({}, previous, { [symbolId]: nextRect });
+          writeMonitorDashboardLayout(projectDir, next);
+          return next;
+        });
+      };
+      const changeGrid = (nextCols, nextRows) => {
+        const nextGrid = clampMonitorDashboardGridSize(nextCols, nextRows);
+        setGrid(nextGrid);
+        writeMonitorDashboardGrid(projectDir, nextGrid);
+        setLayout((previous) => {
+          const next = {};
+          for (const id of Object.keys(previous)) {
+            next[id] = clampMonitorDashboardPlacement(previous[id], nextGrid.cols, nextGrid.rows);
+          }
           writeMonitorDashboardLayout(projectDir, next);
           return next;
         });
@@ -21704,29 +21820,77 @@ const FLOW_HEADER_H = 28;
           return merged;
         });
       };
-      if (symbols.length === 0) {
-        return e("div", { className: "d32-monitor-dashboard-empty", style: { padding: "24px", color: "var(--d32-text-3)" } },
-          "流程中还没有可监视的变量。先在左侧添加变量读取节点。");
-      }
-      const canvasWidth = Math.max(640, ordered.reduce((max, symbol) => {
-        const rect = cardLayout(symbol.id);
-        return Math.max(max, rect.x + rect.w + 24);
-      }, 0));
-      const canvasHeight = Math.max(320, ordered.reduce((max, symbol) => {
-        const rect = cardLayout(symbol.id);
-        return Math.max(max, rect.y + rect.h + 24);
-      }, 0));
+      const cellAt = (event) => {
+        const node = surfaceRef.current;
+        if (node === null || node === undefined) return { col: 0, row: 0 };
+        const rect = node.getBoundingClientRect();
+        const col = Math.floor((event.clientX - rect.left) / MONITOR_DASHBOARD_CELL_WIDTH);
+        const row = Math.floor((event.clientY - rect.top) / MONITOR_DASHBOARD_CELL_HEIGHT);
+        return {
+          col: Math.min(grid.cols - 1, Math.max(0, col)),
+          row: Math.min(grid.rows - 1, Math.max(0, row)),
+        };
+      };
+      const startPlacement = (event) => {
+        if (pendingSymbol === "" || event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const start = cellAt(event);
+        let current = { col: start.col, row: start.row, colSpan: 1, rowSpan: 1 };
+        setPlacing(current);
+        const onMove = (moveEvent) => {
+          const cell = cellAt(moveEvent);
+          current = {
+            col: Math.min(start.col, cell.col),
+            row: Math.min(start.row, cell.row),
+            colSpan: Math.abs(cell.col - start.col) + 1,
+            rowSpan: Math.abs(cell.row - start.row) + 1,
+          };
+          setPlacing(current);
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          document.body.style.userSelect = "";
+          setPlacing(null);
+          updateLayout(pendingSymbol, current);
+          if (typeof props.onPlaced === "function") props.onPlaced();
+        };
+        document.body.style.userSelect = "none";
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+      };
+      const width = grid.cols * MONITOR_DASHBOARD_CELL_WIDTH;
+      const height = grid.rows * MONITOR_DASHBOARD_CELL_HEIGHT;
       return e(
         "div",
         {
           className: "d32-monitor-dashboard",
-          style: { flex: "1 1 auto", overflow: "auto", padding: "0", display: "flex", flexDirection: "column", minHeight: "0" },
+          style: { flex: "1 1 auto", overflow: "hidden", padding: "0", display: "flex", flexDirection: "column", minHeight: "0" },
         },
         e(
           "div",
-          { className: "d32-dash-toolbar", style: { flex: "0 0 auto", display: "flex", alignItems: "center", gap: "10px", padding: "10px 16px", borderBottom: "1px solid var(--d32-border)", color: "var(--d32-text-3)", fontSize: "11px" } },
-          e("span", null, "拖动标题移动 · 右下角调整宽高 · 8 px 网格 · 按工程保存"),
+          { className: "d32-dash-toolbar", style: { flex: "0 0 auto", display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px", padding: "8px 16px", borderBottom: "1px solid var(--d32-border)", color: "var(--d32-text-3)", fontSize: "11px" } },
+          pendingSymbol !== ""
+            ? e("span", { style: { color: "var(--d32-accent)", fontWeight: "600" } }, "在网格上拖动框选放置区域，Esc 取消")
+            : e("span", null, "右键变量节点 → 插入到仪表盘；拖动标题移动，右下角调整格子大小"),
           e("span", { style: { flex: "1 1 auto" } }),
+          e("label", { title: "仪表盘列数", style: { display: "flex", alignItems: "center", gap: "4px" } },
+            "列",
+            e("input", {
+              type: "number", min: 4, max: 32, value: grid.cols, style: { width: "48px" },
+              onChange: (event) => changeGrid(event.target.value, grid.rows),
+            }),
+          ),
+          e("label", { title: "仪表盘行数", style: { display: "flex", alignItems: "center", gap: "4px" } },
+            "行",
+            e("input", {
+              type: "number", min: 4, max: 32, value: grid.rows, style: { width: "48px" },
+              onChange: (event) => changeGrid(grid.cols, event.target.value),
+            }),
+          ),
           e("button", {
             type: "button",
             className: "d32-btn",
@@ -21739,22 +21903,72 @@ const FLOW_HEADER_H = 28;
         ),
         e(
           "div",
-          { className: "d32-dash-surface", style: { position: "relative", flex: "1 1 auto", minHeight: canvasHeight + "px", minWidth: canvasWidth + "px", margin: "16px", borderRadius: "3px", border: "1px solid var(--d32-border)", backgroundImage: "radial-gradient(circle, rgba(255,255,255,0.08) 1px, transparent 1px)", backgroundSize: "16px 16px" } },
-          ordered.map((symbol) => {
-            const numbers = samples.map((sample) => monitorSampleNumber(sample.values?.[symbol.id])).filter((value) => value !== null);
-            const rect = cardLayout(symbol.id);
-            return e(MonitorDashCard, {
-              key: symbol.id,
-              symbol: symbol,
-              latest: latest,
-              numbers: numbers,
-              config: config[symbol.id] ?? {},
-              monitor: props.monitor ?? null,
-              layout: rect,
-              onLayout: (next) => updateLayout(symbol.id, next),
-              onConfig: (next) => updateCard(symbol.id, next),
-            });
-          }),
+          { className: "d32-dash-scroll", style: { flex: "1 1 auto", minHeight: "0", overflow: "auto", padding: "16px" } },
+          e(
+            "div",
+            {
+              className: "d32-dash-grid",
+              ref: surfaceRef,
+              style: {
+                position: "relative",
+                width: width + "px",
+                height: height + "px",
+                display: "grid",
+                gridTemplateColumns: "repeat(" + grid.cols + ", " + MONITOR_DASHBOARD_CELL_WIDTH + "px)",
+                gridTemplateRows: "repeat(" + grid.rows + ", " + MONITOR_DASHBOARD_CELL_HEIGHT + "px)",
+                boxSizing: "content-box",
+                border: "1px solid var(--d32-border)",
+                backgroundImage: "linear-gradient(to right, rgba(255,255,255,0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.07) 1px, transparent 1px)",
+                backgroundSize: MONITOR_DASHBOARD_CELL_WIDTH + "px " + MONITOR_DASHBOARD_CELL_HEIGHT + "px",
+              },
+            },
+            visibleOrdered.map((symbol) => {
+              const numbers = samples.map((sample) => monitorSampleNumber(sample.values?.[symbol.id])).filter((value) => value !== null);
+              const rect = resolvedLayout[symbol.id];
+              return e(MonitorDashCard, {
+                key: symbol.id,
+                symbol: symbol,
+                latest: latest,
+                numbers: numbers,
+                config: config[symbol.id] ?? {},
+                monitor: props.monitor ?? null,
+                layout: rect,
+                grid: grid,
+                onLayout: (next) => updateLayout(symbol.id, next),
+                onConfig: (next) => updateCard(symbol.id, next),
+              });
+            }),
+            ordered.length === 0
+              ? e("div", { className: "d32-monitor-dashboard-empty", style: { position: "absolute", inset: "0", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--d32-text-3)", pointerEvents: "none", fontSize: "12px" } },
+                  "仪表盘为空：在流程中右键变量节点，选择「插入到仪表盘」。")
+              : null,
+            pendingSymbol === ""
+              ? null
+              : e(
+                  "div",
+                  {
+                    className: "d32-dash-place-layer",
+                    style: { position: "absolute", inset: "0", zIndex: 6, cursor: "crosshair", background: "rgba(79, 140, 255, 0.04)" },
+                    onPointerDown: startPlacement,
+                  },
+                  placing === null
+                    ? null
+                    : e("div", {
+                        className: "d32-dash-place-box",
+                        style: {
+                          position: "absolute",
+                          left: placing.col * MONITOR_DASHBOARD_CELL_WIDTH + "px",
+                          top: placing.row * MONITOR_DASHBOARD_CELL_HEIGHT + "px",
+                          width: placing.colSpan * MONITOR_DASHBOARD_CELL_WIDTH + "px",
+                          height: placing.rowSpan * MONITOR_DASHBOARD_CELL_HEIGHT + "px",
+                          border: "2px solid var(--d32-accent)",
+                          background: "rgba(79, 140, 255, 0.18)",
+                          boxSizing: "border-box",
+                          pointerEvents: "none",
+                        },
+                      }),
+                ),
+          ),
         ),
       );
     }
@@ -21769,9 +21983,13 @@ const FLOW_HEADER_H = 28;
       const setViewMode = typeof props.setViewMode === "function" ? props.setViewMode : () => {};
       const dashboardProjectDir = typeof monitor.projectDir === "string" ? monitor.projectDir : "";
       const [dashOrder, setDashOrderState] = useState(() => readMonitorDashboardOrder(dashboardProjectDir));
+      const [dashboardPending, setDashboardPending] = useState("");
       useEffect(() => {
         setDashOrderState(readMonitorDashboardOrder(dashboardProjectDir));
       }, [dashboardProjectDir]);
+      useEffect(() => {
+        if (viewMode !== "dashboard") setDashboardPending("");
+      }, [viewMode]);
       const setDashOrder = (next) => {
         setDashOrderState(next);
         try {
@@ -22381,7 +22599,28 @@ const FLOW_HEADER_H = 28;
           pendingSvg = e("path", { className: "d32-flow-edge-pending", d: d });
         }
       }
+      const contextNode = flowMenu !== null && typeof flowMenu.nodeId === "string" && flowMenu.nodeId !== ""
+        ? nodeById.get(flowMenu.nodeId)
+        : undefined;
+      const contextSymbolId = contextNode !== undefined && contextNode.type === "variable"
+        ? String(contextNode.config?.symbolId ?? "")
+        : "";
+      const contextInsertable = contextSymbolId !== "" && sourceSymbols.some((symbol) => symbol.id === contextSymbolId);
+      const insertDashboardEntry = contextNode !== undefined && contextNode.type === "variable"
+        ? {
+            label: "插入到仪表盘",
+            hint: contextInsertable ? "" : "变量未采样",
+            disabled: !contextInsertable,
+            run: () => {
+              if (!contextInsertable) return;
+              if (dashOrder.indexOf(contextSymbolId) < 0) setDashOrder(dashOrder.concat([contextSymbolId]));
+              setDashboardPending(contextSymbolId);
+              setViewMode("dashboard");
+            },
+          }
+        : null;
       const flowMenuEntries = [
+        ...(insertDashboardEntry === null ? [] : [insertDashboardEntry, null]),
         { label: "撤销", hint: "Ctrl+Z", disabled: flow.canUndo !== true, run: () => { if (flow.undo()) setNotice("已撤销"); } },
         { label: "重做", hint: "Ctrl+Y", disabled: flow.canRedo !== true, run: () => { if (flow.redo()) setNotice("已重做"); } },
         null,
@@ -22412,7 +22651,16 @@ const FLOW_HEADER_H = 28;
         ),
         e("input", { type: "file", accept: ".json,application/json", style: { display: "none" }, ref: fileInputRef, onChange: importFlow }),
         viewMode === "dashboard"
-          ? e(MonitorDashboardView, { symbols: sourceSymbols, samples: displaySamples, order: dashOrder, setOrder: setDashOrder, projectDir: dashboardProjectDir, monitor: monitor })
+          ? e(MonitorDashboardView, {
+              symbols: sourceSymbols,
+              samples: displaySamples,
+              order: dashOrder,
+              projectDir: dashboardProjectDir,
+              monitor: monitor,
+              pendingSymbol: dashboardPending,
+              onPlaced: () => setDashboardPending(""),
+              onCancelPlacement: () => setDashboardPending(""),
+            })
           : e(
           "div",
           { className: "d32-flow-body" },
@@ -22431,7 +22679,14 @@ const FLOW_HEADER_H = 28;
               onContextMenu: (event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                setFlowMenu({ x: event.clientX, y: event.clientY });
+                const nodeElement = event.target !== null && event.target !== undefined && event.target.closest !== undefined
+                  ? event.target.closest("[data-flow-node]")
+                  : null;
+                setFlowMenu({
+                  x: event.clientX,
+                  y: event.clientY,
+                  nodeId: nodeElement === null || nodeElement === undefined ? "" : String(nodeElement.getAttribute("data-flow-node") ?? ""),
+                });
               },
             },
             e(
