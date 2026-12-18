@@ -19,6 +19,17 @@ function makeSubprocess() {
       resolveExecutable: (command) => command,
       spawn(spec) {
         if (typeof spec.cwd !== "string") throw new TypeError("Cannot read properties of undefined (reading 'includes')");
+        if (/pnputil/iu.test(String(spec.argv[0]))) {
+          return {
+            done: Promise.resolve({ exitCode: 0, signal: null }),
+            collected: {
+              stdout: { readFrom: () => ({ text: "", lossy: false, nextOffset: 0 }) },
+              stderr: { readFrom: () => ({ text: "", lossy: false, nextOffset: 0 }) },
+            },
+            terminate() {},
+            waitForExit: () => Promise.resolve({ exitCode: 0, signal: null }),
+          };
+        }
         const isOpenOcd = String(spec.argv[0]).toLowerCase().includes("openocd");
         const record = { argv: spec.argv, cwd: spec.cwd, terminated: false };
         spawned.push(record);

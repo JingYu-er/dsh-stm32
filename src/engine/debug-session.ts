@@ -45,7 +45,8 @@ import {
 import type { WatchEntry, WatchKind } from "./watch.js";
 import { chooseOpenocdTarget, readProjectFamily } from "../data/family.js";
 import { findProjectConfig, toOpenOcdPath } from "./flash.js";
-import { liveProbeChoice, openocdTransportArgs } from "./doctor.js";
+import { liveProbeChoice, openocdTransportArgs, probeSelectorFor } from "./doctor.js";
+import { adapterSerialArgs, prepareProjectOpenOcdConfig } from "./openocd-config.js";
 import { resolveToolIn } from "./probe.js";
 import { buildProbeRsGdbArgs, probeRsPreflight, resolveProbeRsBinary } from "./probe-rs.js";
 import type { ProbeRsPreflight } from "./probe-rs.js";
@@ -569,8 +570,14 @@ export class DebugSessionManager {
     const requestedBackend = request.backend ?? "openocd";
     let backendNote = "";
     if (requestedBackend !== "openocd") {
-      const preflight = await probeRsPreflight(projectDir);
-      if (preflight.ok && (requestedBackend === "probe-rs" || preflight.dapLink)) {
+      const liveForBackend = await liveProbeChoice(subprocess, undefined, projectDir);
+      if (liveForBackend.selectionError !== "") {
+        return emptyReport([liveForBackend.selectionError], "没开会话：" + liveForBackend.selectionError);
+      }
+      const preflight = await probeRsPreflight(projectDir, probeSelectorFor(liveForBackend.selectedProbe));
+      const selectedKind = liveForBackend.selectedProbe?.kind ?? "";
+      const selectedDap = selectedKind === "cmsis-dap" || selectedKind === "daplink";
+      if (preflight.ok && (requestedBackend === "probe-rs" || (preflight.dapLink && (liveForBackend.swdProbes.length === 0 || selectedDap)))) {
         const started = await this.startProbeRs(
           request, preflight, projectDir, elfPath, port, config.binDirs,
           quotaOf(plan.used.code, plan.budget.code), quotaOf(plan.used.data, plan.budget.data),
@@ -591,7 +598,14 @@ export class DebugSessionManager {
     const argv: string[] = [openOcd];
     const projectConfig = findProjectConfig(projectDir, request.configFile);
     if (projectConfig !== null) {
-      argv.push("-f", toOpenOcdPath(projectConfig));
+      const live = await liveProbeChoice(subprocess, undefined, projectDir);
+      if (live.selectionError !== "") return emptyReport([live.selectionError], "没开会话：" + live.selectionError);
+      const interfaceConfig = live.swdProbes.length > 0 ? live.cfg : "";
+      const prepared = interfaceConfig === ""
+        ? { path: projectConfig, note: "", interfaceConfig: "" }
+        : prepareProjectOpenOcdConfig(projectDir, projectConfig, interfaceConfig, live.adapterSerial);
+      if (prepared.note !== "") backendNote = [backendNote, prepared.note].filter((item) => item !== "").join("；");
+      argv.push("-f", toOpenOcdPath(prepared.path));
     } else {
       // 按 .ioc 的 Mcu.Family 选 target（与 stm32_flash / stm32_debug_run 同一套规则）。
       const family = readProjectFamily(projectDir);
@@ -602,9 +616,10 @@ export class DebugSessionManager {
           "没开会话：" + (family === null ? "认不出芯片族" : "本机 openocd 没有 " + family.id + " 的 target 脚本"),
         );
       }
-      const live = await liveProbeChoice(subprocess);
+      const live = await liveProbeChoice(subprocess, undefined, projectDir);
+      if (live.selectionError !== "") return emptyReport([live.selectionError], "没开会话：" + live.selectionError);
       const interfaceConfig = live.swdProbes.length > 0 ? live.cfg : "interface/cmsis-dap.cfg";
-      argv.push("-f", interfaceConfig, ...openocdTransportArgs(interfaceConfig), "-f", choice.targetConfig);
+      argv.push("-f", interfaceConfig, ...openocdTransportArgs(interfaceConfig), ...adapterSerialArgs(live.adapterSerial), "-f", choice.targetConfig);
     }
     if (request.adapterSpeed !== undefined) argv.push("-c", "adapter speed " + String(request.adapterSpeed));
     argv.push("-c", "gdb_port " + String(port));
@@ -725,11 +740,12 @@ export class DebugSessionManager {
     if (subprocess === null) return emptyReport(["插件还没拿到 subprocess 服务"], "没开会话：插件未就绪");
     const binary = resolveProbeRsBinary();
     // UI 默认不传 reset；probe-rs 要断 main 必须复位停住，否则目标可能已经跑过 main。
-    const argv = buildProbeRsGdbArgs({
-      binary, chip: preflight.chip, port, elfPath,
-      ...(request.reset === undefined ? {} : { reset: request.reset }),
-      ...(request.adapterSpeed === undefined ? {} : { adapterSpeed: request.adapterSpeed }),
-    });
+  const argv = buildProbeRsGdbArgs({
+    binary, chip: preflight.chip, port, elfPath,
+    ...(request.reset === undefined ? {} : { reset: request.reset }),
+    ...(request.adapterSpeed === undefined ? {} : { adapterSpeed: request.adapterSpeed }),
+    ...(preflight.probeSelector === "" ? {} : { probeSelector: preflight.probeSelector }),
+  });
     const handle = subprocess.spawn({
       argv,
       cwd: projectDir,
@@ -1286,8 +1302,15 @@ export class DebugSessionManager {
    * 原来 turn/end 一到就无条件关，多 agent 并行时会把别人正在用的探针收走；
    * 现在监听方带上自己的 agent id，不属于自己的会话就不动。owner 未知（空串）时按老行为处理。
    */
-  async stop(reason: string, options: { requireOwner?: string } = {}): Promise<{ ok: boolean; stopped: boolean; message: string }> {
+  async stop(reason: string, options: { requireOwner?: string; skipOwner?: string } = {}): Promise<{ ok: boolean; stopped: boolean; message: string }> {
     const session = this.current;
+    if (session !== null && options.skipOwner !== undefined && session.owner === options.skipOwner) {
+      return {
+        ok: true,
+        stopped: false,
+        message: "未关闭：该会话由 " + options.skipOwner + " 持有（" + reason + "）",
+      };
+    }
     const required = options.requireOwner ?? "";
     if (session !== null && required !== "" && session.owner !== "" && session.owner !== required) {
       return {

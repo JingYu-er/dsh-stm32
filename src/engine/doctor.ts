@@ -15,6 +15,7 @@ import type { ChipPinSource } from "../data/chips.js";
 import { familyProfileOf, chooseOpenocdTarget, type OpenocdTargetChoice } from "../data/family.js";
 import { normalizePinName } from "../data/pin-name.js";
 import { describeSearchScope, discoverInstalls, discoveryDisabled, resolveSearchConfig } from "../data/search-roots.js";
+import { readProbeSelection } from "../data/probe-selection.js";
 import { resolveF1Chip } from "../data/stm32f1.js";
 import type { F1Chip } from "../data/stm32f1.js";
 import type { SubprocessService } from "../types.js";
@@ -47,6 +48,8 @@ export type UsbDiagnosis = {
   kind: "no-usb" | "no-dap" | "driver-error" | "ok" | "unknown";
   /** 按 VID:PID 认出的探针清单（2026-11-08 教训：只报"有 DAP"会把 ST-Link 说成 CMSIS-DAP）。 */
   probes: DetectedProbe[];
+  /** 逐个 USB 设备实例（含序列号/位置），多探针选择使用这份清单。 */
+  probeDetails?: DetectedProbe[];
   detail: string;
 };
 
@@ -64,6 +67,46 @@ export interface DetectedProbe {
   /** st-link | jlink | cmsis-dap | daplink | ch341-serial | unknown */
   kind: string;
   label: string;
+  /** 父设备实例的序列号；带 & 的总线路径不算序列号。 */
+  serial?: string;
+  location?: string;
+  /** 多探针选择的稳定 key（kind:serial 或 kind:location）。 */
+  key?: string;
+}
+
+/** pnputil 里的一条 USB 设备实例。 */
+export interface ProbeInstance {
+  vid: string;
+  pid: string;
+  serial: string;
+  location: string;
+  instanceId: string;
+  isInterface: boolean;
+}
+
+/** `USB\VID_C251&PID_F001\ABCDEF` → {vid,pid,serial,location}。 */
+export function parseProbeInstances(text: string): ProbeInstance[] {
+  const out: ProbeInstance[] = [];
+  const seen = new Set<string>();
+  for (const matched of text.matchAll(/USB\\VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})(&MI_[0-9A-Fa-f]{2})?\\([^\s"']+)/giu)) {
+    const vid = (matched[1] ?? "").toLowerCase();
+    const pid = (matched[2] ?? "").toLowerCase();
+    const iface = (matched[3] ?? "").toUpperCase();
+    const suffix = (matched[4] ?? "").trim();
+    const instanceId = "USB\\VID_" + vid.toUpperCase() + "&PID_" + pid.toUpperCase() + iface + "\\" + suffix;
+    if (seen.has(instanceId)) continue;
+    seen.add(instanceId);
+    const isPath = suffix.includes("&");
+    out.push({
+      vid,
+      pid,
+      serial: isPath ? "" : suffix,
+      location: isPath ? suffix : "",
+      instanceId,
+      isInterface: iface !== "",
+    });
+  }
+  return out;
 }
 
 /** ST-LINK 全系 VID_0483 的这些 PID（openocd interface/stlink.cfg 的 hla_vid_pid 实测同一张表）。 */
@@ -114,7 +157,67 @@ export function preferredInterfaceConfig(probes: DetectedProbe[]): { cfg: string
   return { cfg: "interface/cmsis-dap.cfg", why: "没认出已知探针，维持历史默认 cmsis-dap" };
 }
 
+export function isSwdProbe(probe: DetectedProbe): boolean {
+  return probe.kind === "st-link" || probe.kind === "jlink" || probe.kind === "cmsis-dap" || probe.kind === "daplink";
+}
+
+function classifyProbeId(vid: string, pid: string): { kind: string; label: string } {
+  let kind = "unknown";
+  let label = "USB 设备 " + vid + ":" + pid;
+  if (vid === "0483") {
+    if (STLINK_PIDS.has(pid)) { kind = "st-link"; label = "ST-Link（VID:PID " + vid + ":" + pid + "）"; }
+    else { kind = "unknown"; label = "ST 设备 " + vid + ":" + pid + "（不在 ST-LINK PID 表，多半是串口/DFU）"; }
+  } else if (vid === SEGGER_VID) { kind = "jlink"; label = "J-Link（VID:PID " + vid + ":" + pid + "，SEGGER）"; }
+  else if (vid === "0d28") { kind = "cmsis-dap"; label = "CMSIS-DAP（VID:PID " + vid + ":" + pid + "）"; }
+  else if (vid === "c251") { kind = "daplink"; label = "DAPLink（VID:PID " + vid + ":" + pid + "，走 CMSIS-DAP 协议）"; }
+  else if (vid === "1a86") { kind = "ch341-serial"; label = "CH341 串口桥（VID:PID " + vid + ":" + pid + "，不是 SWD 探针）"; }
+  return { kind, label };
+}
+
+/** 逐个 USB 父设备实例解析探针（同一 VID:PID 的两个探针也能区分）。 */
+export function parseProbeDetails(text: string): DetectedProbe[] {
+  const instances = parseProbeInstances(text);
+  const parentKeys = new Set(instances.filter((item) => !item.isInterface).map((item) => item.vid + ":" + item.pid));
+  const seenKeys = new Set<string>();
+  const out: DetectedProbe[] = [];
+  const add = (instance: ProbeInstance): void => {
+    const info = classifyProbeId(instance.vid, instance.pid);
+    const baseKey = info.kind + ":" + (instance.serial !== "" ? instance.serial : instance.location !== "" ? instance.location : instance.vid + ":" + instance.pid);
+    let key = baseKey;
+    let n = 1;
+    while (seenKeys.has(key)) {
+      n += 1;
+      key = baseKey + "#" + String(n);
+    }
+    seenKeys.add(key);
+    out.push({
+      vid: instance.vid, pid: instance.pid, kind: info.kind, label: info.label,
+      serial: instance.serial, location: instance.location, key,
+    });
+  };
+  for (const instance of instances) {
+    if (!instance.isInterface) add(instance);
+  }
+  const emittedDeviceKeys = new Set(out.map((probe) => probe.vid + ":" + probe.pid));
+  for (const instance of instances) {
+    if (!instance.isInterface) continue;
+    if (parentKeys.has(instance.vid + ":" + instance.pid)) continue;
+    if (emittedDeviceKeys.has(instance.vid + ":" + instance.pid)) continue;
+    emittedDeviceKeys.add(instance.vid + ":" + instance.pid);
+    add(instance);
+  }
+  return out;
+}
+
+/** 自动模式选中的具体探针：沿用 interface 优先级，同类型取枚举到的第一个。 */
+export function pickAutoProbe(probes: DetectedProbe[]): DetectedProbe | null {
+  if (probes.length === 0) return null;
+  const preferred = preferredInterfaceConfig(probes).cfg;
+  return probes.find((probe) => preferredInterfaceConfig([probe]).cfg === preferred) ?? probes[0] ?? null;
+}
+
 export function diagnoseUsb(pnputilText: string): UsbDiagnosis {
+  const probeDetails = parseProbeDetails(pnputilText);
   // 不依赖本地化字段名（中文系统的 pnputil 字段名是 GBK，读出来是乱码）：
   // 只要任意一行里出现 USB\VID_、USB\ROOT_HUB、或 VID_xxxx&PID 形态的 USB 实例，
   // 就认定这台机器有 USB 控制器/设备；纯 ASCII 部分不受编码影响。
@@ -132,6 +235,7 @@ export function diagnoseUsb(pnputilText: string): UsbDiagnosis {
     return {
       kind: "no-usb",
       probes,
+      probeDetails,
       detail:
         "系统里枚举不到任何 USB 控制器：这台机器多半是云服务器/虚拟机，物理上没有 USB 口，" +
         "插线、换线、装驱动都解决不了。要么换一台有 USB 的物理机，要么用 USB over IP（usbipd/USBIP）把探针从别的机器转发过来" +
@@ -143,6 +247,7 @@ export function diagnoseUsb(pnputilText: string): UsbDiagnosis {
     return {
       kind: "driver-error",
       probes,
+      probeDetails,
       detail: "能看到探针/桥设备（" + (list || serialBridges.map((p) => p.label).join("、")) + "）但驱动状态异常（Problem Code 非 0）：" +
         (jlink
           ? "J-Link 必须装 SEGGER 的 USB 驱动（J-Link 安装器里选 USB Driver；现代探针用 WinUSB，老探针要 legacy 驱动），只装 OpenOCD 不够；"
@@ -153,12 +258,13 @@ export function diagnoseUsb(pnputilText: string): UsbDiagnosis {
   if (swdProbes.length > 0) {
     // 文案必须报出具体类型：ST-Link 说成 CMSIS-DAP 会让人写错 openocd interface（2026-11-08 实测教训）
     const iface = preferredInterfaceConfig(swdProbes);
-    return { kind: "ok", probes, detail: "探针在线：" + list + "；openocd 应用 " + iface.cfg + "。" };
+    return { kind: "ok", probes, probeDetails, detail: "探针在线：" + list + "；openocd 应用 " + iface.cfg + "。" };
   }
   if (serialBridges.length > 0) {
     return {
       kind: "ok",
       probes,
+      probeDetails,
       detail: "USB 里只有串口桥（" + serialBridges.map((p) => p.label).join("、") + "）：串口烧录/bootloader 通路可用；" +
         "若指望 SWD，需要探针本身（ST-LINK / J-Link / CMSIS-DAP / DAPLink）出现在枚举里，或板载 DAP 的 USB 口接好。",
     };
@@ -166,6 +272,7 @@ export function diagnoseUsb(pnputilText: string): UsbDiagnosis {
   return {
     kind: "no-dap",
     probes,
+    probeDetails,
     detail:
       "有 USB 控制器但没看到 SWD 探针（ST-LINK 0483:3744-54 / J-Link 1366 / CMSIS-DAP 0D28 / DAPLink C251）" +
       (probes.length > 0 ? "；看到的其他 USB 设备：" + probes.map((p) => p.label).join("、") : "") +
@@ -211,11 +318,47 @@ export async function usbDiagnosis(subprocess: SubprocessService, signal?: Abort
 export async function liveProbeChoice(
   subprocess: SubprocessService,
   signal?: AbortSignal,
-): Promise<{ cfg: string; why: string; probes: DetectedProbe[]; swdProbes: DetectedProbe[] }> {
+  projectDir = "",
+): Promise<{
+  cfg: string;
+  why: string;
+  probes: DetectedProbe[];
+  swdProbes: DetectedProbe[];
+  allSwdProbes: DetectedProbe[];
+  selectedProbe: DetectedProbe | null;
+  selectedKey: string;
+  selectionMode: "auto" | "manual";
+  selectionError: string;
+  adapterSerial: string;
+}> {
   const usb = await usbDiagnosis(subprocess, signal);
-  const swd = usb.probes.filter((p) => p.kind === "st-link" || p.kind === "jlink" || p.kind === "cmsis-dap" || p.kind === "daplink");
+  const allSwd = (usb.probeDetails ?? usb.probes).filter(isSwdProbe);
+  const selection = readProbeSelection(projectDir);
+  let selected: DetectedProbe | null = null;
+  let selectionError = "";
+  if (selection.key !== "") {
+    selected = allSwd.find((probe) => probe.key === selection.key) ?? null;
+    if (selected === null) {
+      selectionError = "已选择的探针不在线：" + (selection.label === "" ? selection.key : selection.label) + "。请在调试台状态页重新选择探针或改为自动选择。";
+    } else if ((selected.serial ?? "") === "" && allSwd.length > 1) {
+      selectionError = "已选择的探针缺少序列号，无法在多探针环境中确定设备：" + selected.label + "。请只保留同类型的一只探针，或选择有序列号的探针。";
+    }
+  } else {
+    selected = pickAutoProbe(allSwd);
+  }
+  const swd = selected === null ? [] : [selected];
   const pref = preferredInterfaceConfig(swd);
-  return { ...pref, probes: usb.probes, swdProbes: swd };
+  return {
+    ...pref,
+    probes: usb.probes,
+    swdProbes: swd,
+    allSwdProbes: allSwd,
+    selectedProbe: selected,
+    selectedKey: selected?.key ?? "",
+    selectionMode: selection.key !== "" ? "manual" : "auto",
+    selectionError,
+    adapterSerial: selected?.serial ?? "",
+  };
 }
 
 /**
@@ -227,6 +370,13 @@ export async function liveProbeChoice(
  */
 export function openocdTransportArgs(interfaceConfig: string): string[] {
   return /jlink/iu.test(interfaceConfig) ? ["-c", "transport select swd"] : [];
+}
+
+/** probe-rs 的 --probe 标识：VID:PID[:序列号]。 */
+export function probeSelectorFor(probe: DetectedProbe | null | undefined): string {
+  if (probe === null || probe === undefined) return "";
+  const serial = probe.serial !== undefined ? probe.serial.trim() : "";
+  return probe.vid.toUpperCase() + ":" + probe.pid.toUpperCase() + (serial === "" ? "" : ":" + serial);
 }
 
 /** 探测结果压成「能干什么」的四项能力（只由 found 决定，与 required 无关）。 */

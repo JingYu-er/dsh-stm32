@@ -17,6 +17,7 @@ import { detectBuildDir, elfSelectionNote, findElf } from "./build.js";
 import { liveProbeChoice, openocdTransportArgs, usbDiagnosis } from "./doctor.js";
 import { chooseOpenocdTarget, readProjectFamily } from "../data/family.js";
 import { findProjectConfig, quoteForDisplay, toOpenOcdPath } from "./flash.js";
+import { adapterSerialArgs, prepareProjectOpenOcdConfig } from "./openocd-config.js";
 import { collectBreakpointRequests, planBreakpoints, quotaOf, resolveBreakpointBudget } from "./breakpoints.js";
 import type { BreakpointQuota } from "./breakpoints.js";
 import { classifyProbeFailure, firstProblemLine, probeMissingLines, usbNoteFor } from "./probe-error.js";
@@ -263,7 +264,17 @@ export async function runDebugRun(subprocess: SubprocessService, request: DebugR
   const openOcdArgs: string[] = [openOcd];
   const projectConfig = findProjectConfig(projectDir, request.configFile);
   if (projectConfig !== null) {
-    openOcdArgs.push("-f", toOpenOcdPath(projectConfig));
+    const live = await liveProbeChoice(subprocess, request.signal, projectDir);
+    if (live.selectionError !== "") {
+      errors.push(live.selectionError);
+      return { ...empty, elfPath, message: "没调试：" + live.selectionError, durationMs: Date.now() - startedAt };
+    }
+    const interfaceConfig = live.swdProbes.length > 0 ? live.cfg : "";
+    const prepared = interfaceConfig === ""
+      ? { path: projectConfig, note: "", interfaceConfig: "" }
+      : prepareProjectOpenOcdConfig(projectDir, projectConfig, interfaceConfig, live.adapterSerial);
+    if (prepared.note !== "") notes.push(prepared.note);
+    openOcdArgs.push("-f", toOpenOcdPath(prepared.path));
   } else {
     // 按 .ioc 的 Mcu.Family 选 target：换族之后不能再用 F1 的脚本硬连。
     const family = readProjectFamily(projectDir);
@@ -277,10 +288,14 @@ export async function runDebugRun(subprocess: SubprocessService, request: DebugR
         durationMs: Date.now() - startedAt,
       };
     }
-    const live = request.interfaceConfig === undefined ? await liveProbeChoice(subprocess, request.signal) : null;
+    const live = request.interfaceConfig === undefined ? await liveProbeChoice(subprocess, request.signal, projectDir) : null;
+    if (live !== null && live.selectionError !== "") {
+      errors.push(live.selectionError);
+      return { ...empty, elfPath, message: "没调试：" + live.selectionError, durationMs: Date.now() - startedAt };
+    }
     const interfaceConfig = request.interfaceConfig ?? (live !== null && live.swdProbes.length > 0 ? live.cfg : "interface/cmsis-dap.cfg");
     const targetConfig = request.targetConfig ?? choice.targetConfig;
-    openOcdArgs.push("-f", interfaceConfig, ...openocdTransportArgs(interfaceConfig), "-f", targetConfig);
+    openOcdArgs.push("-f", interfaceConfig, ...openocdTransportArgs(interfaceConfig), ...adapterSerialArgs(live?.adapterSerial ?? ""), "-f", targetConfig);
     notes.push("工程里没有 openocd 配置文件，回退到 " + interfaceConfig + " + " + targetConfig);
     if (family !== null) notes.push("芯片族按 .ioc 判定：" + family.id + "（内核 " + family.core + "）");
     if (choice.note !== "") notes.push(choice.note);

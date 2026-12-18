@@ -126,6 +126,65 @@ const watchState = {
   nextId: 2,
   samples: 0,
 };
+const monitorMock = (() => {
+  const symbols = [
+    { id: "g_work_loops", name: "g_work_loops", typeName: "uint32_t", addressHex: "0x20000238", selectable: true },
+    { id: "g_led_blink_count", name: "g_led_blink_count", typeName: "uint32_t", addressHex: "0x20000234", selectable: true },
+    { id: "g_led_mode", name: "g_led_mode", typeName: "uint8_t", addressHex: "0x2000005c", selectable: true },
+    { id: "g_last_command", name: "g_last_command", typeName: "char", addressHex: "0x20000060", selectable: true },
+    { id: "g_rtt", name: "g_rtt", typeName: "<anonymous>", addressHex: "0x20000064", selectable: false },
+  ];
+  const state = {
+    mode: "idle",
+    intervalMs: 200,
+    startedAt: 0,
+    seq: 0,
+    samples: [],
+    variables: [],
+  };
+  const status = () => ({
+    state: state.mode,
+    mode: "direct",
+    active: state.mode !== "idle",
+    intervalMs: state.intervalMs,
+    lastReadMs: 7,
+    backend: "openocd-tcl",
+    provider: "elf-dwarf",
+    seq: state.seq,
+    sampleCount: state.samples.length,
+    totalSamples: state.seq,
+    actualIntervalMs: state.intervalMs,
+    dropped: 0,
+    variables: state.variables,
+    armed: false,
+    trigger: null,
+    accessPort: 0,
+    targetName: "",
+  });
+  const nextSample = () => {
+    state.seq += 1;
+    const t = Date.now();
+    const values = {};
+    for (const symbol of symbols) {
+      if (!symbol.selectable) continue;
+      let value = 0;
+      if (symbol.id === "g_work_loops") value = state.seq * 100;
+      else if (symbol.id === "g_led_blink_count") value = Math.floor(state.seq / 5);
+      else if (symbol.id === "g_led_mode") value = state.seq % 2;
+      else if (symbol.id === "g_last_command") value = 32;
+      values[symbol.id] = { ok: true, value: value, text: String(value) };
+    }
+    const sample = { seq: state.seq, t: t, at: t, values: values };
+    state.samples.push(sample);
+    if (state.samples.length > 1200) state.samples.shift();
+  };
+  return {
+    symbols: symbols,
+    state: state,
+    status: status,
+    nextSample: nextSample,
+  };
+})();
 
 const answer = (url, requestBody) => {
   let body = null;
@@ -221,6 +280,61 @@ const answer = (url, requestBody) => {
       session: { active: false },
       toolchain: { available: true },
       evidence: { dir: "~/.dsh-stm32/evidence", sessions: 1, bytes: 156300 },
+    };
+  }
+  if (path === "/monitor/symbols") {
+    return {
+      ok: true,
+      monitor: {
+        ok: true,
+        elfPath: "D:/work/demo/program.elf",
+        symbols: monitorMock.symbols,
+        cachedAt: Date.now(),
+      },
+    };
+  }
+  if (path === "/monitor/state") {
+    if (monitorMock.state.mode === "running") monitorMock.nextSample();
+    const since = Number(url.searchParams.get("since")) || 0;
+    const fresh = monitorMock.state.samples.filter((sample) => sample.seq > since);
+    return {
+      ok: true,
+      monitor: {
+        status: monitorMock.status(),
+        samples: fresh,
+      },
+    };
+  }
+  if (path === "/monitor/start") {
+    monitorMock.state.mode = "running";
+    monitorMock.state.startedAt = Date.now();
+    monitorMock.state.seq = 0;
+    monitorMock.state.samples = [];
+    monitorMock.state.intervalMs = Math.max(50, Math.round(Number(body?.intervalMs) || 200));
+    monitorMock.state.variables = Array.isArray(body?.variables) ? body.variables.slice() : [];
+    return { ok: true, monitor: { status: monitorMock.status() } };
+  }
+  if (path === "/monitor/pause") {
+    if (monitorMock.state.mode === "running") monitorMock.state.mode = "paused";
+    return { ok: true, monitor: { status: monitorMock.status() } };
+  }
+  if (path === "/monitor/resume") {
+    if (monitorMock.state.mode === "paused") monitorMock.state.mode = "running";
+    return { ok: true, monitor: { status: monitorMock.status() } };
+  }
+  if (path === "/monitor/stop") {
+    monitorMock.state.mode = "idle";
+    return { ok: true, monitor: { status: monitorMock.status() } };
+  }
+  if (path === "/monitor/clear") {
+    monitorMock.state.samples = [];
+    monitorMock.state.seq = 0;
+    return { ok: true, monitor: { status: monitorMock.status() } };
+  }
+  if (path === "/monitor/probe-test") {
+    return {
+      ok: true,
+      probeTest: { ok: true, message: "OpenOCD Tcl 已就绪", target: "harness.mock", elapsedMs: 12 },
     };
   }
   if (path === "/debug/backends") {

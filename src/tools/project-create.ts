@@ -346,7 +346,7 @@ export function registerProjectCreate(ctx: DshContext): void {
       const subprocess = ctx.get<SubprocessService>("subprocess");
       if (subprocess !== undefined) {
         try {
-          const live = await liveProbeChoice(subprocess, exec.signal);
+          const live = await liveProbeChoice(subprocess, exec.signal, args.targetDir);
           // 任何 SWD 探针都按实见写：ST-Link → stlink-dap、J-Link → jlink、CMSIS-DAP/DAPLink → cmsis-dap。
           // 只认 ST-Link 的旧条件会让 J-Link 用户拿到 cmsis-dap（openocd 找不到探针）。
           if (live.swdProbes.length > 0) interfaceConfig = live.cfg;

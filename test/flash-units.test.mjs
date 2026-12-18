@@ -13,6 +13,7 @@ import {
   resolveElf,
   toOpenOcdPath,
 } from "../lib/engine/flash.js";
+import { prepareProjectOpenOcdConfig, rewriteOpenOcdInterface } from "../lib/engine/openocd-config.js";
 
 // B2：探针故障的归类与提示文案统一在 engine/probe-error.ts（flash / debug 共用一份）。
 import { classifyProbeFailure, probeMissingLines, usbNoteFor } from "../lib/engine/probe-error.js";
@@ -128,6 +129,58 @@ test("findProjectConfig 优先显式路径，其次 openocd.cfg", () => {
   const found = findProjectConfig(projectDir);
   assert.ok(found !== null && found.endsWith("openocd.cfg"), String(found));
   assert.equal(findProjectConfig(projectDir, "nope.cfg"), null);
+});
+
+test("rewriteOpenOcdInterface：只替换 interface source，保留 target / transport / 其它设置", () => {
+  const source = [
+    "# 注释",
+    "source [find interface/cmsis-dap.cfg]",
+    "transport select swd",
+    "source [find target/stm32f1x.cfg]",
+    "adapter speed 2000",
+  ].join("\n");
+  const rewritten = rewriteOpenOcdInterface(source, "interface/stlink-dap.cfg");
+  assert.equal(rewritten.rewritten, true);
+  assert.ok(rewritten.text.includes("source [find interface/stlink-dap.cfg]"));
+  assert.ok(!rewritten.text.includes("source [find interface/cmsis-dap.cfg]"));
+  assert.ok(rewritten.text.includes("source [find target/stm32f1x.cfg]"));
+  assert.ok(rewritten.text.includes("transport select swd"));
+  assert.ok(rewritten.text.includes("adapter speed 2000"));
+});
+
+test("rewriteOpenOcdInterface：J-Link 缺 transport 时补 swd；无 interface 行保持原样", () => {
+  const rewritten = rewriteOpenOcdInterface("source [find interface/cmsis-dap.cfg]\nsource [find target/stm32f1x.cfg]", "interface/jlink.cfg");
+  assert.equal(rewritten.rewritten, true);
+  assert.ok(rewritten.text.includes("source [find interface/jlink.cfg]"));
+  assert.ok(rewritten.text.includes("transport select swd"));
+  const unchanged = rewriteOpenOcdInterface("# 手写 adapter driver cmsis-dap\ntransport select swd\n", "interface/stlink-dap.cfg");
+  assert.equal(unchanged.rewritten, false);
+  assert.equal(unchanged.text, "# 手写 adapter driver cmsis-dap\ntransport select swd\n");
+});
+
+test("rewriteOpenOcdInterface：带序列号时写入 adapter serial，保留在 interface 之后", () => {
+  const source = "source [find interface/cmsis-dap.cfg]\ntransport select swd\nsource [find target/stm32f1x.cfg]\n";
+  const rewritten = rewriteOpenOcdInterface(source, "interface/stlink-dap.cfg", "01740164505600143638414E");
+  assert.equal(rewritten.rewritten, true);
+  assert.ok(rewritten.text.includes('adapter serial "01740164505600143638414E"'));
+  const indexInterface = rewritten.text.indexOf("source [find interface/stlink-dap.cfg]");
+  const indexSerial = rewritten.text.indexOf("adapter serial");
+  const indexTarget = rewritten.text.indexOf("source [find target/stm32f1x.cfg]");
+  assert.ok(indexInterface < indexSerial && indexSerial < indexTarget, rewritten.text);
+});
+
+test("prepareProjectOpenOcdConfig：写运行时副本且不改工程原文件", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oc-runtime-"));
+  const cfg = path.join(dir, "openocd.cfg");
+  const original = "source [find interface/cmsis-dap.cfg]\nsource [find target/stm32f1x.cfg]\n";
+  fs.writeFileSync(cfg, original, "utf8");
+  const prepared = prepareProjectOpenOcdConfig(dir, cfg, "interface/stlink-dap.cfg");
+  assert.notEqual(prepared.path, cfg);
+  assert.ok(prepared.note.includes("interface/stlink-dap.cfg"));
+  assert.equal(fs.readFileSync(cfg, "utf8"), original);
+  const runtime = fs.readFileSync(prepared.path, "utf8");
+  assert.ok(runtime.includes("source [find interface/stlink-dap.cfg]"));
+  assert.ok(runtime.includes("source [find target/stm32f1x.cfg]"));
 });
 
 test("resolveElf 从构建目录推断出 .elf，显式不存在时报错", () => {

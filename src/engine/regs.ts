@@ -17,6 +17,7 @@ import { STATE_DIR } from "./generate.js";
 import { chooseOpenocdTarget, readProjectFamily } from "../data/family.js";
 import { findProjectConfig, quoteForDisplay, toOpenOcdPath } from "./flash.js";
 import { liveProbeChoice, openocdTransportArgs } from "./doctor.js";
+import { adapterSerialArgs, prepareProjectOpenOcdConfig } from "./openocd-config.js";
 import { resolveToolIn } from "./probe.js";
 import { runStreaming } from "./subprocess-runner.js";
 import type { RunOutcome } from "./subprocess-runner.js";
@@ -158,9 +159,21 @@ export async function runRegsRead(subprocess: SubprocessService, request: RegsRe
   }
 
   const configs: string[] = [];
+  let pendingSerial = "";
   const projectConfig = findProjectConfig(projectDir, request.configFile);
+  let preparedProjectConfig = projectConfig;
   if (projectConfig !== null) {
-    configs.push(toOpenOcdPath(projectConfig));
+    const live = await liveProbeChoice(subprocess, request.signal, projectDir);
+    if (live.selectionError !== "") {
+      return { ...base, ok: false, errors: [live.selectionError], message: "没读：" + live.selectionError };
+    }
+    const interfaceConfig = live.swdProbes.length > 0 ? live.cfg : "";
+    const prepared = interfaceConfig === ""
+      ? { path: projectConfig, note: "", interfaceConfig: "" }
+      : prepareProjectOpenOcdConfig(projectDir, projectConfig, interfaceConfig, live.adapterSerial);
+    preparedProjectConfig = prepared.path;
+    if (prepared.note !== "") notes.push(prepared.note);
+    configs.push(toOpenOcdPath(prepared.path));
   } else {
     // 按 .ioc 的 Mcu.Family 选 target：换族之后不能再用 F1 的脚本硬连。
     const family = readProjectFamily(projectDir);
@@ -173,9 +186,13 @@ export async function runRegsRead(subprocess: SubprocessService, request: RegsRe
         message: "没读：" + (family === null ? "认不出芯片族" : "本机 openocd 没有 " + family.id + " 的 target 脚本"),
       };
     }
-    const live = await liveProbeChoice(subprocess, request.signal);
+    const live = await liveProbeChoice(subprocess, request.signal, projectDir);
+    if (live.selectionError !== "") {
+      return { ...base, ok: false, errors: [live.selectionError], message: "没读：" + live.selectionError };
+    }
     const interfaceConfig = live.swdProbes.length > 0 ? live.cfg : "interface/cmsis-dap.cfg";
     configs.push(interfaceConfig, choice.targetConfig);
+    pendingSerial = live.adapterSerial;
     notes.push("工程里没有 openocd 配置文件，回退到 " + configs.join(" + "));
     if (choice.note !== "") notes.push(choice.note);
   }
@@ -208,14 +225,20 @@ export async function runRegsRead(subprocess: SubprocessService, request: RegsRe
     const transport = openocdTransportArgs(cfg);
     if (transport.length > 0) {
       args.push(...transport);
-    } else if (projectConfig !== null) {
+      args.push(...adapterSerialArgs(pendingSerial));
+    } else if (preparedProjectConfig !== null) {
       let projectText = "";
       try {
-        projectText = readFileSync(projectConfig, "utf8");
+        projectText = readFileSync(preparedProjectConfig, "utf8");
       } catch {
         projectText = "";
       }
-      if (/interface\/jlink\.cfg/u.test(projectText)) args.push("-c", "transport select swd");
+      if (/interface\/jlink\.cfg/u.test(projectText) && !/^[ \t]*transport[ \t]+select[ \t]+/mu.test(projectText)) {
+        args.push("-c", "transport select swd");
+      }
+      args.push(...adapterSerialArgs(pendingSerial));
+    } else {
+      args.push(...adapterSerialArgs(pendingSerial));
     }
   }
   if (request.adapterSpeed !== undefined) args.push("-c", "adapter speed " + String(request.adapterSpeed));

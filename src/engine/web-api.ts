@@ -74,7 +74,13 @@ import { browseFolders, createProjectEntry, deleteProjectEntry, listProjectFiles
 import { pickFolderNative } from "./folder-picker.js";
 import { revealInExplorer } from "./explorer.js";
 import { readProbeInfo } from "./probe-info.js";
+import { liveProbeChoice, probeSelectorFor } from "./doctor.js";
+import { writeProbeSelection } from "../data/probe-selection.js";
 import { debugSessions } from "./debug-session.js";
+import { monitorService } from "./monitor/service.js";
+import { PROJECT_FLOW_VERSION, readProjectFlow, writeProjectFlow } from "./flow-store.js";
+import { PROJECT_DASHBOARD_VERSION, readProjectDashboard, writeProjectDashboard } from "./dashboard-store.js";
+import { monitorAccess } from "./monitor/access.js";
 import { readSvdTree } from "./svd-tree.js";
 import { readClockTree } from "./clocks.js";
 import { readArtifacts } from "./artifacts.js";
@@ -559,6 +565,24 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/channels",
   WEB_API_PREFIX + "/channels/start",
   WEB_API_PREFIX + "/channels/stop",
+  WEB_API_PREFIX + "/monitor/symbols",
+  WEB_API_PREFIX + "/monitor/state",
+  WEB_API_PREFIX + "/monitor/start",
+  WEB_API_PREFIX + "/monitor/pause",
+  WEB_API_PREFIX + "/monitor/resume",
+  WEB_API_PREFIX + "/monitor/stop",
+  WEB_API_PREFIX + "/monitor/clear",
+  WEB_API_PREFIX + "/monitor/probe-test",
+  WEB_API_PREFIX + "/monitor/targets",
+  WEB_API_PREFIX + "/monitor/write",
+  WEB_API_PREFIX + "/monitor/writes",
+  WEB_API_PREFIX + "/monitor/record",
+  WEB_API_PREFIX + "/monitor/record/start",
+  WEB_API_PREFIX + "/monitor/record/stop",
+  WEB_API_PREFIX + "/monitor/recordings",
+  WEB_API_PREFIX + "/monitor/recording",
+  WEB_API_PREFIX + "/monitor/flow",
+  WEB_API_PREFIX + "/monitor/dashboard",
   WEB_API_PREFIX + "/watch-recording",
   WEB_API_PREFIX + "/watch-recording/start",
   WEB_API_PREFIX + "/watch-recording/stop",
@@ -600,6 +624,7 @@ export const WEB_API_PATHS: readonly string[] = [
   /* 代码区的编辑器内核（S249）：exact 路由 + ?path=，不依赖 host 的 prefix 路由。 */
   STATIC_PATH,
   WEB_API_PREFIX + "/probe-info",
+  WEB_API_PREFIX + "/probe-select",
   WEB_API_PREFIX + "/serial",
   WEB_API_PREFIX + "/serial/ports",
   WEB_API_PREFIX + "/bluetooth/devices",
@@ -822,13 +847,24 @@ export async function handleWebApi(input: {
     return result as WebJson;
   }
   const query = input.query ?? {};
+  const monitorSession = requestSession;
+  const monitorDenied = () => fail(409, "探针正由另一个会话控制（只读查看）：请先在控制会话停止 Monitor");
+  const monitorCanControl = (): boolean => monitorAccess.canControl(monitorSession);
   const needsBody =
     path !== WEB_API_PREFIX + "/config" &&
     path !== WEB_API_PREFIX + "/install/state" &&
     path !== WEB_API_PREFIX + "/status" &&
     path !== WEB_API_PREFIX + "/debug" &&
     path !== WEB_API_PREFIX + "/channels" &&
-    path !== WEB_API_PREFIX + "/pinout" &&
+  path !== WEB_API_PREFIX + "/monitor/symbols" &&
+  path !== WEB_API_PREFIX + "/monitor/state" &&
+  path !== WEB_API_PREFIX + "/monitor/writes" &&
+  path !== WEB_API_PREFIX + "/monitor/record" &&
+  path !== WEB_API_PREFIX + "/monitor/recordings" &&
+  path !== WEB_API_PREFIX + "/monitor/recording" &&
+    path !== WEB_API_PREFIX + "/monitor/flow" &&
+    path !== WEB_API_PREFIX + "/monitor/dashboard" &&
+  path !== WEB_API_PREFIX + "/pinout" &&
     path !== WEB_API_PREFIX + "/clocks" &&
     path !== WEB_API_PREFIX + "/faults" &&
     path !== WEB_API_PREFIX + "/artifacts" &&
@@ -867,6 +903,8 @@ export async function handleWebApi(input: {
   const dualVerb =
     path === WEB_API_PREFIX + "/rtt/status" ||
     path === WEB_API_PREFIX + "/watch" ||
+    path === WEB_API_PREFIX + "/monitor/flow" ||
+    path === WEB_API_PREFIX + "/monitor/dashboard" ||
     path === WEB_API_PREFIX + "/bluetooth/ble/scan" ||
   path === WEB_API_PREFIX + "/bluetooth/ble/scan/status" ||
   path === WEB_API_PREFIX + "/bluetooth/ble/disconnect" ||
@@ -1131,9 +1169,15 @@ export async function handleWebApi(input: {
       return ok({ rtt: { ok: false, started: false, busy: "debug", message: "调试会话正在进行：RTT 和断点调试抢同一个探针，先到调试页点「退出调试」再打开 RTT" } });
     }
     if (parsed.value.backend === "probe-rs") {
+      const rttProjectDir = firmwareProject(typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "");
+      const live = await liveProbeChoice(input.deps.subprocess, input.deps.signal, rttProjectDir);
+      if (live.selectionError !== "") {
+        return ok({ rtt: { ok: false, started: false, backend: "probe-rs", message: live.selectionError } });
+      }
       const started = await startProbeRsRtt({
         chip: typeof parsed.value.chip === "string" ? parsed.value.chip : "",
-        ...(typeof parsed.value.projectDir === "string" ? { projectDir: parsed.value.projectDir } : {}),
+        ...(rttProjectDir === "" ? {} : { projectDir: rttProjectDir }),
+        ...(live.selectedProbe === null ? {} : { probeSelector: probeSelectorFor(live.selectedProbe) }),
       });
       return ok({ rtt: { ok: started.active, started: started.active, backend: "probe-rs", message: started.active ? "probe-rs RTT 已打开（" + started.chip + "）" : started.error } });
     }
@@ -1266,7 +1310,8 @@ export async function handleWebApi(input: {
     const requestedBackend = parsed.value.backend === "openocd" || parsed.value.backend === "probe-rs" || parsed.value.backend === "auto"
       ? parsed.value.backend
       : preferredBackend;
-    /* 烧录要独占探针：正在调试就先自动收掉会话，不让 gdb/openocd 继续占着。 */
+    /* 烧录要独占探针：正在调试或 Monitor 就先自动收掉会话，不让 gdb/openocd 继续占着。 */
+    await monitorService.stop("面板烧录前自动关闭");
     await debugSessions.stop("面板烧录前自动关闭");
     const report = await flashFromPanel(
       { subprocess: input.deps.subprocess, env: envOf(input.deps) },
@@ -1336,8 +1381,29 @@ export async function handleWebApi(input: {
   }
   if (path === WEB_API_PREFIX + "/probe-info") {
     // 探针信息：只读 pnputil 的 USB 枚举，不连目标、不动探针。
+    const requested = typeof query["projectDir"] === "string" ? query["projectDir"].trim() : "";
+    const projectDir = firmwareProject(requested);
     const report = await readProbeInfo({
       subprocess: input.deps.subprocess,
+      env: input.deps.env,
+      projectDir,
+      ...(input.deps.signal === undefined ? {} : { signal: input.deps.signal }),
+    });
+    return ok({ probeInfo: report });
+  }
+  if (path === WEB_API_PREFIX + "/probe-select") {
+    // 选择探针：空 key 表示自动选择；写入当前工程的探针选择文件，后续该工程所有探针入口都读取这份配置。
+    const key = typeof parsed.value["key"] === "string" ? parsed.value["key"].trim() : "";
+    const label = typeof parsed.value["label"] === "string" ? parsed.value["label"].trim() : "";
+    const requested = typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"].trim() : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    const written = writeProbeSelection({ key, label }, projectDir, env);
+    if (!written.ok) return fail(409, written.error);
+    const report = await readProbeInfo({
+      subprocess: input.deps.subprocess,
+      env: input.deps.env,
+      projectDir,
       ...(input.deps.signal === undefined ? {} : { signal: input.deps.signal }),
     });
     return ok({ probeInfo: report });
@@ -1764,6 +1830,256 @@ export async function handleWebApi(input: {
     }
     return ok({ channels: setChannelTaps(picked) });
   }
+  if (path === WEB_API_PREFIX + "/monitor/symbols") {
+    const requested = typeof query["projectDir"] === "string" ? query["projectDir"] : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
+    const elfPath = typeof query["elfPath"] === "string" ? query["elfPath"].trim() : "";
+    const providerId = typeof query["provider"] === "string" && query["provider"].trim() !== "" ? query["provider"].trim() : "elf-dwarf";
+    const result = await monitorService.listSymbols(projectDir, input.deps.signal, elfPath === "" ? undefined : elfPath, providerId);
+    if (!result.ok || result.image === null) return fail(409, result.error);
+    return ok({ monitor: { projectDir, ...result.image } });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/state") {
+    const sinceRaw = query["since"];
+    const since = sinceRaw === undefined || sinceRaw === "" ? undefined : Number(sinceRaw);
+    const state = monitorService.state(since === undefined || !Number.isFinite(since) ? undefined : since);
+    const access = monitorAccess.touch(monitorSession, "");
+    return ok({ monitor: state, access });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/start") {
+    if (!monitorCanControl()) return monitorDenied();
+    const requested = typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"] : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    if (rttStatus().running || probeRsStatus().active) {
+      return fail(409, "RTT 正在占用探针：先到「通道」页把 RTT 关掉，再开始 Monitor");
+    }
+    monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
+    const variables = Array.isArray(parsed.value["variables"])
+      ? parsed.value["variables"].filter((item): item is string => typeof item === "string" && item.trim() !== "")
+      : [];
+    const intervalMs = typeof parsed.value["intervalMs"] === "number" && Number.isFinite(parsed.value["intervalMs"])
+      ? parsed.value["intervalMs"]
+      : 200;
+    const backend = typeof parsed.value["backend"] === "string" && parsed.value["backend"] !== "" ? parsed.value["backend"] : undefined;
+    const elfPath = typeof parsed.value["elfPath"] === "string" ? parsed.value["elfPath"].trim() : "";
+    const configFile = typeof parsed.value["configFile"] === "string" ? parsed.value["configFile"].trim() : "";
+    const mode = parsed.value["mode"] === undefined ? "direct" : parsed.value["mode"];
+    if (mode !== "direct" && mode !== "snapshot") return fail(400, "mode 必须是 direct 或 snapshot");
+    const rawTrigger = parsed.value["trigger"];
+    let trigger: { variable: string; mode: "rising" | "falling"; threshold: number } | undefined;
+    if (rawTrigger !== undefined && rawTrigger !== null) {
+      if (typeof rawTrigger !== "object") return fail(400, "trigger 必须是对象");
+      const record = rawTrigger as Record<string, unknown>;
+      if (record["mode"] !== "rising" && record["mode"] !== "falling") {
+        return fail(400, "trigger.mode 必须是 rising 或 falling");
+      }
+      trigger = {
+        variable: typeof record["variable"] === "string" ? record["variable"] : "",
+        mode: record["mode"],
+        threshold: Number(record["threshold"]),
+      };
+    }
+    let accessPort: number | undefined;
+    if (parsed.value["accessPort"] !== undefined && parsed.value["accessPort"] !== null && parsed.value["accessPort"] !== "") {
+      const rawPort = Number(parsed.value["accessPort"]);
+      if (!Number.isInteger(rawPort) || rawPort < 0 || rawPort > 255) return fail(400, "accessPort 必须是 0–255 的整数");
+      accessPort = rawPort;
+    }
+    const targetName = typeof parsed.value["targetName"] === "string" ? parsed.value["targetName"].trim() : "";
+    const provider = typeof parsed.value["provider"] === "string" ? parsed.value["provider"].trim() : "";
+    let adapterSpeed: number | undefined;
+    if (parsed.value["adapterSpeed"] !== undefined && parsed.value["adapterSpeed"] !== null && parsed.value["adapterSpeed"] !== "") {
+      const rawSpeed = Number(parsed.value["adapterSpeed"]);
+      if (!Number.isFinite(rawSpeed) || rawSpeed <= 0) return fail(400, "adapterSpeed 必须是正数（kHz）");
+      adapterSpeed = rawSpeed;
+    }
+    const started = await monitorService.start({
+      projectDir,
+      variables,
+      intervalMs,
+      ...(backend === undefined ? {} : { backend }),
+      ...(elfPath === "" ? {} : { elfPath }),
+      ...(provider === "" ? {} : { provider }),
+      ...(configFile === "" ? {} : { configFile }),
+      ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
+      mode,
+      ...(trigger === undefined ? {} : { trigger }),
+      ...(accessPort === undefined ? {} : { accessPort }),
+      ...(targetName === "" ? {} : { targetName }),
+    });
+    if (!started.ok) return fail(409, started.error);
+    const claimed = monitorAccess.claim(monitorSession, projectDir);
+    return ok({ monitor: { status: started.status }, access: claimed.state });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/pause") {
+    if (!monitorCanControl()) return monitorDenied();
+    return ok({ monitor: { status: monitorService.pause() } });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/resume") {
+    if (!monitorCanControl()) return monitorDenied();
+    return ok({ monitor: { status: monitorService.resume() } });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/stop") {
+    if (!monitorCanControl()) return monitorDenied();
+    const stopped = await monitorService.stop("面板停止 Monitor");
+    monitorAccess.release(monitorSession);
+    return ok({ monitor: { status: stopped } });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/clear") {
+    if (!monitorCanControl()) return monitorDenied();
+    return ok({ monitor: { status: monitorService.clear() } });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/writes") {
+    return ok({ writes: monitorService.writes() });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/write") {
+    if (!monitorCanControl()) return monitorDenied();
+    const variable = typeof parsed.value["variable"] === "string" ? parsed.value["variable"].trim() : "";
+    if (variable === "") return fail(400, "缺少写入变量名");
+    if (!Object.prototype.hasOwnProperty.call(parsed.value, "value")) return fail(400, "缺少写入值");
+    monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
+    const rawValue = parsed.value["value"];
+    const value = typeof rawValue === "string" || typeof rawValue === "number" || typeof rawValue === "boolean"
+      ? rawValue
+      : String(rawValue ?? "");
+    const result = await monitorService.writeVariable({ variable, value });
+    if (!result.ok) return fail(409, result.message);
+    return ok({ write: result, monitor: { status: monitorService.status() } });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/probe-test") {
+    const requested = typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"] : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
+    const configFile = typeof parsed.value["configFile"] === "string" ? parsed.value["configFile"].trim() : "";
+    let adapterSpeed: number | undefined;
+    if (parsed.value["adapterSpeed"] !== undefined && parsed.value["adapterSpeed"] !== null && parsed.value["adapterSpeed"] !== "") {
+      const rawSpeed = Number(parsed.value["adapterSpeed"]);
+      if (!Number.isFinite(rawSpeed) || rawSpeed <= 0) return fail(400, "adapterSpeed 必须是正数（kHz）");
+      adapterSpeed = rawSpeed;
+    }
+    let accessPort: number | undefined;
+    if (parsed.value["accessPort"] !== undefined && parsed.value["accessPort"] !== null && parsed.value["accessPort"] !== "") {
+      const rawPort = Number(parsed.value["accessPort"]);
+      if (!Number.isInteger(rawPort) || rawPort < 0 || rawPort > 255) return fail(400, "accessPort 必须是 0–255 的整数");
+      accessPort = rawPort;
+    }
+    const targetName = typeof parsed.value["targetName"] === "string" ? parsed.value["targetName"].trim() : "";
+    const elfPath = typeof parsed.value["elfPath"] === "string" ? parsed.value["elfPath"].trim() : "";
+    const backend = typeof parsed.value["backend"] === "string" && parsed.value["backend"] !== "" ? parsed.value["backend"] : undefined;
+    const result = await monitorService.testConnection({
+      projectDir,
+      variables: [],
+      ...(backend === undefined ? {} : { backend }),
+      ...(configFile === "" ? {} : { configFile }),
+      ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
+      ...(accessPort === undefined ? {} : { accessPort }),
+      ...(targetName === "" ? {} : { targetName }),
+      ...(elfPath === "" ? {} : { elfPath }),
+    });
+    return ok({ probeTest: result });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/targets") {
+    const requested = typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"] : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
+    const configFile = typeof parsed.value["configFile"] === "string" ? parsed.value["configFile"].trim() : "";
+    const elfPath = typeof parsed.value["elfPath"] === "string" ? parsed.value["elfPath"].trim() : "";
+    const backend = typeof parsed.value["backend"] === "string" && parsed.value["backend"] !== "" ? parsed.value["backend"] : undefined;
+    let adapterSpeed: number | undefined;
+    if (parsed.value["adapterSpeed"] !== undefined && parsed.value["adapterSpeed"] !== null && parsed.value["adapterSpeed"] !== "") {
+      const rawSpeed = Number(parsed.value["adapterSpeed"]);
+      if (!Number.isFinite(rawSpeed) || rawSpeed <= 0) return fail(400, "adapterSpeed 必须是正数（kHz）");
+      adapterSpeed = rawSpeed;
+    }
+    const result = await monitorService.listTargets({
+      projectDir,
+      variables: [],
+      ...(backend === undefined ? {} : { backend }),
+      ...(configFile === "" ? {} : { configFile }),
+      ...(adapterSpeed === undefined ? {} : { adapterSpeed }),
+      ...(elfPath === "" ? {} : { elfPath }),
+    });
+    return ok({ targets: result });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/record") {
+    return ok({ recording: monitorService.recordingStatus() });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/record/start") {
+    if (!monitorCanControl()) return monitorDenied();
+    monitorService.configure(input.deps.subprocess, configSnapshot(env).binDirs);
+    const started = monitorService.startRecording();
+    if (!started.ok) return fail(409, started.message);
+    return ok({ recording: started.recording, message: started.message });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/record/stop") {
+    if (!monitorCanControl()) return monitorDenied();
+    return ok({ recording: monitorService.stopRecording() });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/recordings") {
+    const requested = typeof query["projectDir"] === "string" ? query["projectDir"] : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    return ok({ recordings: monitorService.listRecordings(projectDir) });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/recording") {
+    const requested = typeof query["projectDir"] === "string" ? query["projectDir"] : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    const file = typeof query["file"] === "string" ? query["file"] : "";
+    const result = monitorService.readRecording(projectDir, file);
+    if (!result.ok) return fail(404, result.error);
+    return ok({ recording: result.data });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/flow") {
+    if (method === "GET") {
+      const requested = typeof query["projectDir"] === "string" ? query["projectDir"] : "";
+      const projectDir = firmwareProject(requested);
+      if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+      const loaded = readProjectFlow(projectDir);
+      if (loaded.document === null && loaded.error !== "") return fail(400, loaded.error);
+      return ok({
+        exists: loaded.exists,
+        migrated: loaded.migrated,
+        version: PROJECT_FLOW_VERSION,
+        document: loaded.document,
+        flow: loaded.document?.flow ?? null,
+        savedAt: loaded.document?.savedAt ?? "",
+      });
+    }
+    const requested = typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"] : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    const saved = writeProjectFlow(projectDir, parsed.value["flow"]);
+    if (!saved.ok) return fail(400, saved.error ?? "保存流程失败");
+    return ok({ document: saved.document, migrated: false, path: saved.path });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/dashboard") {
+    if (method === "GET") {
+      const requested = typeof query["projectDir"] === "string" ? query["projectDir"] : "";
+      const projectDir = firmwareProject(requested);
+      if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+      const loaded = readProjectDashboard(projectDir);
+      if (loaded.document === null && loaded.error !== "") return fail(400, loaded.error);
+      return ok({
+        exists: loaded.exists,
+        version: PROJECT_DASHBOARD_VERSION,
+        document: loaded.document,
+        dashboard: loaded.document?.dashboard ?? null,
+        savedAt: typeof loaded.document?.savedAt === "string" ? loaded.document.savedAt : "",
+      });
+    }
+    const requested = typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"] : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    const saved = writeProjectDashboard(projectDir, parsed.value["dashboard"]);
+    if (!saved.ok) return fail(400, saved.error ?? "保存仪表盘失败");
+    return ok({ document: saved.document, path: saved.path });
+  }
   if (path === WEB_API_PREFIX + "/debug/touch") {
     // 续租：只重置空闲计时，总时长上限不变（面板轮询不该无限延长一次调试）。
     if (!debugSessions.touch()) return fail(409, "当前没有调试会话（先开 stm32_debug_session）");
@@ -1785,6 +2101,7 @@ export async function handleWebApi(input: {
     if (rttStatus().running || probeRsStatus().active) {
       return fail(409, "RTT 正在占用探针：先到「通道」页把 RTT 关掉，再开调试会话");
     }
+    await monitorService.stop("切换到调试会话");
     /* S401：面板直接开会话时也要把 subprocess 服务交给会话管理器；以前只有工具层/命令层 configure，
      * 所以从面板点「调试」永远得到「没开会话：插件未就绪」。 */
     debugSessions.configure(input.deps.subprocess, configSnapshot(env).binDirs);
