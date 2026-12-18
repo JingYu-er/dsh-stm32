@@ -18,7 +18,11 @@ const FLOW_HEADER_H = 28;
     const FLOW_PORT_DOT = 10;
     const FLOW_NODE_W = 196;
     const FLOW_GRAPH_W = 236;
-    const FLOW_HISTORY_LIMIT = 180;
+    const FLOW_HISTORY_LIMIT = 20000;
+    const FLOW_GRAPH_WINDOW_DEFAULT = 5000;
+    const FLOW_GRAPH_WINDOW_MAX = FLOW_HISTORY_LIMIT;
+    const FLOW_CHANNEL_ROW_LIMIT = FLOW_HISTORY_LIMIT;
+    const MONITOR_SAMPLE_LIMIT = FLOW_HISTORY_LIMIT;
     const FLOW_MATH_OPS = { add: "A + B", sub: "A − B", mul: "A × B", div: "A ÷ B", min: "min(A, B)", max: "max(A, B)" };
     const FLOW_FUNC_OPS = { sin: "sin(x)", cos: "cos(x)", abs: "abs(x)", clamp: "clamp(x, 下限, 上限)" };
     const FLOW_TRIGGER_MODES = { rising: "上升沿", falling: "下降沿" };
@@ -256,7 +260,7 @@ const FLOW_HEADER_H = 28;
       curves: {
         label: "多曲线",
         icon: "graph-line",
-        hint: "连接 1–8 个数值输入，在同一坐标系叠加显示各输入最近 180 样本曲线（共用量程）",
+        hint: "连接 1–8 个数值输入，在同一坐标系叠加显示各输入最近 " + FLOW_HISTORY_LIMIT + " 样本曲线（共用量程）",
         width: 280,
         inputs: [
           { id: "v1", label: "曲线 1", type: "number", optional: true },
@@ -501,7 +505,7 @@ const FLOW_HEADER_H = 28;
               next.push([t].concat(values));
             }
             channels = maxChannels;
-            if (next.length > 360) next.splice(0, next.length - 360);
+            if (next.length > FLOW_CHANNEL_ROW_LIMIT) next.splice(0, next.length - FLOW_CHANNEL_ROW_LIMIT);
             syncRows(next);
             syncChannels();
             schedulePublish();
@@ -918,9 +922,13 @@ const FLOW_HEADER_H = 28;
         const windowSamples = Math.round(Number(source.windowSamples));
         const yMin = Number(source.yMin);
         const yMax = Number(source.yMax);
+        const legacyWindow = source.windowSamplesVersion !== 2 && windowSamples === 120;
         return {
           chartType: source.chartType === "bar" ? "bar" : "line",
-          windowSamples: Number.isFinite(windowSamples) ? Math.min(600, Math.max(10, windowSamples)) : 120,
+          windowSamples: Number.isFinite(windowSamples)
+            ? Math.min(FLOW_GRAPH_WINDOW_MAX, Math.max(10, legacyWindow ? FLOW_GRAPH_WINDOW_DEFAULT : windowSamples))
+            : FLOW_GRAPH_WINDOW_DEFAULT,
+          windowSamplesVersion: 2,
           yMin: source.yMin !== null && source.yMin !== undefined && source.yMin !== "" && Number.isFinite(yMin) ? yMin : null,
           yMax: source.yMax !== null && source.yMax !== undefined && source.yMax !== "" && Number.isFinite(yMax) ? yMax : null,
           fill: source.fill === true,
@@ -1159,9 +1167,9 @@ const FLOW_HEADER_H = 28;
             return "统计「" + flowNodeTitle(node) + "」的窗口必须是 1–600 的整数";
           }
         } else if (node.type === "graph") {
-          const windowSamples = Number(node.config?.windowSamples ?? 120);
-          if (!Number.isInteger(windowSamples) || windowSamples < 10 || windowSamples > 600) {
-            return "实时曲线「" + flowNodeTitle(node) + "」的窗口样本数必须是 10–600 的整数";
+      const windowSamples = Number(node.config?.windowSamples ?? FLOW_GRAPH_WINDOW_DEFAULT);
+      if (!Number.isInteger(windowSamples) || windowSamples < 10 || windowSamples > FLOW_GRAPH_WINDOW_MAX) {
+        return "实时曲线「" + flowNodeTitle(node) + "」的窗口样本数必须是 10–" + FLOW_GRAPH_WINDOW_MAX + " 的整数";
           }
           const yMin = node.config?.yMin;
           const yMax = node.config?.yMax;
@@ -1322,7 +1330,9 @@ const FLOW_HEADER_H = 28;
         }
         return { ok: true, value: source.value, type: source.type };
       };
-      for (const sample of list) {
+      for (let sampleIndex = 0; sampleIndex < list.length; sampleIndex += 1) {
+        const sample = list[sampleIndex];
+        const isLastSample = sampleIndex === list.length - 1;
         const values = {};
         for (const node of nodes) {
           if (cycleSet.has(node.id)) values[node.id] = { ok: false, error: "流程存在循环依赖" };
@@ -1647,7 +1657,6 @@ const FLOW_HEADER_H = 28;
             const catalog = FLOW_CATALOG.curves;
             const state = curvesState[node.id] ?? {};
             const timeState = curvesTimesState[node.id] ?? {};
-            const series = [];
             const sampleTime = Number(sample.at ?? sample.t);
             for (const port of catalog.inputs) {
               const edge = incoming.get(node.id + ":" + port.id);
@@ -1657,27 +1666,35 @@ const FLOW_HEADER_H = 28;
               if (number === null) continue;
               const history = state[port.id] ?? [];
               history.push(number);
-              while (history.length > 180) history.shift();
               state[port.id] = history;
               const times = timeState[port.id] ?? [];
               const lastTime = times.length > 0 ? times[times.length - 1] : 0;
               times.push(Number.isFinite(sampleTime) ? sampleTime : lastTime + 1000);
-              while (times.length > history.length) times.shift();
               timeState[port.id] = times;
-              const source = nodeById.get(edge.from.nodeId);
-              const sourceSymbol = source !== undefined && source.type === "variable" ? symbolById.get(source.config?.symbolId) : undefined;
-              series.push({
-                port: port.id,
-                label: sourceSymbol !== undefined ? sourceSymbol.name : port.label,
-                values: history.slice(),
-                times: times.slice(),
-              });
             }
             curvesState[node.id] = state;
             curvesTimesState[node.id] = timeState;
-            output = series.length === 0
-              ? { ok: false, error: "至少连接 1 个有效输入" }
-              : { ok: true, type: "curves", value: { series: series } };
+            if (isLastSample) {
+              const series = [];
+              for (const port of catalog.inputs) {
+                const edge = incoming.get(node.id + ":" + port.id);
+                const history = state[port.id] ?? [];
+                if (edge === undefined || history.length === 0) continue;
+                const source = nodeById.get(edge.from.nodeId);
+                const sourceSymbol = source !== undefined && source.type === "variable" ? symbolById.get(source.config?.symbolId) : undefined;
+                series.push({
+                  port: port.id,
+                  label: sourceSymbol !== undefined ? sourceSymbol.name : port.label,
+                  values: history.slice(-FLOW_HISTORY_LIMIT),
+                  times: (timeState[port.id] ?? []).slice(-FLOW_HISTORY_LIMIT),
+                });
+              }
+              output = series.length === 0
+                ? { ok: false, error: "至少连接 1 个有效输入" }
+                : { ok: true, type: "curves", value: { series: series } };
+            } else {
+              output = { ok: true, type: "curves", value: { series: [] } };
+            }
           } else if (node.type === "table") {
             output = { ok: true, type: "table", value: {} };
           } else {
@@ -1691,7 +1708,6 @@ const FLOW_HEADER_H = 28;
               : typeof output.value === "boolean" ? (output.value ? 1 : 0) : null;
             if (numeric !== null && Number.isFinite(numeric)) {
               history.push(numeric);
-              while (history.length > FLOW_HISTORY_LIMIT) history.shift();
             }
           }
           nodeHistories[node.id] = history;
@@ -1704,18 +1720,33 @@ const FLOW_HEADER_H = 28;
             if (number !== null) {
               const history = histories[node.id];
               history.push(number);
-              const windowRaw = Math.round(Number(node.config?.windowSamples));
-              const limit = Number.isFinite(windowRaw) ? Math.min(600, Math.max(10, windowRaw)) : FLOW_HISTORY_LIMIT;
-              while (history.length > limit) history.shift();
               const times = historiesTimes[node.id];
               const sampleTime = Number(sample.at ?? sample.t);
               const lastTime = times.length > 0 ? times[times.length - 1] : 0;
               times.push(Number.isFinite(sampleTime) ? sampleTime : lastTime + 1000);
-              while (times.length > history.length) times.shift();
             }
           }
         }
         latest = values;
+      }
+      for (const node of nodes) {
+        if (node.type !== "graph") continue;
+        const history = histories[node.id];
+        const times = historiesTimes[node.id];
+        if (!Array.isArray(history) || !Array.isArray(times)) continue;
+        const windowRaw = Math.round(Number(node.config?.windowSamples));
+        const limit = Number.isFinite(windowRaw) ? Math.min(FLOW_GRAPH_WINDOW_MAX, Math.max(10, windowRaw)) : FLOW_GRAPH_WINDOW_DEFAULT;
+        if (history.length > limit) {
+          histories[node.id] = history.slice(-limit);
+          historiesTimes[node.id] = times.slice(-limit);
+        } else if (times.length > history.length) {
+          historiesTimes[node.id] = times.slice(-history.length);
+        }
+      }
+      for (const nodeId of Object.keys(nodeHistories)) {
+        if (nodeHistories[nodeId].length > FLOW_HISTORY_LIMIT) {
+          nodeHistories[nodeId] = nodeHistories[nodeId].slice(-FLOW_HISTORY_LIMIT);
+        }
       }
       return {
         values: latest,
@@ -1872,7 +1903,7 @@ const FLOW_HEADER_H = 28;
               if (maxSeq > 0) sinceRef.current = Math.max(sinceRef.current, maxSeq);
               setSamples((previous) => {
                 const merged = previous.concat(fresh);
-                return merged.length > 1200 ? merged.slice(-1200) : merged;
+                return merged.length > MONITOR_SAMPLE_LIMIT ? merged.slice(-MONITOR_SAMPLE_LIMIT) : merged;
               });
             }
             if (nextStatus !== null && nextStatus.state === "running") delay = 200;
@@ -2633,6 +2664,56 @@ const FLOW_HEADER_H = 28;
       return String(Math.round(value * 1000) / 1000);
     }
 
+    function flowChartRangePoints(points, t0, t1) {
+      if (!Array.isArray(points) || points.length === 0) return [];
+      let low = 0;
+      let high = points.length;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if (points[mid][0] < t0) low = mid + 1;
+        else high = mid;
+      }
+      const start = low;
+      low = start;
+      high = points.length;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if (points[mid][0] <= t1) low = mid + 1;
+        else high = mid;
+      }
+      return points.slice(start, low);
+    }
+
+    function flowChartDownsamplePoints(points, maxPoints) {
+      const limit = Math.max(4, Math.floor(Number(maxPoints)));
+      if (!Array.isArray(points) || points.length <= limit) return points;
+      const bucketCount = Math.max(1, Math.floor(limit / 2));
+      const out = [points[0]];
+      const step = points.length / bucketCount;
+      for (let bucket = 0; bucket < bucketCount; bucket += 1) {
+        const start = Math.floor(bucket * step);
+        const end = Math.min(points.length, Math.floor((bucket + 1) * step));
+        if (end <= start) continue;
+        let minIndex = start;
+        let maxIndex = start;
+        for (let index = start + 1; index < end; index += 1) {
+          if (points[index][1] < points[minIndex][1]) minIndex = index;
+          if (points[index][1] > points[maxIndex][1]) maxIndex = index;
+        }
+        if (minIndex === maxIndex) out.push(points[minIndex]);
+        else if (minIndex < maxIndex) {
+          out.push(points[minIndex]);
+          out.push(points[maxIndex]);
+        } else {
+          out.push(points[maxIndex]);
+          out.push(points[minIndex]);
+        }
+      }
+      const last = points[points.length - 1];
+      if (out[out.length - 1] !== last) out.push(last);
+      return out;
+    }
+
     function FlowCurveChart(props) {
       const rootRef = React.useRef(null);
       const plotRef = React.useRef(null);
@@ -2989,7 +3070,7 @@ const FLOW_HEADER_H = 28;
         ];
         let totalPoints = 0;
         for (const series of normalized) {
-          const values = series.points.filter((point) => point[0] >= from && point[0] <= to).map((point) => point[1]);
+          const values = flowChartRangePoints(series.points, from, to).map((point) => point[1]);
           if (values.length === 0) continue;
           totalPoints = Math.max(totalPoints, values.length);
           let low = Infinity;
@@ -3118,18 +3199,20 @@ const FLOW_HEADER_H = 28;
       }
       svgChildren.push(e("line", { key: "xaxis", x1: margin.left, x2: margin.left + plotWidth, y1: margin.top + plotHeight, y2: margin.top + plotHeight, stroke: axisColor, strokeWidth: 1 }));
       svgChildren.push(e("line", { key: "yaxis", x1: margin.left, x2: margin.left, y1: margin.top, y2: margin.top + plotHeight, stroke: axisColor, strokeWidth: 1 }));
+      const renderPointLimit = Math.max(400, Math.min(4000, Math.round(plotWidth * 2)));
       for (const series of normalized) {
-        const visible = series.points.filter((point) => point[0] >= win.t0 && point[0] <= win.t1);
+        const visible = flowChartRangePoints(series.points, win.t0, win.t1);
         if (visible.length === 0) continue;
+        const drawn = flowChartDownsamplePoints(visible, renderPointLimit);
         if (props.chartType === "bar" && props.fill !== true) {
           const zeroY = yOf(Math.min(Math.max(0, currentY.y0), currentY.y1));
-          for (let index = 0; index < visible.length; index += 1) {
-            const point = visible[index];
+          for (let index = 0; index < drawn.length; index += 1) {
+            const point = drawn[index];
             const x = xOf(point[0]);
-            const prev = index > 0 ? xOf(visible[index - 1][0]) : margin.left;
-            const next = index < visible.length - 1 ? xOf(visible[index + 1][0]) : margin.left + plotWidth;
+            const prev = index > 0 ? xOf(drawn[index - 1][0]) : margin.left;
+            const next = index < drawn.length - 1 ? xOf(drawn[index + 1][0]) : margin.left + plotWidth;
             const left = Math.max(margin.left, Math.min(x, (index === 0 ? margin.left : (prev + x) / 2)));
-            const right = Math.max(left + 0.8, Math.min(margin.left + plotWidth, (index === visible.length - 1 ? margin.left + plotWidth : (x + next) / 2)));
+            const right = Math.max(left + 0.8, Math.min(margin.left + plotWidth, (index === drawn.length - 1 ? margin.left + plotWidth : (x + next) / 2)));
             const barY = yOf(point[1]);
             svgChildren.push(e("rect", {
               key: "bar-" + series.id + "-" + String(index),
@@ -3143,15 +3226,15 @@ const FLOW_HEADER_H = 28;
           }
           continue;
         }
-        const path = visible.map((point, index) => (index === 0 ? "M" : "L") + xOf(point[0]).toFixed(1) + " " + yOf(point[1]).toFixed(1)).join(" ");
+        const path = drawn.map((point, index) => (index === 0 ? "M" : "L") + xOf(point[0]).toFixed(1) + " " + yOf(point[1]).toFixed(1)).join(" ");
         if (props.fill === true && props.chartType !== "bar") {
           const bottom = (margin.top + plotHeight).toFixed(1);
-          const area = path + " L" + xOf(visible[visible.length - 1][0]).toFixed(1) + " " + bottom
-            + " L" + xOf(visible[0][0]).toFixed(1) + " " + bottom + " Z";
+          const area = path + " L" + xOf(drawn[drawn.length - 1][0]).toFixed(1) + " " + bottom
+            + " L" + xOf(drawn[0][0]).toFixed(1) + " " + bottom + " Z";
           svgChildren.push(e("path", { key: "area-" + series.id, d: area, fill: series.color, opacity: 0.16 }));
         }
-        if (visible.length === 1) {
-          svgChildren.push(e("circle", { key: "point-" + series.id, cx: xOf(visible[0][0]).toFixed(1), cy: yOf(visible[0][1]).toFixed(1), r: 2, fill: series.color }));
+        if (drawn.length === 1) {
+          svgChildren.push(e("circle", { key: "point-" + series.id, cx: xOf(drawn[0][0]).toFixed(1), cy: yOf(drawn[0][1]).toFixed(1), r: 2, fill: series.color }));
         } else {
           svgChildren.push(e("path", { key: "line-" + series.id, d: path, fill: "none", stroke: series.color, strokeWidth: 1.5, vectorEffect: "non-scaling-stroke" }));
         }
@@ -3455,7 +3538,7 @@ const FLOW_HEADER_H = 28;
         const tableSymbols = Array.isArray(props.symbols) ? props.symbols : [];
         preview = e("div", { className: "d32-flow-node-preview" }, String(tableSymbols.length) + " 个变量 · 实时统计");
       } else if (node.type === "curves") {
-        preview = e("div", { className: "d32-flow-node-preview" }, "1–8 路 · 180 样本叠加");
+        preview = e("div", { className: "d32-flow-node-preview" }, "1–8 路 · " + String(FLOW_HISTORY_LIMIT) + " 样本叠加");
       }
       let valueText = "—";
       if (state !== null && state.ok === true) valueText = flowFormatValue(state.value, state.type);
@@ -3488,7 +3571,7 @@ const FLOW_HEADER_H = 28;
       } else if (node.type === "graph") {
         const history = Array.isArray(props.history) ? props.history : [];
         const windowRaw = Math.round(Number(node.config?.windowSamples));
-        const windowSamples = Number.isFinite(windowRaw) ? Math.min(600, Math.max(10, windowRaw)) : 120;
+        const windowSamples = Number.isFinite(windowRaw) ? Math.min(FLOW_GRAPH_WINDOW_MAX, Math.max(10, windowRaw)) : FLOW_GRAPH_WINDOW_DEFAULT;
         const visible = history.slice(-windowSamples);
         const historyTimes = Array.isArray(props.historyTimes) ? props.historyTimes : [];
         const sampleTimes = Array.isArray(props.samples)
@@ -4660,16 +4743,16 @@ const FLOW_HEADER_H = 28;
           fields.push(e(
             "label",
             { key: "graphWindow", className: "d32-flow-field" },
-            e("span", null, "窗口样本数 (10–600)"),
+            e("span", null, "窗口样本数 (10–" + FLOW_GRAPH_WINDOW_MAX + ")"),
             e("input", {
               type: "number",
               min: "10",
-              max: "600",
-              step: "10",
-              value: String(Math.round(Number(config.windowSamples) || 120)),
+              max: String(FLOW_GRAPH_WINDOW_MAX),
+              step: "100",
+              value: String(Math.round(Number(config.windowSamples) || FLOW_GRAPH_WINDOW_DEFAULT)),
               onChange: (event) => {
                 const value = Math.round(Number(event.target.value));
-                updateConfig({ windowSamples: Number.isFinite(value) ? Math.min(600, Math.max(10, value)) : 120 });
+                updateConfig({ windowSamples: Number.isFinite(value) ? Math.min(FLOW_GRAPH_WINDOW_MAX, Math.max(10, value)) : FLOW_GRAPH_WINDOW_DEFAULT });
               },
             }),
           ));

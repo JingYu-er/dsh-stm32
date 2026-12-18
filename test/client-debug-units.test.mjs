@@ -2645,7 +2645,7 @@ test("S447：Monitor 多曲线与监视表节点", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("node.type === \"curves\"") && client.includes("node.type === \"table\""), "多曲线/监视表节点分支");
   assert.ok(client.includes("e(MonitorTableView, { symbols: Array.isArray(props.symbols) ? props.symbols : [], samples: Array.isArray(props.samples) ? props.samples : [] })"), "监视表节点渲染表格");
-  assert.ok(client.includes("至少连接 1 个输入") && client.includes("1–8 路 · 180 样本叠加"), "多曲线节点提示");
+  assert.ok(client.includes("至少连接 1 个输入") && client.includes('"1–8 路 · " + String(FLOW_HISTORY_LIMIT) + " 样本叠加"'), "多曲线节点提示");
   const grab = (name) => {
     const start = client.indexOf("function " + name + "(");
     assert.ok(start >= 0, name + " 必须在 client.js 里");
@@ -2862,4 +2862,16 @@ test("S460：Monitor 曲线节点与通道图使用同一套交互（XY 轴、�
   assert.ok(client.includes('kind === "flow-graph"') && client.includes('kind === "flow-curves"'), "引用芯片区分曲线与多曲线");
   const embedded = client.slice(client.indexOf("function MonitorEmbeddedNodeView"), client.indexOf("function MonitorDashCard"));
   assert.ok(embedded.includes("e(FlowCurveChart, {"), "仪表盘嵌入曲线也使用共享交互组件");
+});
+
+test("S461：Monitor 曲线缓存大容量化与绘制降采样", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const FLOW_HISTORY_LIMIT = 20000;"), "流程历史与样本缓存提升至 20000");
+  assert.ok(client.includes("const FLOW_GRAPH_WINDOW_DEFAULT = 5000;") && client.includes("const FLOW_GRAPH_WINDOW_MAX = FLOW_HISTORY_LIMIT;"), "实时曲线窗口默认 5000、上限 20000");
+  assert.ok(client.includes("const FLOW_CHANNEL_ROW_LIMIT = FLOW_HISTORY_LIMIT;") && client.includes("const MONITOR_SAMPLE_LIMIT = FLOW_HISTORY_LIMIT;"), "通道行缓存与 Monitor 样本缓存同步扩容");
+  assert.ok(client.includes("windowSamplesVersion: 2") && client.includes("const legacyWindow = source.windowSamplesVersion !== 2 && windowSamples === 120;"), "旧流程 120 点窗口自动迁移");
+  assert.ok(client.includes("function flowChartDownsamplePoints(points, maxPoints)") && client.includes("const renderPointLimit = Math.max(400, Math.min(4000, Math.round(plotWidth * 2)));"), "大样本曲线按像素宽度 min/max 降采样");
+  assert.ok(client.includes("nodeHistories[nodeId] = nodeHistories[nodeId].slice(-FLOW_HISTORY_LIMIT);") && client.includes("return merged.length > MONITOR_SAMPLE_LIMIT ? merged.slice(-MONITOR_SAMPLE_LIMIT) : merged;"), "求值历史与客户端样本缓冲使用新上限");
+  const service = readFileSync(new URL("../src/engine/monitor/service.ts", import.meta.url), "utf8");
+  assert.ok(service.includes("const MAX_BUFFER_SAMPLES = 20000;") && service.includes("const MAX_RETURN_SAMPLES = MAX_BUFFER_SAMPLES;"), "Monitor 服务端缓冲与初始返回上限提升");
 });

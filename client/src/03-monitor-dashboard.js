@@ -438,7 +438,7 @@
       if (type === "graph") {
         const values = result?.histories?.[node.id] ?? result?.nodeHistories?.[node.id] ?? [];
         const windowRaw = Math.round(Number(node.config?.windowSamples));
-        const windowSamples = Number.isFinite(windowRaw) ? Math.min(600, Math.max(10, windowRaw)) : 120;
+        const windowSamples = Number.isFinite(windowRaw) ? Math.min(FLOW_GRAPH_WINDOW_MAX, Math.max(10, windowRaw)) : FLOW_GRAPH_WINDOW_DEFAULT;
         const visible = values.slice(-windowSamples);
         const historyTimes = Array.isArray(result?.historyTimes?.[node.id]) ? result.historyTimes[node.id] : [];
         const visibleTimes = historyTimes.length === values.length ? historyTimes.slice(-visible.length) : [];
