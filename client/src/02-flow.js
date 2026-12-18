@@ -29,7 +29,11 @@ const FLOW_HEADER_H = 28;
     const FLOW_COMPARE_OPS = { gt: "A > B", gte: "A ≥ B", lt: "A < B", lte: "A ≤ B", eq: "A = B", ne: "A ≠ B" };
     const FLOW_LOGIC_OPS = { and: "A 与 B", or: "A 或 B", xor: "A 异或 B" };
     const FLOW_STATS_OPS = { avg: "窗口平均", min: "窗口最小", max: "窗口最大", rms: "窗口 RMS", p2p: "峰峰值", last: "最新值" };
-    const FLOW_GRAPH_TYPES = { line: "曲线", bar: "柱状图" };
+    const FLOW_GRAPH_TYPES = { line: "波形", bar: "条形图", histogram: "直方图", spectrum: "频域" };
+    const FLOW_CHART_BUCKET_OPTIONS = [8, 16, 24, 32, 48, 64];
+    const FLOW_CHART_FFT_SIZE_OPTIONS = [256, 512, 1024, 2048, 4096];
+    const FLOW_CHART_FFT_WINDOWS = { hann: "Hann", hamming: "Hamming", blackman: "Blackman", rect: "矩形" };
+    const FLOW_CHART_BAR_AGGREGATES = { mean: "平均", max: "最大", min: "最小" };
     const FLOW_CHANNEL_TYPES = ["serial", "bt", "wifi", "rtt"];
     const FLOW_CATALOG = {
       probe: {
@@ -787,6 +791,51 @@ const FLOW_HEADER_H = 28;
       return { key: "live", label: "实时", title: "输出正常" };
     }
 
+    function flowChartKind(value) {
+      if (value === "bar" || value === "histogram" || value === "spectrum") return value;
+      if (value === "wave" || value === "line") return "line";
+      return "line";
+    }
+
+    function flowChartConfig(source) {
+      const src = source !== null && typeof source === "object" ? source : {};
+      const barBuckets = Number(src.barBuckets);
+      const bins = Number(src.bins);
+      const fftSize = Number(src.fftSize);
+      const yMinRaw = Number(src.yMin);
+      const yMaxRaw = Number(src.yMax);
+      return {
+        chartType: flowChartKind(src.chartType),
+        barBuckets: Number.isFinite(barBuckets) ? Math.min(240, Math.max(2, Math.round(barBuckets))) : 32,
+        barAggregate: src.barAggregate === "max" ? "max" : src.barAggregate === "min" ? "min" : "mean",
+        bins: Number.isFinite(bins) ? Math.min(256, Math.max(2, Math.round(bins))) : 24,
+        fftSize: Number.isFinite(fftSize) ? Math.min(4096, Math.max(256, Math.round(fftSize))) : 1024,
+        fftWindow: src.fftWindow === "rect" || src.fftWindow === "hamming" || src.fftWindow === "blackman" ? src.fftWindow : "hann",
+        spectrumDb: src.spectrumDb === true,
+        yMin: src.yMin !== null && src.yMin !== undefined && src.yMin !== "" && Number.isFinite(yMinRaw) ? yMinRaw : null,
+        yMax: src.yMax !== null && src.yMax !== undefined && src.yMax !== "" && Number.isFinite(yMaxRaw) ? yMaxRaw : null,
+        fill: src.fill === true,
+      };
+    }
+
+    function flowChartViewProps(config) {
+      const src = config !== null && typeof config === "object" ? config : {};
+      const chartType = flowChartKind(src.chartType);
+      return {
+        chartType: chartType,
+        barBuckets: src.barBuckets,
+        barAggregate: src.barAggregate,
+        bins: src.bins,
+        fftSize: src.fftSize,
+        fftWindow: src.fftWindow,
+        spectrumDb: src.spectrumDb === true,
+        fill: src.fill === true,
+        yMin: src.yMin,
+        yMax: src.yMax,
+        kindLabel: FLOW_GRAPH_TYPES[chartType] ?? "波形",
+      };
+    }
+
     function flowDefaultConfig(type, extra) {
       const source = extra !== null && typeof extra === "object" ? extra : {};
       if (type === "probe") {
@@ -920,20 +969,15 @@ const FLOW_HEADER_H = 28;
       }
       if (type === "graph") {
         const windowSamples = Math.round(Number(source.windowSamples));
-        const yMin = Number(source.yMin);
-        const yMax = Number(source.yMax);
         const legacyWindow = source.windowSamplesVersion !== 2 && windowSamples === 120;
-        return {
-          chartType: source.chartType === "bar" ? "bar" : "line",
+        return Object.assign(flowChartConfig(source), {
           windowSamples: Number.isFinite(windowSamples)
             ? Math.min(FLOW_GRAPH_WINDOW_MAX, Math.max(10, legacyWindow ? FLOW_GRAPH_WINDOW_DEFAULT : windowSamples))
             : FLOW_GRAPH_WINDOW_DEFAULT,
           windowSamplesVersion: 2,
-          yMin: source.yMin !== null && source.yMin !== undefined && source.yMin !== "" && Number.isFinite(yMin) ? yMin : null,
-          yMax: source.yMax !== null && source.yMax !== undefined && source.yMax !== "" && Number.isFinite(yMax) ? yMax : null,
-          fill: source.fill === true,
-        };
+        });
       }
+      if (type === "curves") return flowChartConfig(source);
       return {};
     }
 
@@ -2783,11 +2827,110 @@ const FLOW_HEADER_H = 28;
       const extent = Number.isFinite(minTime) && Number.isFinite(maxTime)
         ? (maxTime > minTime ? { t0: minTime, t1: maxTime } : { t0: minTime - 500, t1: maxTime + 500 })
         : null;
+      const chartKind = flowChartKind(props.chartType);
+      const timeSelectable = chartKind === "line" || chartKind === "bar";
       const boundValue = (value) => (value === undefined || value === null || value === "" || !Number.isFinite(Number(value)) ? null : Number(value));
       const lowBound = boundValue(props.yMin);
       const highBound = boundValue(props.yMax);
+      const frac = extent === null ? { a: 0, b: 1 } : flowChartClampFrac(winFrac === null ? { a: 0, b: 1 } : winFrac);
+      const win = extent === null ? null : {
+        t0: extent.t0 + frac.a * (extent.t1 - extent.t0),
+        t1: extent.t0 + frac.b * (extent.t1 - extent.t0),
+      };
+      const visibleSeries = extent === null ? [] : normalized.map((series) => Object.assign({}, series, {
+        visiblePoints: flowChartRangePoints(series.points, win.t0, win.t1),
+      }));
+      let chartX = win;
+      let kindData = null;
+      let kindRange = null;
+      if (extent !== null) {
+        if (chartKind === "bar") {
+          const rowsByTime = new Map();
+          visibleSeries.forEach((series, index) => {
+            for (const point of series.visiblePoints) {
+              let row = rowsByTime.get(point[0]);
+              if (row === undefined) {
+                row = new Array(visibleSeries.length + 1).fill(null);
+                row[0] = point[0];
+                rowsByTime.set(point[0], row);
+              }
+              row[index + 1] = point[1];
+            }
+          });
+          const rows = Array.from(rowsByTime.values()).sort((left, right) => left[0] - right[0]);
+          const bucketCount = Math.min(240, Math.max(2, Math.round(Number(props.barBuckets) || 32)));
+          const aggregate = props.barAggregate === "max" ? "max" : props.barAggregate === "min" ? "min" : "mean";
+          const bar = waveBarSeries(rows, visibleSeries.map((_, index) => index), bucketCount, aggregate);
+          kindData = { bar: bar, bucketCount: bar.buckets, aggregate: bar.aggregate };
+          chartX = { t0: bar.t0, t1: Math.max(bar.t0 + 1, bar.t1) };
+          let barMin = 0;
+          let barMax = 0;
+          for (const bucketValues of bar.series) {
+            for (const value of bucketValues) {
+              if (value === null || !Number.isFinite(value)) continue;
+              if (value < barMin) barMin = value;
+              if (value > barMax) barMax = value;
+            }
+          }
+          if (barMax - barMin < 1e-9) barMax = barMin + 1;
+          const barPad = (barMax - barMin) * 0.12;
+          kindRange = { y0: barMin - barPad, y1: barMax + barPad };
+        } else if (chartKind === "histogram") {
+          const binCount = Math.min(256, Math.max(2, Math.round(Number(props.bins) || 24)));
+          const columns = visibleSeries.map((series) => series.visiblePoints.map((point) => point[1]));
+          const histogram = waveHistogram(columns, binCount);
+          kindData = { histogram: histogram, bins: histogram.bins };
+          chartX = { t0: histogram.min, t1: histogram.max > histogram.min ? histogram.max : histogram.min + 1 };
+          let maxCount = 0;
+          for (const counts of histogram.counts) {
+            for (const count of counts) if (count > maxCount) maxCount = count;
+          }
+          kindRange = { y0: 0, y1: Math.max(1, maxCount * 1.12) };
+        } else if (chartKind === "spectrum") {
+          const fftSize = Math.min(4096, Math.max(256, Math.round(Number(props.fftSize) || 1024)));
+          const fftWindow = ["hann", "hamming", "blackman", "rect"].indexOf(props.fftWindow) >= 0 ? props.fftWindow : "hann";
+          const useDb = props.spectrumDb === true;
+          const spectrumRows = [];
+          let peak = -Infinity;
+          let maxFreq = 0;
+          visibleSeries.forEach((series) => {
+            const points = series.visiblePoints;
+            let sampleRate = 20;
+            if (points.length >= 2) {
+              const dtMs = (points[points.length - 1][0] - points[0][0]) / (points.length - 1);
+              if (dtMs > 0) sampleRate = 1000 / dtMs;
+            }
+            const spectrum = waveFft(points.map((point) => point[1]), sampleRate, { maxSize: fftSize, window: fftWindow });
+            const values = spectrum.magnitudes.map((magnitude) => (useDb ? 20 * Math.log10(Math.max(magnitude, 1e-12)) : magnitude));
+            spectrumRows.push(Object.assign({}, series, { spectrum: spectrum, values: values, sampleRate: sampleRate }));
+            if (values.length > 0) {
+              for (const value of values) if (value > peak) peak = value;
+              maxFreq = Math.max(maxFreq, spectrum.frequencies[spectrum.frequencies.length - 1]);
+            }
+          });
+          kindData = { spectrumRows: spectrumRows, fftSize: fftSize, fftWindow: fftWindow, useDb: useDb };
+          chartX = { t0: 0, t1: Math.max(0.0001, maxFreq) };
+          if (Number.isFinite(peak) && maxFreq > 0) {
+            kindRange = useDb ? { y0: peak - 80, y1: peak + 4 } : { y0: 0, y1: Math.max(0.0001, peak * 1.12) };
+          } else {
+            kindRange = useDb ? { y0: -80, y1: 0 } : { y0: 0, y1: 1 };
+          }
+        }
+      }
       const makeAutoRange = () => {
         if (normalized.length === 0) return { y0: 0, y1: 1 };
+        if (chartKind !== "line") {
+          const base = kindRange ?? { y0: 0, y1: 1 };
+          let y0 = lowBound !== null ? lowBound : base.y0;
+          let y1 = highBound !== null ? highBound : base.y1;
+          if (!(Number.isFinite(y0) && Number.isFinite(y1))) return { y0: 0, y1: 1 };
+          if (!(y1 > y0)) {
+            if (lowBound !== null && highBound === null) y1 = y0 + 1;
+            else if (lowBound === null && highBound !== null) y0 = y1 - 1;
+            else { y0 -= 0.5; y1 += 0.5; }
+          }
+          return { y0: y0, y1: y1 };
+        }
         let y0 = lowBound !== null ? lowBound : dataMin;
         let y1 = highBound !== null ? highBound : dataMax;
         if (!(Number.isFinite(y0) && Number.isFinite(y1))) return { y0: 0, y1: 1 };
@@ -2807,11 +2950,6 @@ const FLOW_HEADER_H = 28;
       const currentY = autoY === true || yWin === null || !(Number(yWin.y1) > Number(yWin.y0))
         ? autoRange
         : yWin;
-      const frac = extent === null ? { a: 0, b: 1 } : flowChartClampFrac(winFrac === null ? { a: 0, b: 1 } : winFrac);
-      const win = extent === null ? null : {
-        t0: extent.t0 + frac.a * (extent.t1 - extent.t0),
-        t1: extent.t0 + frac.b * (extent.t1 - extent.t0),
-      };
       const chartHeight = Math.max(1, size.height - 25);
       const small = size.width < 190;
       const margin = { left: small ? 31 : 42, right: small ? 10 : 16, top: 5, bottom: small ? 14 : 16 };
@@ -2826,6 +2964,9 @@ const FLOW_HEADER_H = 28;
         extent: extent,
         frac: frac,
         win: win,
+        chartKind: chartKind,
+        chartX: chartX,
+        kindData: kindData,
         fullY: autoRange,
         currentY: currentY,
       };
@@ -2857,6 +2998,7 @@ const FLOW_HEADER_H = 28;
         const geom = geomRef.current;
         const host = plotRef.current;
         if (geom === null || host === null || event.button !== 0) return;
+        if (!timeSelectable) return;
         const target = event.target;
         if (target !== null && target !== undefined && typeof target.closest === "function"
           && target.closest("button, input, select, textarea, .d32-flow-chart-brush, .d32-flow-chart-ybar") !== null) return;
@@ -3045,33 +3187,46 @@ const FLOW_HEADER_H = 28;
       const quoteSelection = () => {
         const geom = geomRef.current;
         if (geom === null || geom.extent === null) return;
-        const selected = quoteRange !== null
-          ? quoteRange
-          : (quoteFrac !== null ? {
-              from: geom.win.t0 + (geom.win.t1 - geom.win.t0) * quoteFrac.a,
-              to: geom.win.t0 + (geom.win.t1 - geom.win.t0) * quoteFrac.b,
-            } : null);
+        const selected = timeSelectable
+          ? (quoteRange !== null
+              ? quoteRange
+              : (quoteFrac !== null ? {
+                  from: geom.win.t0 + (geom.win.t1 - geom.win.t0) * quoteFrac.a,
+                  to: geom.win.t0 + (geom.win.t1 - geom.win.t0) * quoteFrac.b,
+                } : null))
+          : { from: geom.win.t0, to: geom.win.t1 };
         if (selected === null) {
-          setQuoteMode(true);
+          if (timeSelectable) setQuoteMode(true);
           return;
         }
         const from = Math.round(selected.from);
         const to = Math.round(selected.to);
         const origin = Math.min(geom.extent.t0, from);
         const title = String(props.title ?? "曲线节点");
-        const kindLabel = String(props.kindLabel ?? "曲线");
+        const kindLabel = String(props.kindLabel ?? FLOW_GRAPH_TYPES[chartKind] ?? "波形");
         const rows = [
           "图形：" + kindLabel + (title !== "" && title !== kindLabel ? "（" + title + "）" : ""),
           "区间 " + flowChartTimeText(from, origin) + "–" + flowChartTimeText(to, origin)
             + "（" + String(Math.max(0, to - from)) + " ms）",
+        ];
+        if (chartKind === "bar") {
+          rows.push("分桶数 " + String(kindData?.bucketCount ?? 32) + " · 聚合 " + (FLOW_CHART_BAR_AGGREGATES[kindData?.aggregate] ?? "平均"));
+        } else if (chartKind === "histogram") {
+          rows.push("分箱数 " + String(kindData?.bins ?? 24));
+        } else if (chartKind === "spectrum") {
+          rows.push("FFT " + String(kindData?.fftSize ?? 1024) + " 点 · 窗函数 " + (FLOW_CHART_FFT_WINDOWS[kindData?.fftWindow] ?? "Hann") + " · 幅度 " + (kindData?.useDb ? "dB" : "线性"));
+        }
+        rows.push(
           "",
           "| 曲线 | 点数 | min | max | mean | rms |",
           "| --- | --- | --- | --- | --- | --- |",
-        ];
+        );
         let totalPoints = 0;
+        let seriesRows = 0;
         for (const series of normalized) {
           const values = flowChartRangePoints(series.points, from, to).map((point) => point[1]);
           if (values.length === 0) continue;
+          seriesRows += 1;
           totalPoints = Math.max(totalPoints, values.length);
           let low = Infinity;
           let high = -Infinity;
@@ -3088,7 +3243,7 @@ const FLOW_HEADER_H = 28;
           rows.push("| " + series.label + " | " + String(values.length) + " | " + flowChartTickText(low) + " | "
             + flowChartTickText(high) + " | " + flowChartTickText(mean) + " | " + flowChartTickText(rms) + " |");
         }
-        if (rows.length === 5) rows.push("| — | 0 | — | — | — | — |");
+        if (seriesRows === 0) rows.push("| — | 0 | — | — | — | — |");
         if (totalPoints > 0) rows[1] += " · " + String(totalPoints) + " 点";
         window.dispatchEvent(new CustomEvent("dsh-wave-quote", {
           detail: {
@@ -3114,11 +3269,16 @@ const FLOW_HEADER_H = 28;
           e("div", { ref: plotRef, className: "d32-flow-chart-plot" }),
           e("div", { className: "d32-flow-chart-readout" }, "等待采样…"));
       }
-      const xOf = (time) => margin.left + ((time - win.t0) / Math.max(1e-9, win.t1 - win.t0)) * plotWidth;
+      const xOf = (value) => margin.left + ((value - chartX.t0) / Math.max(1e-9, chartX.t1 - chartX.t0)) * plotWidth;
       const yOf = (value) => margin.top + (1 - (value - currentY.y0) / Math.max(1e-9, currentY.y1 - currentY.y0)) * plotHeight;
       const xTicks = [];
       const xTickCount = Math.max(2, Math.min(6, Math.floor(plotWidth / 54)));
-      for (let index = 0; index < xTickCount; index += 1) xTicks.push(win.t0 + ((win.t1 - win.t0) * index) / Math.max(1, xTickCount - 1));
+      for (let index = 0; index < xTickCount; index += 1) xTicks.push(chartX.t0 + ((chartX.t1 - chartX.t0) * index) / Math.max(1, xTickCount - 1));
+      const xTickText = (tick) => (chartKind === "spectrum"
+        ? flowChartTickText(tick) + " Hz"
+        : chartKind === "histogram"
+          ? flowChartTickText(tick)
+          : flowChartTimeText(tick, extent.t0));
       const yTicks = [];
       const yTickCount = Math.max(2, Math.min(5, Math.floor(plotHeight / 28)));
       for (let index = 0; index < yTickCount; index += 1) yTicks.push(currentY.y1 - ((currentY.y1 - currentY.y0) * index) / Math.max(1, yTickCount - 1));
@@ -3126,12 +3286,12 @@ const FLOW_HEADER_H = 28;
       const textColor = "var(--d32-text-3)";
       const fontFamily = "var(--d32-font-code, monospace)";
       const fontSize = small ? 8 : 9;
-      const selection = quoteRange !== null
+      const selection = !timeSelectable ? null : (quoteRange !== null
         ? quoteRange
         : (quoteFrac !== null ? {
             from: win.t0 + (win.t1 - win.t0) * quoteFrac.a,
             to: win.t0 + (win.t1 - win.t0) * quoteFrac.b,
-          } : null);
+          } : null));
       let selectionLeft = null;
       let selectionRight = null;
       if (selection !== null) {
@@ -3148,10 +3308,15 @@ const FLOW_HEADER_H = 28;
       const ybarSpan = Math.max(1e-9, ybarMax - ybarMin);
       const ybarTop = flowChartClamp01(1 - (currentY.y1 - ybarMin) / ybarSpan);
       const ybarHeight = flowChartClamp01((currentY.y1 - currentY.y0) / ybarSpan);
-      const rangeText = "X " + flowChartTimeText(win.t0, extent.t0) + "–" + flowChartTimeText(win.t1, extent.t0)
+      const timeRangeText = "X " + flowChartTimeText(win.t0, extent.t0) + "–" + flowChartTimeText(win.t1, extent.t0)
         + " · Y " + flowChartTickText(currentY.y0) + "–" + flowChartTickText(currentY.y1)
         + (selection !== null ? " · 已选 " + flowChartTimeText(selection.from, Math.min(extent.t0, selection.from))
           + "–" + flowChartTimeText(selection.to, Math.min(extent.t0, selection.from)) : "");
+      const kindRangeText = chartKind === "spectrum"
+        ? "X 0–" + flowChartTickText(chartX.t1) + " Hz · Y " + flowChartTickText(currentY.y0) + "–" + flowChartTickText(currentY.y1)
+        : "X " + flowChartTickText(chartX.t0) + "–" + flowChartTickText(chartX.t1)
+          + " · Y " + flowChartTickText(currentY.y0) + "–" + flowChartTickText(currentY.y1);
+      const rangeText = timeSelectable ? timeRangeText : kindRangeText;
       const svgChildren = [];
       for (const tick of yTicks) {
         const y = margin.top + (1 - (tick - currentY.y0) / Math.max(1e-9, currentY.y1 - currentY.y0)) * plotHeight;
@@ -3195,52 +3360,116 @@ const FLOW_HEADER_H = 28;
           fill: textColor,
           fontSize: fontSize,
           fontFamily: fontFamily,
-        }, flowChartTimeText(tick, extent.t0)));
+        }, xTickText(tick)));
       }
       svgChildren.push(e("line", { key: "xaxis", x1: margin.left, x2: margin.left + plotWidth, y1: margin.top + plotHeight, y2: margin.top + plotHeight, stroke: axisColor, strokeWidth: 1 }));
       svgChildren.push(e("line", { key: "yaxis", x1: margin.left, x2: margin.left, y1: margin.top, y2: margin.top + plotHeight, stroke: axisColor, strokeWidth: 1 }));
       const renderPointLimit = Math.max(400, Math.min(4000, Math.round(plotWidth * 2)));
-      for (const series of normalized) {
-        const visible = flowChartRangePoints(series.points, win.t0, win.t1);
-        if (visible.length === 0) continue;
-        const drawn = flowChartDownsamplePoints(visible, renderPointLimit);
-        if (props.chartType === "bar" && props.fill !== true) {
-          const zeroY = yOf(Math.min(Math.max(0, currentY.y0), currentY.y1));
-          for (let index = 0; index < drawn.length; index += 1) {
-            const point = drawn[index];
-            const x = xOf(point[0]);
-            const prev = index > 0 ? xOf(drawn[index - 1][0]) : margin.left;
-            const next = index < drawn.length - 1 ? xOf(drawn[index + 1][0]) : margin.left + plotWidth;
-            const left = Math.max(margin.left, Math.min(x, (index === 0 ? margin.left : (prev + x) / 2)));
-            const right = Math.max(left + 0.8, Math.min(margin.left + plotWidth, (index === drawn.length - 1 ? margin.left + plotWidth : (x + next) / 2)));
-            const barY = yOf(point[1]);
+      if (chartKind === "line") {
+        for (const series of visibleSeries) {
+          const visible = series.visiblePoints;
+          if (visible.length === 0) continue;
+          const drawn = flowChartDownsamplePoints(visible, renderPointLimit);
+          const path = drawn.map((point, index) => (index === 0 ? "M" : "L") + xOf(point[0]).toFixed(1) + " " + yOf(point[1]).toFixed(1)).join(" ");
+          if (props.fill === true) {
+            const bottom = (margin.top + plotHeight).toFixed(1);
+            const area = path + " L" + xOf(drawn[drawn.length - 1][0]).toFixed(1) + " " + bottom
+              + " L" + xOf(drawn[0][0]).toFixed(1) + " " + bottom + " Z";
+            svgChildren.push(e("path", { key: "area-" + series.id, d: area, fill: series.color, opacity: 0.16 }));
+          }
+          if (drawn.length === 1) {
+            svgChildren.push(e("circle", { key: "point-" + series.id, cx: xOf(drawn[0][0]).toFixed(1), cy: yOf(drawn[0][1]).toFixed(1), r: 2, fill: series.color }));
+          } else {
+            svgChildren.push(e("path", { key: "line-" + series.id, d: path, fill: "none", stroke: series.color, strokeWidth: 1.5, vectorEffect: "non-scaling-stroke" }));
+          }
+        }
+      } else if (chartKind === "bar" && kindData !== null) {
+        const bar = kindData.bar;
+        const zeroY = yOf(Math.min(Math.max(0, currentY.y0), currentY.y1));
+        const groupWidth = plotWidth / Math.max(1, bar.buckets);
+        const inner = Math.max(1, groupWidth - 2);
+        const channelCountVisible = Math.max(1, bar.series.length);
+        const barWidth = Math.max(1, inner / channelCountVisible - 1);
+        for (let bucket = 0; bucket < bar.buckets; bucket += 1) {
+          for (let c = 0; c < bar.series.length; c += 1) {
+            const value = bar.series[c][bucket];
+            if (value === null || !Number.isFinite(value)) continue;
+            const x = margin.left + bucket * groupWidth + 1 + c * (barWidth + 1);
+            const y = yOf(value);
             svgChildren.push(e("rect", {
-              key: "bar-" + series.id + "-" + String(index),
-              x: left.toFixed(1),
-              y: Math.min(barY, zeroY).toFixed(1),
-              width: Math.max(0.8, right - left - 0.8).toFixed(1),
-              height: Math.max(0.8, Math.abs(barY - zeroY)).toFixed(1),
-              fill: series.color,
-              opacity: 0.75,
+              key: "bar-" + String(bucket) + "-" + String(c),
+              x: x.toFixed(1),
+              y: Math.min(y, zeroY).toFixed(1),
+              width: Math.max(1, barWidth).toFixed(1),
+              height: Math.max(0.8, Math.abs(y - zeroY)).toFixed(1),
+              fill: visibleSeries[c]?.color ?? FLOW_CHART_COLORS[c % FLOW_CHART_COLORS.length],
+              opacity: 0.8,
             }));
           }
-          continue;
         }
-        const path = drawn.map((point, index) => (index === 0 ? "M" : "L") + xOf(point[0]).toFixed(1) + " " + yOf(point[1]).toFixed(1)).join(" ");
-        if (props.fill === true && props.chartType !== "bar") {
-          const bottom = (margin.top + plotHeight).toFixed(1);
-          const area = path + " L" + xOf(drawn[drawn.length - 1][0]).toFixed(1) + " " + bottom
-            + " L" + xOf(drawn[0][0]).toFixed(1) + " " + bottom + " Z";
-          svgChildren.push(e("path", { key: "area-" + series.id, d: area, fill: series.color, opacity: 0.16 }));
+      } else if (chartKind === "histogram" && kindData !== null) {
+        const histogram = kindData.histogram;
+        const groupWidth = plotWidth / Math.max(1, histogram.bins);
+        const inner = Math.max(1, groupWidth - 2);
+        const channelCountVisible = Math.max(1, histogram.counts.length);
+        const barWidth = Math.max(1, inner / channelCountVisible - 1);
+        const bottom = margin.top + plotHeight;
+        for (let bin = 0; bin < histogram.bins; bin += 1) {
+          for (let c = 0; c < histogram.counts.length; c += 1) {
+            const count = histogram.counts[c][bin];
+            if (!(count > 0)) continue;
+            const x = margin.left + bin * groupWidth + 1 + c * (barWidth + 1);
+            const y = yOf(count);
+            svgChildren.push(e("rect", {
+              key: "hist-" + String(bin) + "-" + String(c),
+              x: x.toFixed(1),
+              y: y.toFixed(1),
+              width: Math.max(1, barWidth).toFixed(1),
+              height: Math.max(0.8, bottom - y).toFixed(1),
+              fill: visibleSeries[c]?.color ?? FLOW_CHART_COLORS[c % FLOW_CHART_COLORS.length],
+              opacity: 0.8,
+            }));
+          }
         }
-        if (drawn.length === 1) {
-          svgChildren.push(e("circle", { key: "point-" + series.id, cx: xOf(drawn[0][0]).toFixed(1), cy: yOf(drawn[0][1]).toFixed(1), r: 2, fill: series.color }));
-        } else {
-          svgChildren.push(e("path", { key: "line-" + series.id, d: path, fill: "none", stroke: series.color, strokeWidth: 1.5, vectorEffect: "non-scaling-stroke" }));
+      } else if (chartKind === "spectrum" && kindData !== null) {
+        const spectrumRows = kindData.spectrumRows;
+        let drawnAny = false;
+        for (const row of spectrumRows) {
+          if (row.values.length < 2 || row.spectrum.frequencies.length < 2) continue;
+          const points = [];
+          for (let index = 0; index < row.values.length; index += 1) {
+            points.push([row.spectrum.frequencies[index], row.values[index]]);
+          }
+          const drawn = flowChartDownsamplePoints(points, renderPointLimit);
+          if (drawn.length === 0) continue;
+          drawnAny = true;
+          const path = drawn.map((point, index) => (index === 0 ? "M" : "L") + xOf(point[0]).toFixed(1) + " " + yOf(point[1]).toFixed(1)).join(" ");
+          if (props.fill === true) {
+            const bottom = (margin.top + plotHeight).toFixed(1);
+            const area = path + " L" + xOf(drawn[drawn.length - 1][0]).toFixed(1) + " " + bottom
+              + " L" + xOf(drawn[0][0]).toFixed(1) + " " + bottom + " Z";
+            svgChildren.push(e("path", { key: "area-" + row.id, d: area, fill: row.color, opacity: 0.16 }));
+          }
+          if (drawn.length === 1) {
+            svgChildren.push(e("circle", { key: "point-" + row.id, cx: xOf(drawn[0][0]).toFixed(1), cy: yOf(drawn[0][1]).toFixed(1), r: 2, fill: row.color }));
+          } else {
+            svgChildren.push(e("path", { key: "line-" + row.id, d: path, fill: "none", stroke: row.color, strokeWidth: 1.5, vectorEffect: "non-scaling-stroke" }));
+          }
+        }
+        if (!drawnAny) {
+          svgChildren.push(e("text", {
+            key: "spectrum-empty",
+            x: margin.left + plotWidth / 2,
+            y: margin.top + plotHeight / 2,
+            textAnchor: "middle",
+            fill: textColor,
+            fontSize: fontSize,
+            fontFamily: fontFamily,
+          }, "频域需要至少 4 个采样点"));
         }
       }
       const triggerTime = Number(props.triggerTime);
-      if (Number.isFinite(triggerTime) && triggerTime >= win.t0 && triggerTime <= win.t1) {
+      if (timeSelectable && Number.isFinite(triggerTime) && triggerTime >= win.t0 && triggerTime <= win.t1) {
         const x = xOf(triggerTime);
         svgChildren.push(e("line", {
           key: "trigger-marker",
@@ -3275,7 +3504,9 @@ const FLOW_HEADER_H = 28;
           className: "d32-flow-chart",
           "data-flow-chart": props.kind ?? "flow-graph",
           style: Object.assign({ width: "100%", minHeight: "112px" }, props.style ?? {}),
-          title: "Shift+滚轮缩放 X · Ctrl+滚轮缩放 Y · 普通滚轮平移 · 拖拽平移 · Shift+拖拽框选引用",
+          title: timeSelectable
+            ? "Shift+滚轮缩放 X · Ctrl+滚轮缩放 Y · 普通滚轮平移 · 拖拽平移 · Shift+拖拽框选引用"
+            : "Ctrl+滚轮缩放 Y · 双击恢复范围 · 引用当前" + String(props.kindLabel ?? "波形") + "（可见时间窗内的数据）",
         },
         e(
           "div",
@@ -3300,12 +3531,14 @@ const FLOW_HEADER_H = 28;
             type: "button",
             className: "d32-flow-chart-quote",
             "data-flow-chart-quote": "1",
-            "data-on": quoteMode === true ? "1" : "0",
+            "data-on": timeSelectable && quoteMode === true ? "1" : "0",
             "aria-label": "引用到对话",
-            "aria-pressed": quoteMode === true ? "true" : "false",
-            title: quoteRange !== null || quoteFrac !== null
-              ? "把框选的这段引用到对话"
-              : (quoteMode === true ? "在图上拖拽框选一段" : "点击后在图上拖拽框选一段引用到对话"),
+            "aria-pressed": timeSelectable && quoteMode === true ? "true" : "false",
+            title: !timeSelectable
+              ? "把当前" + String(props.kindLabel ?? "波形") + "（可见窗口的数据 + 统计）引用到对话"
+              : (quoteRange !== null || quoteFrac !== null
+                  ? "把框选的这段引用到对话"
+                  : (quoteMode === true ? "在图上拖拽框选一段" : "点击后在图上拖拽框选一段引用到对话")),
             onPointerDown: (event) => event.stopPropagation(),
             onClick: quoteSelection,
           }, "引用"),
@@ -3320,7 +3553,7 @@ const FLOW_HEADER_H = 28;
                 style: { left: selectionButtonLeft + "px", top: (margin.top + 2) + "px", right: "auto" },
               }, "引用到对话")
             : null,
-          e(
+          timeSelectable ? e(
             "div",
             {
               className: "d32-flow-chart-ybar",
@@ -3346,9 +3579,9 @@ const FLOW_HEADER_H = 28;
                 onPointerDown: (event) => startYbar(event, "bottom"),
               }),
             ),
-          ),
+          ) : null,
         ),
-        e(
+        timeSelectable ? e(
           "div",
           {
             className: "d32-flow-chart-brush",
@@ -3369,7 +3602,7 @@ const FLOW_HEADER_H = 28;
             e("div", { className: "d32-flow-chart-brush-handle d32-flow-chart-brush-handle-left", onPointerDown: (event) => startBrush(event, "l") }),
             e("div", { className: "d32-flow-chart-brush-handle d32-flow-chart-brush-handle-right", onPointerDown: (event) => startBrush(event, "r") }),
           ),
-        ),
+        ) : null,
         e("div", { className: "d32-flow-chart-readout", title: rangeText + " · " + String(props.kindLabel ?? "曲线") }, rangeText),
       );
     }
@@ -3580,27 +3813,22 @@ const FLOW_HEADER_H = 28;
         const visibleTimes = historyTimes.length === history.length
           ? historyTimes.slice(-visible.length)
           : sampleTimes;
-        const isBar = node.config?.chartType === "bar";
+        const chartType = flowChartKind(node.config?.chartType);
         const trigger = props.trigger ?? null;
         outputView = e(
           "div",
           { className: "d32-flow-node-chart" },
-          e(FlowCurveChart, {
+          e(FlowCurveChart, Object.assign({
             series: [{ id: node.id, label: flowNodeTitle(node), values: visible, times: visibleTimes }],
             kind: "flow-graph",
-            kindLabel: isBar ? "柱状图" : "曲线",
             title: flowNodeTitle(node),
-            chartType: isBar ? "bar" : "line",
-            fill: node.config?.fill === true,
-            yMin: node.config?.yMin,
-            yMax: node.config?.yMax,
             triggerTime: trigger !== null && trigger.triggeredAt > 0 ? trigger.triggeredAt : null,
             style: { flex: "1 1 auto", minHeight: "118px" },
-          }),
+          }, flowChartViewProps(node.config))),
           e("div", {
             className: "d32-flow-node-preview",
             style: { padding: "2px 0 0" },
-            title: visible.length === 0 ? "等待采样" : "最新 " + valueText + " · 窗口 " + String(windowSamples) + " 点 · " + (FLOW_GRAPH_TYPES[node.config?.chartType] ?? FLOW_GRAPH_TYPES.line),
+            title: visible.length === 0 ? "等待采样" : "最新 " + valueText + " · 窗口 " + String(windowSamples) + " 点 · " + (FLOW_GRAPH_TYPES[chartType] ?? FLOW_GRAPH_TYPES.line),
           }, (() => {
             if (visible.length === 0) return "等待采样";
             const numbers = visible.map((item) => Number(item)).filter((item) => Number.isFinite(item));
@@ -3608,7 +3836,7 @@ const FLOW_HEADER_H = 28;
               ? flowFormatValue(Math.min(...numbers), "number") + "–" + flowFormatValue(Math.max(...numbers), "number")
               : "—";
             if (sizeInfo.compact) return valueText + " · " + String(visible.length) + " 点";
-            return "最新 " + valueText + (sizeInfo.spacious ? " · 范围 " + range : "") + " · " + String(visible.length) + " 点 · " + (FLOW_GRAPH_TYPES[node.config?.chartType] ?? FLOW_GRAPH_TYPES.line);
+            return "最新 " + valueText + (sizeInfo.spacious ? " · 范围 " + range : "") + " · " + String(visible.length) + " 点 · " + (FLOW_GRAPH_TYPES[chartType] ?? FLOW_GRAPH_TYPES.line);
           })()),
         );
       } else if (node.type === "radar") {
@@ -3794,15 +4022,12 @@ const FLOW_HEADER_H = 28;
             outputView = e(
               "div",
               { className: "d32-flow-node-chart" },
-              e(FlowCurveChart, {
+              e(FlowCurveChart, Object.assign({
                 series: chartSeries,
                 kind: "flow-curves",
-                kindLabel: "多曲线",
                 title: flowNodeTitle(node),
-                chartType: "line",
-                fill: false,
                 style: { flex: "1 1 auto", minHeight: "80px" },
-              }),
+              }, flowChartViewProps(node.config))),
               e("div", { className: "d32-flow-node-preview d32-flow-node-legend", style: { padding: "2px 0 0" }, title: series.map((item) => {
                 const values = Array.isArray(item.values) ? item.values : [];
                 const latest = values.length > 0 ? values[values.length - 1] : null;
@@ -4729,33 +4954,100 @@ const FLOW_HEADER_H = 28;
               },
             }),
           ));
-        } else if (node.type === "graph") {
+        } else if (node.type === "graph" || node.type === "curves") {
+          const chartType = flowChartKind(config.chartType);
           fields.push(e(
             "label",
             { key: "graphType", className: "d32-flow-field" },
             e("span", null, "图形类型"),
             e(
               "select",
-              { value: config.chartType === "bar" ? "bar" : "line", onChange: (event) => updateConfig({ chartType: event.target.value === "bar" ? "bar" : "line" }) },
+              { value: chartType, onChange: (event) => updateConfig({ chartType: flowChartKind(event.target.value) }) },
               Object.keys(FLOW_GRAPH_TYPES).map((key) => e("option", { key: key, value: key }, FLOW_GRAPH_TYPES[key])),
             ),
           ));
-          fields.push(e(
-            "label",
-            { key: "graphWindow", className: "d32-flow-field" },
-            e("span", null, "窗口样本数 (10–" + FLOW_GRAPH_WINDOW_MAX + ")"),
-            e("input", {
-              type: "number",
-              min: "10",
-              max: String(FLOW_GRAPH_WINDOW_MAX),
-              step: "100",
-              value: String(Math.round(Number(config.windowSamples) || FLOW_GRAPH_WINDOW_DEFAULT)),
-              onChange: (event) => {
-                const value = Math.round(Number(event.target.value));
-                updateConfig({ windowSamples: Number.isFinite(value) ? Math.min(FLOW_GRAPH_WINDOW_MAX, Math.max(10, value)) : FLOW_GRAPH_WINDOW_DEFAULT });
-              },
-            }),
-          ));
+          if (chartType === "bar") {
+            fields.push(e(
+              "label",
+              { key: "graphBarBuckets", className: "d32-flow-field" },
+              e("span", null, "分桶数"),
+              e(
+                "select",
+                { value: String(Math.round(Number(config.barBuckets) || 32)), onChange: (event) => updateConfig({ barBuckets: Number(event.target.value) }) },
+                FLOW_CHART_BUCKET_OPTIONS.map((value) => e("option", { key: String(value), value: String(value) }, String(value))),
+              ),
+            ));
+            fields.push(e(
+              "label",
+              { key: "graphBarAggregate", className: "d32-flow-field" },
+              e("span", null, "聚合"),
+              e(
+                "select",
+                { value: config.barAggregate === "max" ? "max" : config.barAggregate === "min" ? "min" : "mean", onChange: (event) => updateConfig({ barAggregate: event.target.value }) },
+                Object.keys(FLOW_CHART_BAR_AGGREGATES).map((key) => e("option", { key: key, value: key }, FLOW_CHART_BAR_AGGREGATES[key])),
+              ),
+            ));
+          } else if (chartType === "histogram") {
+            fields.push(e(
+              "label",
+              { key: "graphHistogramBins", className: "d32-flow-field" },
+              e("span", null, "分箱数"),
+              e(
+                "select",
+                { value: String(Math.round(Number(config.bins) || 24)), onChange: (event) => updateConfig({ bins: Number(event.target.value) }) },
+                FLOW_CHART_BUCKET_OPTIONS.map((value) => e("option", { key: String(value), value: String(value) }, String(value))),
+              ),
+            ));
+          } else if (chartType === "spectrum") {
+            fields.push(e(
+              "label",
+              { key: "graphFftSize", className: "d32-flow-field" },
+              e("span", null, "FFT 点数"),
+              e(
+                "select",
+                { value: String(Math.round(Number(config.fftSize) || 1024)), onChange: (event) => updateConfig({ fftSize: Number(event.target.value) }) },
+                FLOW_CHART_FFT_SIZE_OPTIONS.map((value) => e("option", { key: String(value), value: String(value) }, String(value))),
+              ),
+            ));
+            fields.push(e(
+              "label",
+              { key: "graphFftWindow", className: "d32-flow-field" },
+              e("span", null, "窗函数"),
+              e(
+                "select",
+                { value: ["hann", "hamming", "blackman", "rect"].indexOf(config.fftWindow) >= 0 ? config.fftWindow : "hann", onChange: (event) => updateConfig({ fftWindow: event.target.value }) },
+                Object.keys(FLOW_CHART_FFT_WINDOWS).map((key) => e("option", { key: key, value: key }, FLOW_CHART_FFT_WINDOWS[key])),
+              ),
+            ));
+            fields.push(e(
+              "label",
+              { key: "graphSpectrumDb", className: "d32-flow-field" },
+              e("span", null, "幅度单位"),
+              e(
+                "select",
+                { value: config.spectrumDb === true ? "db" : "linear", onChange: (event) => updateConfig({ spectrumDb: event.target.value === "db" }) },
+                [e("option", { key: "linear", value: "linear" }, "线性"), e("option", { key: "db", value: "db" }, "dB")],
+              ),
+            ));
+          }
+          if (node.type === "graph") {
+            fields.push(e(
+              "label",
+              { key: "graphWindow", className: "d32-flow-field" },
+              e("span", null, "窗口样本数 (10–" + FLOW_GRAPH_WINDOW_MAX + ")"),
+              e("input", {
+                type: "number",
+                min: "10",
+                max: String(FLOW_GRAPH_WINDOW_MAX),
+                step: "100",
+                value: String(Math.round(Number(config.windowSamples) || FLOW_GRAPH_WINDOW_DEFAULT)),
+                onChange: (event) => {
+                  const value = Math.round(Number(event.target.value));
+                  updateConfig({ windowSamples: Number.isFinite(value) ? Math.min(FLOW_GRAPH_WINDOW_MAX, Math.max(10, value)) : FLOW_GRAPH_WINDOW_DEFAULT });
+                },
+              }),
+            ));
+          }
           fields.push(e(
             "label",
             { key: "graphYMin", className: "d32-flow-field" },
@@ -4786,12 +5078,14 @@ const FLOW_HEADER_H = 28;
               },
             }),
           ));
-          fields.push(e(
-            "label",
-            { key: "graphFill", className: "d32-flow-field", style: { flexDirection: "row", alignItems: "center", gap: "8px" } },
-            e("input", { type: "checkbox", checked: config.fill === true, onChange: (event) => updateConfig({ fill: event.target.checked }) }),
-            e("span", null, "曲线填充"),
-          ));
+          if (chartType === "line" || chartType === "spectrum") {
+            fields.push(e(
+              "label",
+              { key: "graphFill", className: "d32-flow-field", style: { flexDirection: "row", alignItems: "center", gap: "8px" } },
+              e("input", { type: "checkbox", checked: config.fill === true, onChange: (event) => updateConfig({ fill: event.target.checked }) }),
+              e("span", null, "图形填充"),
+            ));
+          }
         }
       return e(
         "div",

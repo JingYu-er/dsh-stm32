@@ -442,19 +442,13 @@
         const visible = values.slice(-windowSamples);
         const historyTimes = Array.isArray(result?.historyTimes?.[node.id]) ? result.historyTimes[node.id] : [];
         const visibleTimes = historyTimes.length === values.length ? historyTimes.slice(-visible.length) : [];
-        const isBar = node.config?.chartType === "bar";
         return e("div", { className: "d32-dash-embedded-graph", style: { display: "flex", flexDirection: "column", gap: "4px", height: "100%", minHeight: 0 } },
-          e(FlowCurveChart, {
+          e(FlowCurveChart, Object.assign({
             series: [{ id: node.id, label: monitorFlowNodeTitle(node), values: visible, times: visibleTimes }],
             kind: "flow-graph",
-            kindLabel: isBar ? "柱状图" : "曲线",
             title: monitorFlowNodeTitle(node),
-            chartType: isBar ? "bar" : "line",
-            fill: node.config?.fill === true,
-            yMin: node.config?.yMin,
-            yMax: node.config?.yMax,
             style: { flex: "1 1 auto", minHeight: "88px" },
-          }),
+          }, flowChartViewProps(node.config))),
           e("div", { style: Object.assign({}, muted, { display: "flex", justifyContent: "space-between" }) },
             e("span", null, values.length > 0 ? flowFormatValue(values[values.length - 1], "number") : "—"),
             e("span", null, visible.length + " 样本"),
@@ -471,15 +465,12 @@
           color: FLOW_CHART_COLORS[index % FLOW_CHART_COLORS.length],
         }));
         return e("div", { className: "d32-dash-embedded-curves", style: { display: "flex", flexDirection: "column", gap: "4px", height: "100%", minHeight: 0 } },
-          e(FlowCurveChart, {
+          e(FlowCurveChart, Object.assign({
             series: chartSeries,
             kind: "flow-curves",
-            kindLabel: "多曲线",
             title: monitorFlowNodeTitle(node),
-            chartType: "line",
-            fill: false,
             style: { flex: "1 1 auto", minHeight: "88px" },
-          }),
+          }, flowChartViewProps(node.config))),
           e("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", fontSize: "10px", color: "var(--d32-text-3)" } },
             series.slice(0, 6).map((item, index) => e("span", { key: item.port ?? index, style: { color: FLOW_CHART_COLORS[index % FLOW_CHART_COLORS.length] } },
               item.label + "=" + (item.values?.length ? item.values[item.values.length - 1] : "—"))),

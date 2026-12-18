@@ -2779,7 +2779,7 @@ test("S454：流程节点调整大小后内部图表与内容自适应", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("function FlowPlotArea(props)") && client.includes("new ResizeObserver(measure)"), "图表使用容器尺寸监听");
   assert.ok(client.includes("props.children(size.width, size.height)"), "图表按实测宽高渲染");
-  assert.ok(client.includes("function FlowCurveChart(props)") && client.includes("e(FlowCurveChart, {"), "实时曲线使用可交互曲线组件");
+  assert.ok(client.includes("function FlowCurveChart(props)") && client.includes("e(FlowCurveChart, Object.assign("), "实时曲线使用可交互曲线组件");
   assert.ok(client.includes('style: { display: "block", width: "100%", height: "100%" }'), "图表 SVG 填充节点内容区");
   assert.ok(client.includes("const displayFont = height === null") && client.includes("Math.min(height * 0.42, width * 0.22)"), "数值显示按节点尺寸缩放字号");
   assert.ok(client.includes("const logLimit = height === null") && client.includes('maxHeight: height === null ? "96px" : "none"'), "日志显示随高度展示更多行");
@@ -2862,7 +2862,7 @@ test("S460：Monitor 曲线节点与通道图使用同一套交互（XY 轴、�
   assert.ok(client.includes("historiesTimes") && client.includes("historyTimes: result.historyTimes"), "流程求值器提供与历史等长的时间戳");
   assert.ok(client.includes('kind === "flow-graph"') && client.includes('kind === "flow-curves"'), "引用芯片区分曲线与多曲线");
   const embedded = client.slice(client.indexOf("function MonitorEmbeddedNodeView"), client.indexOf("function MonitorDashCard"));
-  assert.ok(embedded.includes("e(FlowCurveChart, {"), "仪表盘嵌入曲线也使用共享交互组件");
+  assert.ok(embedded.includes("e(FlowCurveChart, Object.assign("), "仪表盘嵌入曲线也使用共享交互组件");
 });
 
 test("S461：Monitor 曲线缓存大容量化与绘制降采样", () => {
@@ -2893,4 +2893,37 @@ test("S462：文件编辑器查找替换为右上角 VS Code 式面板并支持 
   assert.ok(client.includes('{ keys: "Ctrl+H", action: "查找与替换（右上角）'), "快捷键清单列出 Ctrl+H");
   assert.ok(entry.includes("toggleComment") && entry.includes("search,") && entry.includes("SearchQuery") && entry.includes("setSearchQuery") && entry.includes("replaceNext") && entry.includes("replaceAll"), "CM6 vendor entry 导出查找替换与注释所需 API");
   assert.ok(vendor.includes("openSearchPanel") && vendor.includes("toggleComment") && vendor.includes("SearchQuery"), "CM6 预构建产物包含新增导出");
+});
+
+test("S463：曲线节点图形类型与通道一致（波形/条形图/直方图/频域）并共用计算/配置", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('const FLOW_GRAPH_TYPES = { line: "波形", bar: "条形图", histogram: "直方图", spectrum: "频域" };'), "曲线节点图形名称与通道一致");
+  assert.ok(client.includes('{ value: "wave", label: "波形" }') && client.includes('{ value: "histogram", label: "直方图" }') && client.includes('{ value: "spectrum", label: "频域" }'), "通道图形类型表保留同样的标签");
+  assert.ok(client.includes("waveBarSeries(rows, visibleSeries.map((_, index) => index), bucketCount, aggregate)"), "条形图按时间桶聚合并支持平均/最大/最小");
+  assert.ok(client.includes("waveHistogram(columns, binCount)"), "直方图与通道共用分箱统计");
+  assert.ok(client.includes("waveFft(points.map((point) => point[1]), sampleRate, { maxSize: fftSize, window: fftWindow })"), "频域与通道共用 FFT 计算");
+  assert.ok(client.includes('node.type === "graph" || node.type === "curves"'), "实时曲线与多曲线共用图形配置");
+  assert.ok(client.includes('key: "graphBarBuckets"') && client.includes('key: "graphBarAggregate"') && client.includes('key: "graphHistogramBins"'), "条形图与直方图参数进入属性面板");
+  assert.ok(client.includes('key: "graphFftSize"') && client.includes('key: "graphFftWindow"') && client.includes('key: "graphSpectrumDb"'), "频域 FFT 点数、窗函数与幅度单位进入属性面板");
+  assert.ok(client.includes("flowChartViewProps(node.config)"), "节点卡片与仪表盘嵌入均传入图形配置");
+
+  const constStart = client.indexOf("const FLOW_WORLD");
+  const constEnd = client.indexOf("function flowCreateNode");
+  const src = client.slice(constStart, constEnd)
+    + "; return { flowChartConfig: flowChartConfig, flowChartViewProps: flowChartViewProps, flowChartKind: flowChartKind };";
+  const api = new Function(src)();
+  const cfg = api.flowChartConfig({ chartType: "spectrum", fftSize: 512, fftWindow: "hamming", spectrumDb: true, barBuckets: 48, barAggregate: "max", bins: 16, yMin: 0, yMax: 10 });
+  assert.equal(cfg.chartType, "spectrum", "保留频域类型");
+  assert.equal(cfg.fftSize, 512, "保留 FFT 点数");
+  assert.equal(cfg.fftWindow, "hamming", "保留窗函数");
+  assert.equal(cfg.spectrumDb, true, "保留 dB 单位");
+  assert.equal(cfg.barBuckets, 48, "保留分桶数");
+  assert.equal(cfg.barAggregate, "max", "保留聚合方式");
+  assert.equal(cfg.bins, 16, "保留分箱数");
+  assert.equal(api.flowChartKind("wave"), "line", "旧 wave 值兼容为波形");
+  assert.deepEqual(api.flowChartViewProps({ chartType: "histogram", bins: 32 }), {
+    chartType: "histogram", barBuckets: undefined, barAggregate: undefined, bins: 32,
+    fftSize: undefined, fftWindow: undefined, spectrumDb: false, fill: false,
+    yMin: undefined, yMax: undefined, kindLabel: "直方图",
+  }, "图形配置透传到共享曲线组件");
 });
