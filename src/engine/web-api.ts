@@ -79,6 +79,7 @@ import { writeProbeSelection } from "../data/probe-selection.js";
 import { debugSessions } from "./debug-session.js";
 import { monitorService } from "./monitor/service.js";
 import { PROJECT_FLOW_VERSION, readProjectFlow, writeProjectFlow } from "./flow-store.js";
+import { PROJECT_DASHBOARD_VERSION, readProjectDashboard, writeProjectDashboard } from "./dashboard-store.js";
 import { monitorAccess } from "./monitor/access.js";
 import { readSvdTree } from "./svd-tree.js";
 import { readClockTree } from "./clocks.js";
@@ -581,6 +582,7 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/monitor/recordings",
   WEB_API_PREFIX + "/monitor/recording",
   WEB_API_PREFIX + "/monitor/flow",
+  WEB_API_PREFIX + "/monitor/dashboard",
   WEB_API_PREFIX + "/watch-recording",
   WEB_API_PREFIX + "/watch-recording/start",
   WEB_API_PREFIX + "/watch-recording/stop",
@@ -860,7 +862,8 @@ export async function handleWebApi(input: {
   path !== WEB_API_PREFIX + "/monitor/record" &&
   path !== WEB_API_PREFIX + "/monitor/recordings" &&
   path !== WEB_API_PREFIX + "/monitor/recording" &&
-  path !== WEB_API_PREFIX + "/monitor/flow" &&
+    path !== WEB_API_PREFIX + "/monitor/flow" &&
+    path !== WEB_API_PREFIX + "/monitor/dashboard" &&
   path !== WEB_API_PREFIX + "/pinout" &&
     path !== WEB_API_PREFIX + "/clocks" &&
     path !== WEB_API_PREFIX + "/faults" &&
@@ -901,6 +904,7 @@ export async function handleWebApi(input: {
     path === WEB_API_PREFIX + "/rtt/status" ||
     path === WEB_API_PREFIX + "/watch" ||
     path === WEB_API_PREFIX + "/monitor/flow" ||
+    path === WEB_API_PREFIX + "/monitor/dashboard" ||
     path === WEB_API_PREFIX + "/bluetooth/ble/scan" ||
   path === WEB_API_PREFIX + "/bluetooth/ble/scan/status" ||
   path === WEB_API_PREFIX + "/bluetooth/ble/disconnect" ||
@@ -2049,6 +2053,28 @@ export async function handleWebApi(input: {
     const saved = writeProjectFlow(projectDir, parsed.value["flow"]);
     if (!saved.ok) return fail(400, saved.error ?? "保存流程失败");
     return ok({ document: saved.document, migrated: false, path: saved.path });
+  }
+  if (path === WEB_API_PREFIX + "/monitor/dashboard") {
+    if (method === "GET") {
+      const requested = typeof query["projectDir"] === "string" ? query["projectDir"] : "";
+      const projectDir = firmwareProject(requested);
+      if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+      const loaded = readProjectDashboard(projectDir);
+      if (loaded.document === null && loaded.error !== "") return fail(400, loaded.error);
+      return ok({
+        exists: loaded.exists,
+        version: PROJECT_DASHBOARD_VERSION,
+        document: loaded.document,
+        dashboard: loaded.document?.dashboard ?? null,
+        savedAt: typeof loaded.document?.savedAt === "string" ? loaded.document.savedAt : "",
+      });
+    }
+    const requested = typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"] : "";
+    const projectDir = firmwareProject(requested);
+    if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
+    const saved = writeProjectDashboard(projectDir, parsed.value["dashboard"]);
+    if (!saved.ok) return fail(400, saved.error ?? "保存仪表盘失败");
+    return ok({ document: saved.document, path: saved.path });
   }
   if (path === WEB_API_PREFIX + "/debug/touch") {
     // 续租：只重置空闲计时，总时长上限不变（面板轮询不该无限延长一次调试）。

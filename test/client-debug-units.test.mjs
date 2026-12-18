@@ -2690,3 +2690,20 @@ test("S444：Monitor 实时曲线配置与 ELF 位域/附加符号提供器前�
   assert.ok(client.includes("json-symbols"), "附加符号提供器选项");
   assert.ok(client.includes("bitSize"), "位域字段进入前端模型");
 });
+
+test("S448：Monitor 仪表盘节点+端口模型、显示节点嵌入与完整卡片操作", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("monitorDashboardDocumentKey") && client.includes("dsh-stm32:monitor-dashboard-v2:"), "仪表盘 v2 工程存储");
+  assert.ok(client.includes("normalizeMonitorDashboardWidgets") && client.includes("migrateLegacyMonitorDashboard"), "旧仪表盘数据迁移");
+  assert.ok(client.includes("MONITOR_DASH_EMBED_TYPES") && client.includes("MonitorEmbeddedNodeView"), "显示型节点嵌入");
+  assert.ok(client.includes("monitorDashboardPortConfig") && client.includes("nodeId") && client.includes("port"), "节点+端口绑定");
+  assert.ok(client.includes("nodeHistories") && client.includes("result.nodeHistories"), "计算节点历史进入仪表盘");
+  assert.ok(client.includes("onLayoutStart") && client.includes("onContextMenu"), "卡片布局历史与右键菜单");
+  assert.ok(client.includes("duplicateWidget") && client.includes("removeWidget") && client.includes("locked"), "复制/移除/锁定卡片");
+  assert.ok(client.includes("readOnly") && client.includes("节点只读，不支持写入"), "读写权限区分");
+  assert.ok(client.includes("exportDashboard") && client.includes("importDashboard"), "仪表盘 JSON 导入导出");
+  assert.ok(client.includes("已清理") && client.includes("失效卡片"), "节点失效卡片清理");
+  assert.ok(client.includes("monitor/dashboard"), "仪表盘工程文件接口");
+  assert.ok(client.includes("d32-dash-prop-panel") && client.includes("卡片属性"), "卡片属性面板");
+  assert.ok(client.includes("d32-dash-card-menu") && client.includes("从仪表盘移除"), "卡片右键菜单");
+});

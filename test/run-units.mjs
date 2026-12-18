@@ -147,6 +147,7 @@ const suites = [
   "monitor-write-units.test.mjs",
   "monitor-recording-units.test.mjs",
   "flow-store-units.test.mjs",
+  "dashboard-store-units.test.mjs",
   "monitor-access-units.test.mjs",
   "web-api-units.test.mjs",
   "xcube-units.test.mjs",
