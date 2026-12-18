@@ -22298,7 +22298,9 @@ const FLOW_HEADER_H = 28;
       const [cardMenu, setCardMenu] = useState(null);
       const [propWidgetId, setPropWidgetId] = useState("");
       const [notice, setNotice] = useState("");
+      const [placementNotice, setPlacementNotice] = useState("");
       const surfaceRef = React.useRef(null);
+      const miniRef = React.useRef(null);
       const syncTimerRef = React.useRef(null);
       const importInputRef = React.useRef(null);
       const cloneDocument = (value) => JSON.parse(JSON.stringify(value));
@@ -22391,9 +22393,12 @@ const FLOW_HEADER_H = 28;
       }, [projectDir]);
       useEffect(() => {
         if (pending === null) return undefined;
+        setPlacing(null);
+        setPlacementNotice("");
         const onKey = (event) => {
           if (event.key !== "Escape") return;
           setPlacing(null);
+          setPlacementNotice("");
           if (typeof props.onCancelPlacement === "function") props.onCancelPlacement();
         };
         window.addEventListener("keydown", onKey);
@@ -22586,12 +22591,14 @@ const FLOW_HEADER_H = 28;
         reader.readAsText(file, "utf-8");
         event.target.value = "";
       };
-      const cellAt = (event) => {
-        const node = surfaceRef.current;
+      const miniCellW = Math.max(10, Math.min(26, Math.floor(560 / Math.max(1, grid.cols))));
+      const miniCellH = Math.max(9, Math.min(22, Math.floor(360 / Math.max(1, grid.rows))));
+      const miniCellAt = (event) => {
+        const node = miniRef.current;
         if (node === null || node === undefined) return { col: 0, row: 0 };
         const rect = node.getBoundingClientRect();
-        const col = Math.floor((event.clientX - rect.left) / MONITOR_DASHBOARD_CELL_WIDTH);
-        const row = Math.floor((event.clientY - rect.top) / MONITOR_DASHBOARD_CELL_HEIGHT);
+        const col = Math.floor((event.clientX - rect.left) / miniCellW);
+        const row = Math.floor((event.clientY - rect.top) / miniCellH);
         return {
           col: Math.min(grid.cols - 1, Math.max(0, col)),
           row: Math.min(grid.rows - 1, Math.max(0, row)),
@@ -22603,11 +22610,18 @@ const FLOW_HEADER_H = 28;
         if (!nodeById.has(pending.nodeId)) return;
         event.preventDefault();
         event.stopPropagation();
-        const start = cellAt(event);
+        const occupied = Object.values(resolvedLayouts);
+        const start = miniCellAt(event);
+        const startRect = { col: start.col, row: start.row, colSpan: 1, rowSpan: 1 };
+        if (occupied.some((item) => rectClash(item, startRect))) {
+          setPlacementNotice("该格子已被占用，不能放置");
+          return;
+        }
+        setPlacementNotice("");
         let current = { col: start.col, row: start.row, colSpan: 1, rowSpan: 1 };
         setPlacing(current);
         const onMove = (moveEvent) => {
-          const cell = cellAt(moveEvent);
+          const cell = miniCellAt(moveEvent);
           current = {
             col: Math.min(start.col, cell.col),
             row: Math.min(start.row, cell.row),
@@ -22622,9 +22636,9 @@ const FLOW_HEADER_H = 28;
           window.removeEventListener("pointercancel", onUp);
           document.body.style.userSelect = "";
           setPlacing(null);
-          const occupied = Object.values(resolveLayouts(docRef.current.widgets, grid));
-          if (occupied.some((item) => rectClash(item, current))) {
-            setNotice("放置区域与已有卡片重叠，请重新框选");
+          const nowOccupied = Object.values(resolveLayouts(docRef.current.widgets, grid));
+          if (nowOccupied.some((item) => rectClash(item, current))) {
+            setPlacementNotice("选区包含已占用位置，请重新框选");
             return;
           }
           const nextWidget = {
@@ -22637,6 +22651,7 @@ const FLOW_HEADER_H = 28;
           };
           applyDocument({ ...docRef.current, widgets: docRef.current.widgets.concat([nextWidget]) }, { history: true, save: true });
           setNotice("已插入节点：" + monitorFlowNodeTitle(nodeById.get(pending.nodeId)));
+          setPlacementNotice("");
           if (typeof props.onPlaced === "function") props.onPlaced();
         };
         document.body.style.userSelect = "none";
@@ -22742,7 +22757,7 @@ const FLOW_HEADER_H = 28;
           "div",
           { className: "d32-dash-toolbar", style: { flex: "0 0 auto", display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px", padding: "8px 12px", borderBottom: "1px solid var(--d32-border)", color: "var(--d32-text-3)", fontSize: "11px" } },
           pending !== null
-            ? e("span", { style: { color: "var(--d32-accent)", fontWeight: "600" } }, "在网格上拖动框选放置区域，Esc 取消")
+            ? e("span", { style: { color: "var(--d32-accent)", fontWeight: "600" } }, "在缩略网格中框选放置位置，Esc 取消")
             : e("span", null, notice !== "" ? notice : "右键流程节点 → 插入到仪表盘；拖动卡片标题/右下角调整；右键卡片更多操作"),
           e("span", { style: { flex: "1 1 auto" } }),
           e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "撤销仪表盘操作 (Ctrl+Z)", disabled: undoRef.current.length === 0, onClick: undo }, "撤销"),
@@ -22795,26 +22810,120 @@ const FLOW_HEADER_H = 28;
               ? e("div", { className: "d32-monitor-dashboard-empty", style: { position: "absolute", inset: "0", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--d32-text-3)", pointerEvents: "none", fontSize: "12px", textAlign: "center", padding: "16px" } },
                   "仪表盘为空：在流程中右键任意数据/显示节点，选择「插入到仪表盘」并框选放置区域。")
               : null,
-            pending === null
-              ? null
-              : e(
+          ),
+        ),
+        pending === null ? null : e(
+          "div",
+          {
+            className: "d32-dash-place-modal",
+            style: { position: "fixed", inset: "0", zIndex: 6000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.55)" },
+            onPointerDown: (event) => {
+              if (event.target !== event.currentTarget) return;
+              setPlacing(null);
+              setPlacementNotice("");
+              if (typeof props.onCancelPlacement === "function") props.onCancelPlacement();
+            },
+          },
+          e(
+            "div",
+            {
+              className: "d32-dash-place-dialog",
+              style: { padding: "14px", background: "var(--d32-panel)", border: "1px solid var(--d32-border)", borderRadius: "4px", boxShadow: "0 12px 32px rgba(0,0,0,0.5)", color: "var(--d32-text)", fontSize: "12px", maxWidth: "calc(100vw - 40px)", maxHeight: "calc(100vh - 40px)", overflow: "auto" },
+            },
+            e(
+              "div",
+              { style: { display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" } },
+              e("strong", { style: { flex: "1 1 auto" } }, "插入到仪表盘 · " + monitorFlowNodeTitle(nodeById.get(pending.nodeId))),
+              e("button", {
+                type: "button",
+                className: "d32-btn",
+                style: MONITOR_BUTTON,
+                onClick: () => {
+                  setPlacing(null);
+                  setPlacementNotice("");
+                  if (typeof props.onCancelPlacement === "function") props.onCancelPlacement();
+                },
+              }, "取消"),
+            ),
+            e("div", { style: { marginBottom: "8px", color: "var(--d32-text-3)", fontSize: "11px" } }, "拖动框选空闲格子；灰色区域已被占用"),
+            e(
+              "div",
+              {
+                className: "d32-dash-mini-grid",
+                ref: miniRef,
+                onPointerDown: startPlacement,
+                style: {
+                  position: "relative",
+                  width: grid.cols * miniCellW + "px",
+                  height: grid.rows * miniCellH + "px",
+                  boxSizing: "content-box",
+                  border: "1px solid var(--d32-border)",
+                  cursor: "crosshair",
+                  userSelect: "none",
+                  backgroundImage: "linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px)",
+                  backgroundSize: miniCellW + "px " + miniCellH + "px",
+                },
+              },
+              visibleWidgets.map((widget) => {
+                const rect = resolvedLayouts[widget.id];
+                const node = nodeById.get(widget.nodeId);
+                if (rect === undefined || node === undefined) return null;
+                const title = monitorFlowNodeTitle(node);
+                return e(
                   "div",
-                  { className: "d32-dash-place-layer", style: { position: "absolute", inset: "0", zIndex: 6, cursor: "crosshair", background: "rgba(79, 140, 255, 0.04)" }, onPointerDown: startPlacement },
-                  placing === null ? null : e("div", {
-                    className: "d32-dash-place-box",
+                  {
+                    key: "mini-occ-" + widget.id,
+                    className: "d32-dash-mini-occupied",
+                    title: title,
                     style: {
                       position: "absolute",
-                      left: placing.col * MONITOR_DASHBOARD_CELL_WIDTH + "px",
-                      top: placing.row * MONITOR_DASHBOARD_CELL_HEIGHT + "px",
-                      width: placing.colSpan * MONITOR_DASHBOARD_CELL_WIDTH + "px",
-                      height: placing.rowSpan * MONITOR_DASHBOARD_CELL_HEIGHT + "px",
-                      border: "2px solid " + (placingClash ? "var(--d32-danger, #e06c75)" : "var(--d32-accent)"),
-                      background: placingClash ? "rgba(224, 108, 117, 0.18)" : "rgba(79, 140, 255, 0.18)",
+                      left: rect.col * miniCellW + "px",
+                      top: rect.row * miniCellH + "px",
+                      width: rect.colSpan * miniCellW + "px",
+                      height: rect.rowSpan * miniCellH + "px",
                       boxSizing: "border-box",
+                      background: "rgba(130,130,140,0.45)",
+                      border: "1px solid rgba(255,255,255,0.35)",
+                      overflow: "hidden",
+                      padding: "1px 3px",
+                      color: "var(--d32-text-2)",
+                      fontSize: "9px",
+                      lineHeight: "12px",
+                      whiteSpace: "nowrap",
+                      textOverflow: "ellipsis",
                       pointerEvents: "none",
                     },
-                  }),
-                ),
+                  },
+                  title,
+                );
+              }),
+              placing === null ? null : e("div", {
+                className: "d32-dash-place-box",
+                style: {
+                  position: "absolute",
+                  left: placing.col * miniCellW + "px",
+                  top: placing.row * miniCellH + "px",
+                  width: placing.colSpan * miniCellW + "px",
+                  height: placing.rowSpan * miniCellH + "px",
+                  border: "2px solid " + (placingClash ? "var(--d32-danger, #e06c75)" : "var(--d32-accent)"),
+                  background: placingClash ? "rgba(224, 108, 117, 0.25)" : "rgba(79, 140, 255, 0.25)",
+                  boxSizing: "border-box",
+                  pointerEvents: "none",
+                  zIndex: 2,
+                },
+              }),
+            ),
+            e(
+              "div",
+              { style: { marginTop: "8px", minHeight: "16px", color: placementNotice !== "" || placingClash ? "var(--d32-danger, #e06c75)" : "var(--d32-text-3)", fontSize: "11px" } },
+              placementNotice !== ""
+                ? placementNotice
+                : placingClash
+                  ? "选区包含已占用位置"
+                  : placing === null
+                    ? "在缩略网格中拖动框选位置"
+                    : "列 " + String(placing.col + 1) + "–" + String(placing.col + placing.colSpan) + " · 行 " + String(placing.row + 1) + "–" + String(placing.row + placing.rowSpan) + " · " + String(placing.colSpan) + "×" + String(placing.rowSpan),
+            ),
           ),
         ),
         cardMenu === null ? null : e(

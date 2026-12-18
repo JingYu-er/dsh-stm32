@@ -2367,7 +2367,7 @@ test("S432：Monitor 监视表与仪表盘视图（含网格布局与插入流�
   assert.ok(client.includes("onPointerDown: startMove") && client.includes("onPointerDown: startResize"), "拖动移动与右下角调整大小");
   assert.ok(client.includes('className: "d32-dash-resize"'), "调整大小手柄");
   assert.ok(client.includes('"插入到仪表盘"') && client.includes("[data-flow-node]"), "流程节点右键菜单插入仪表盘");
-  assert.ok(client.includes("startPlacement") && client.includes('className: "d32-dash-place-layer"') && client.includes('className: "d32-dash-place-box"'), "框选格子放置");
+  assert.ok(client.includes("startPlacement") && client.includes('className: "d32-dash-mini-grid"') && client.includes('className: "d32-dash-mini-occupied"') && client.includes('className: "d32-dash-place-box"'), "缩略网格框选格子放置");
   assert.ok(client.includes("MONITOR_DASHBOARD_DEFAULT_GRID") && client.includes("cols: 12") && client.includes("rows: 8"), "默认网格 12x8");
   assert.ok(client.includes("重置布局"), "重置布局按钮");
   assert.ok(client.includes("table: {") && client.includes('label: "监视表"'), "监视表节点");
@@ -2706,4 +2706,14 @@ test("S448：Monitor 仪表盘节点+端口模型、显示节点嵌入与完整�
   assert.ok(client.includes("monitor/dashboard"), "仪表盘工程文件接口");
   assert.ok(client.includes("d32-dash-prop-panel") && client.includes("卡片属性"), "卡片属性面板");
   assert.ok(client.includes("d32-dash-card-menu") && client.includes("从仪表盘移除"), "卡片右键菜单");
+});
+
+test("S449：插入仪表盘使用缩略网格，并显示占用格、禁止框选占用位置", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('className: "d32-dash-place-modal"'), "插入仪表盘弹出缩略网格对话框");
+  assert.ok(client.includes('className: "d32-dash-mini-grid"'), "缩略网格");
+  assert.ok(client.includes('className: "d32-dash-mini-occupied"') && client.includes('title: title'), "缩略网格显示已占用位置");
+  assert.ok(client.includes("miniCellAt") && client.includes("miniCellW") && client.includes("miniCellH"), "缩略网格按格子换算");
+  assert.ok(client.includes("该格子已被占用，不能放置") && client.includes("选区包含已占用位置，请重新框选"), "占用位置不可框选");
+  assert.ok(client.includes("pointerEvents: \"none\"") && client.includes("const startRect ="), "占用块不接收指针，起点也被拒绝");
 });

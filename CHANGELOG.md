@@ -4,6 +4,7 @@
 
 ### 新增
 
+- **仪表盘插入改用缩略网格**：流程节点右键「插入到仪表盘」后弹出缩略网格对话框，已占用卡片以灰色块和节点名称显示，占用格不可作为框选起点也不可包含在选区中；在空闲格子拖动框选并释放即可按所选列/行/跨度插入卡片，Esc 或取消关闭。
 - **Monitor 仪表盘全节点绑定**：仪表盘改为按「节点 + 输出端口」保存卡片（v2 文档，自动迁移旧版按变量保存的布局），同一节点可插入多张卡片；所有非配置数据/显示节点都可通过右键「插入到仪表盘」或从节点库拖入仪表盘。`display`/`log`/`graph`/`curves`/`table`/`radar`/`attitude`/`activity` 直接嵌入对应组件；计算/布尔节点可切换控件并显示只读标识，变量节点仍可写。`evaluateFlow` 新增每个节点的数值/布尔历史 `nodeHistories` 供仪表盘量程与曲线使用。
 - **Monitor 仪表盘卡片操作增强**：`Ctrl+Z / Ctrl+Y` 撤销/重做仪表盘操作；单个卡片右键菜单支持编辑属性（列/行/宽/高、锁定/解锁）、复制卡片（自动寻找空位）、从仪表盘移除；网格拖动/缩放与放置检测卡片碰撞并拒绝重叠；节点删除后清理失效卡片；工具栏支持导入/导出仪表盘 JSON，并自动保存到工程 `.dsh-stm32/dashboard.json`（后端 `/monitor/dashboard` GET/POST）。
 - **Monitor 仪表盘网格布局**：仪表盘改为 12×8 可调单元格网格（工具栏可设置列/行）。在流程中右键变量节点选择「插入到仪表盘」，然后在网格上拖动框选放置区域，即可决定对应卡片的格子位置与占用格数；Esc 可取消放置。已放置的卡片可拖动标题移动、拖动右下角调整占格数。格子布局按工程保存在 `dsh-stm32:monitor-dashboard-layout:<projectDir>`，网格行列数保存在 `dsh-stm32:monitor-dashboard-grid:<projectDir>`，工具栏提供「重置布局」重新自动排列。控件类型、参数与实时值仍按原配置保存。
@@ -48,7 +49,7 @@
 
 ### 验证
 
-- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1517 fail=0；新增 `dashboard-store-units.test.mjs` D1–D2、`client-debug-units.test.mjs` S448 仪表盘 v2）。`node scripts/pack-size.mjs` 通过（包体 3079.3 KB，上限 3906.3 KB）。
+- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1518 fail=0；新增 `dashboard-store-units.test.mjs` D1–D2、`client-debug-units.test.mjs` S448 仪表盘 v2 与 S449 缩略网格放置；全量首次运行时 `wave-buckets-units.test.mjs` S357 时序断言失败，单独重跑与随后全量重跑均通过）。`node scripts/pack-size.mjs` 通过（包体 3081.9 KB，上限 3906.3 KB）。
 - `node scripts/pack-size.mjs` 通过：包体 3054.2 KB（上限 3906.3 KB），447 个文件。
 - harness 重建后在浏览器验证 Monitor P4 新界面：监视表统计列、仪表盘控件类型切换（含仪表盘 Gauge 弧线）、多曲线视图、可视化视图（Radar / 3D 姿态 / Activity 卡片）、流程节点库公式/统计节点与公式属性面板均能渲染；mock 数据下可运行流程并显示仪表盘实时数值。后端位域/json-symbols 与 provider 参数通过单元测试验证；接入真实 DSH 需重启宿主加载新 `lib/`。
 - 仪表盘 v2 经 mock harness 与插件浏览器桥接真实调试台验证：右键节点/节点库拖拽插入、框选放置、显示节点（实时曲线/监视表/多曲线/雷达图/3D 姿态/信号活动/日志显示/数值显示）嵌入、计算节点只读、卡片复制/锁定/移除、撤销/重做、网格布局与 v2 localStorage 持久化均正常；节点拖拽插入修复了事件挂到旧版 Legacy 组件的问题。后端 `dashboard.json` 持久化以单元测试与真实宿主重启后的接口为准。
