@@ -2742,3 +2742,16 @@ test("S451：缩略网格框选后需点击确定才插入，未确定前可重�
   const cancelAt = placeModal.lastIndexOf('onClick: cancel }, "取消")');
   assert.ok(confirmAt >= 0 && cancelAt > confirmAt, "确定按钮在左、取消按钮在右");
 });
+
+test("S452：节点库与配置节点支持拖拽进流程画布，按落点创建节点", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('const addNode = useCallback((type, extra, position) =>'), "addNode 支持指定落点");
+  assert.ok(client.includes("flowNodeWidth(probe)") && client.includes("flowNodeHeight(probe)"), "拖拽落点按节点尺寸居中");
+  assert.ok(client.includes("const flowPaletteDragOver") && client.includes("const flowPaletteDrop"), "流程画布拖放处理");
+  assert.ok(client.includes('onDragOver: flowPaletteDragOver') && client.includes('onDrop: flowPaletteDrop'), "流程画布绑定拖放事件");
+  const configPalette = client.slice(client.indexOf('"配置"'), client.indexOf('"节点库"'));
+  const nodePalette = client.slice(client.indexOf('"节点库"'), client.indexOf('"示例流程"'));
+  assert.ok(configPalette.includes("draggable: true") && configPalette.includes("application/x-dsh-flow-type"), "配置节点可拖拽");
+  assert.ok(nodePalette.includes("draggable: true") && nodePalette.includes("application/x-dsh-flow-type"), "节点库可拖拽");
+  assert.ok(client.includes("flow.addNode(type, undefined, world)"), "拖拽按落点创建节点");
+});
