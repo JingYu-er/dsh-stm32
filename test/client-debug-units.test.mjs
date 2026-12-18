@@ -2434,6 +2434,7 @@ test("S434：Monitor 画布操作增强（缩放/适应/小地图/框选/复制�
   assert.ok(client.includes("function pasteCopiedNodes()"), "粘贴节点");
   assert.ok(client.includes('key === "c"') && client.includes('key === "v"'), "Ctrl+C/Ctrl+V");
   assert.ok(client.includes('"适应"') && client.includes('"100%"') && client.includes('"整理"'), "工具栏按钮");
+  assert.ok(!client.includes('title: "复制选中节点（Ctrl+C）"') && !client.includes('title: "粘贴节点（Ctrl+V）"'), "工具栏已移除复制/粘贴按钮");
   assert.ok(!client.includes("snapGrid") && !client.includes('"网格 ✓"'), "已移除用途不明显的网格吸附开关");
 });
 

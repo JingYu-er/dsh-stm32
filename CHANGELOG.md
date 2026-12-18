@@ -45,13 +45,13 @@
 
 ### 修复
 
-- **移除 Monitor 画布「网格」开关**：该按钮只控制松开鼠标后是否把节点坐标吸附到 16px 网格，视觉差异很小且按钮本身不符合「自解释」界面；现移除工具栏按钮与开关状态，节点拖动后固定自动吸附 16px 网格。
+- **移除 Monitor 画布「网格」开关与复制/粘贴按钮**：网格按钮只控制松开鼠标后是否把节点坐标吸附到 16px 网格，视觉差异很小；现移除工具栏的网格、复制、粘贴按钮（复制/粘贴仍保留 Ctrl+C/Ctrl+V 快捷键），节点拖动后固定自动吸附 16px 网格。
 - **Monitor 画布滚轮缩放**：鼠标停在流程节点或连线上时滚轮缩放曾被事件过滤忽略；现仅跳过按钮、输入框等控件，节点、连线与画布空白处均可滚轮缩放。
 - **通道页引用与 RTT 状态**：修复 probe-rs RTT 打开后左侧仍显示「RTT 未打开」且关闭按钮不可用的问题（启动响应 `started` 视为已打开）；条形图引用芯片不再误写「波形」，直方图/频域图也可直接引用到对话。
 
 ### 验证
 
-- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1521 fail=0；新增 `dashboard-store-units.test.mjs` D1–D2、`client-debug-units.test.mjs` S448 仪表盘 v2、S449 缩略网格放置、S450 停留在画布连续插入、S451 确定后插入/可重新框选/确定在左取消在右与 S452 节点库拖拽进画布；全量首次运行时 `wave-buckets-units.test.mjs` S357 时序断言失败，单独重跑与随后全量重跑均通过）。`node scripts/pack-size.mjs` 通过（包体 3087.0 KB，上限 3906.3 KB）。
+- `npm run build`、`node test/run-units.mjs` 通过（TOTAL pass=1521 fail=0；新增 `dashboard-store-units.test.mjs` D1–D2、`client-debug-units.test.mjs` S448 仪表盘 v2、S449 缩略网格放置、S450 停留在画布连续插入、S451 确定后插入/可重新框选/确定在左取消在右与 S452 节点库拖拽进画布；全量首次运行时 `wave-buckets-units.test.mjs` S357 时序断言失败，单独重跑与随后全量重跑均通过）。`node scripts/pack-size.mjs` 通过（包体 3086.9 KB，上限 3906.3 KB）。
 - `node scripts/pack-size.mjs` 通过：包体 3054.2 KB（上限 3906.3 KB），447 个文件。
 - harness 重建后在浏览器验证 Monitor P4 新界面：监视表统计列、仪表盘控件类型切换（含仪表盘 Gauge 弧线）、多曲线视图、可视化视图（Radar / 3D 姿态 / Activity 卡片）、流程节点库公式/统计节点与公式属性面板均能渲染；mock 数据下可运行流程并显示仪表盘实时数值。后端位域/json-symbols 与 provider 参数通过单元测试验证；接入真实 DSH 需重启宿主加载新 `lib/`。
 - 仪表盘 v2 经 mock harness 与插件浏览器桥接真实调试台验证：右键节点/节点库拖拽插入、框选放置、显示节点（实时曲线/监视表/多曲线/雷达图/3D 姿态/信号活动/日志显示/数值显示）嵌入、计算节点只读、卡片复制/锁定/移除、撤销/重做、网格布局与 v2 localStorage 持久化均正常；节点拖拽插入修复了事件挂到旧版 Legacy 组件的问题。后端 `dashboard.json` 持久化以单元测试与真实宿主重启后的接口为准。

@@ -24075,8 +24075,6 @@ function MonitorPage(props) {
               e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "适应全部节点", onClick: fitFlowView }, "适应"),
               e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "重置到 100% 并回到原点", onClick: resetView }, "100%"),
               e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "自动整理流程布局", onClick: autoLayoutFlow }, "整理"),
-              e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "复制选中节点（Ctrl+C）", onClick: copySelectedNodes }, "复制"),
-              e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "粘贴节点（Ctrl+V）", onClick: pasteCopiedNodes }, "粘贴"),
             ),
             marquee === null
               ? null
