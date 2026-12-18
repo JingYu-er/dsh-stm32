@@ -2773,3 +2773,18 @@ test("S453：串口/蓝牙/WiFi/RTT 可作为流程数据源节点，按检测�
   assert.ok(client.includes("fixedSource") && client.includes("flowSourceWaveConfig(node)"), "数据源节点检查器复用通道页配置组件");
   assert.ok(client.includes('"运行中（通道）"') && client.includes("channelRuntime.start()"), "通道数据源支持独立运行状态");
 });
+
+test("S454：流程节点调整大小后内部图表与内容自适应", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function FlowPlotArea(props)") && client.includes("new ResizeObserver(measure)"), "图表使用容器尺寸监听");
+  assert.ok(client.includes("props.children(size.width, size.height)"), "图表按实测宽高渲染");
+  assert.ok(client.includes("flowGraphPoint(visible, plotWidth, plotHeight"), "实时曲线使用可用区域尺寸");
+  assert.ok(client.includes('style: { display: "block", width: "100%", height: "100%" }'), "图表 SVG 填充节点内容区");
+  assert.ok(client.includes("const displayFont = height === null") && client.includes("Math.min(height * 0.42, width * 0.22)"), "数值显示按节点尺寸缩放字号");
+  assert.ok(client.includes("const logLimit = height === null") && client.includes('maxHeight: height === null ? "96px" : "none"'), "日志显示随高度展示更多行");
+  assert.ok(client.includes('style: { flex: "1 1 auto", minHeight: "120px", maxHeight: height === null ? "280px" : "none", overflow: "auto" }'), "监视表节点随高度扩展");
+  assert.ok(client.includes(".d32-flow-node-body { flex: 1 1 auto; min-height: 0; padding: 4px 0 6px; overflow: auto; display: flex; flex-direction: column; }"), "节点内容区采用纵向弹性布局");
+  assert.ok(client.includes(".d32-flow-node-chart { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 2px 10px 0; }"), "图表容器可随节点伸展");
+  const graphBranch = client.slice(client.indexOf('} else if (node.type === "graph") {'), client.indexOf('} else if (node.type === "radar") {'));
+  assert.ok(!graphBranch.includes("212, 64") && !graphBranch.includes("viewBox: \"0 0 212 64\""), "实时曲线不再使用固定 212×64 画布");
+});
