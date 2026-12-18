@@ -1489,6 +1489,7 @@ window.__ModuleLoader__.load({
   ".d32-monitor-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-family: var(--d32-font-code); font-size: 10.5px; color: var(--d32-text-3); }",
   ".d32-monitor-error { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-err) 45%, transparent); border-radius: 6px; color: var(--d32-err); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
   ".d32-monitor-notice { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-accent) 45%, transparent); border-radius: 6px; color: var(--d32-text-2); background: color-mix(in srgb, var(--d32-accent) 8%, transparent); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
+  ".d32-monitor-conflict { margin: 0 0 8px; padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-warn) 55%, transparent); border-radius: 6px; color: var(--d32-text-2); background: color-mix(in srgb, var(--d32-warn) 9%, transparent); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
   ".d32-monitor-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-family: var(--d32-font); }",
   ".d32-monitor-side-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }",
   ".d32-monitor-side-label { font-size: 11px; color: var(--d32-text-3); }",
@@ -19498,6 +19499,40 @@ const FLOW_HEADER_H = 28;
       };
     }
 
+    const DSH_MONITOR_TAB_ID = "tab-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+    const DSH_MONITOR_SYNC_CHANNEL = "dsh-stm32-monitor-sync";
+
+    function createMonitorSyncChannel(onMessage) {
+      if (typeof BroadcastChannel === "undefined") return null;
+      try {
+        const channel = new BroadcastChannel(DSH_MONITOR_SYNC_CHANNEL);
+        channel.onmessage = (event) => {
+          const data = event.data;
+          if (data !== null && typeof data === "object") onMessage(data);
+        };
+        return channel;
+      } catch {
+        return null;
+      }
+    }
+
+    function MonitorConflictBanner(props) {
+      const flow = props.flow;
+      const message = flow !== null && flow !== undefined && typeof flow.conflict === "string" ? flow.conflict : "";
+      if (message === "") return null;
+      return e(
+        "div",
+        { className: "d32-monitor-conflict", role: "status" },
+        e("div", { style: { marginBottom: "5px" } }, message),
+        e(
+          "div",
+          { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
+          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: () => { if (typeof flow.reloadConflict === "function") void flow.reloadConflict(); } }, "重新加载"),
+          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: () => { if (typeof flow.keepConflict === "function") void flow.keepConflict(); } }, "继续编辑并覆盖"),
+        ),
+      );
+    }
+
     function useFlow(projectDir) {
       const [flow, setFlowState] = useState(flowEmpty);
       const [flowProject, setFlowProject] = useState("");
@@ -19505,11 +19540,16 @@ const FLOW_HEADER_H = 28;
       const [dirty, setDirty] = useState(false);
       const [saving, setSaving] = useState(false);
       const [flowError, setFlowError] = useState("");
+      const [conflict, setConflict] = useState("");
       const [historyTick, setHistoryTick] = useState(0);
       const flowRef = React.useRef(flow);
       flowRef.current = flow;
       const dirtyRef = React.useRef(dirty);
       dirtyRef.current = dirty;
+      const conflictRef = React.useRef("");
+      conflictRef.current = conflict;
+      const savedAtRef = React.useRef("");
+      const syncChannelRef = React.useRef(null);
       const flowHistoryRef = React.useRef([]);
       const flowFutureRef = React.useRef([]);
       const lastFlowHistoryRef = React.useRef({ key: "", at: 0 });
@@ -19536,6 +19576,9 @@ const FLOW_HEADER_H = 28;
       }, [pushHistory]);
       useEffect(() => {
         let cancelled = false;
+        setConflict("");
+        conflictRef.current = "";
+        savedAtRef.current = "";
         const loaded = readFlow(projectDir);
         flowRef.current = loaded;
         setFlowState(loaded);
@@ -19554,6 +19597,7 @@ const FLOW_HEADER_H = 28;
             return;
           }
           const value = result.value !== null && typeof result.value === "object" ? result.value : {};
+          savedAtRef.current = typeof value.savedAt === "string" ? value.savedAt : "";
           if (value.exists === true && value.flow !== null && value.flow !== undefined) {
             const next = flowSanitize(value.flow);
             flowRef.current = next;
@@ -19575,6 +19619,19 @@ const FLOW_HEADER_H = 28;
           }
         });
         return () => { cancelled = true; };
+      }, [projectDir]);
+      useEffect(() => {
+        const channel = createMonitorSyncChannel((message) => {
+          if (message.projectDir !== projectDir) return;
+          if (message.type === "flow-saved" && message.tab !== DSH_MONITOR_TAB_ID) {
+            setConflict("另一个标签页已更新工程流程" + (typeof message.savedAt === "string" && message.savedAt !== "" ? "（" + message.savedAt + "）" : "") + "。当前页自动保存已暂停。");
+          }
+        });
+        syncChannelRef.current = channel;
+        return () => {
+          if (channel !== null) channel.close();
+          if (syncChannelRef.current === channel) syncChannelRef.current = null;
+        };
       }, [projectDir]);
       useEffect(() => {
         if (flowProject !== projectDir) return;
@@ -19615,11 +19672,18 @@ const FLOW_HEADER_H = 28;
       }, []);
       const save = useCallback(async () => {
         if (flowProject === "") return { ok: false, error: "缺少工程目录" };
+        if (conflictRef.current !== "") return { ok: false, error: "另一个标签页已更新工程流程，请先选择重新加载或继续编辑并覆盖" };
         const snapshot = flowRef.current;
         writeFlow(flowProject, snapshot);
         setSaving(true);
         const result = await callApi("POST", "monitor/flow", { projectDir: flowProject, flow: snapshot });
         if (result.ok === true) {
+          savedAtRef.current = typeof result.value?.document?.savedAt === "string" ? result.value.document.savedAt : savedAtRef.current;
+          if (syncChannelRef.current !== null) {
+            try {
+              syncChannelRef.current.postMessage({ type: "flow-saved", projectDir: flowProject, tab: DSH_MONITOR_TAB_ID, savedAt: savedAtRef.current });
+            } catch { /* 广播失败不影响保存 */ }
+          }
           if (flowRef.current === snapshot) setDirty(false);
           setFlowError("");
           setSaving(false);
@@ -19752,12 +19816,46 @@ const FLOW_HEADER_H = 28;
         commit(flowSanitize(next));
         setSelected(null);
       }, [commit]);
+      const reloadConflict = useCallback(async () => {
+        if (flowProject === "") return;
+        setSaving(true);
+        const result = await callApi("GET", "monitor/flow?projectDir=" + encodeURIComponent(flowProject));
+        if (result.ok !== true) {
+          setFlowError("重新加载工程流程失败：" + (result.error || "未知错误"));
+          setSaving(false);
+          return;
+        }
+        const value = result.value !== null && typeof result.value === "object" ? result.value : {};
+        const next = value.exists === true && value.flow !== null && value.flow !== undefined ? flowSanitize(value.flow) : flowEmpty();
+        flowRef.current = next;
+        setFlowState(next);
+        setSelected(null);
+        flowHistoryRef.current = [];
+        flowFutureRef.current = [];
+        lastFlowHistoryRef.current = { key: "", at: 0 };
+        savedAtRef.current = typeof value.savedAt === "string" ? value.savedAt : "";
+        setDirty(false);
+        setFlowError("");
+        conflictRef.current = "";
+        setConflict("");
+        writeFlow(flowProject, next);
+        syncHistory();
+        setSaving(false);
+      }, [flowProject]);
+      const keepConflict = useCallback(async () => {
+        conflictRef.current = "";
+        setConflict("");
+        return save();
+      }, [save]);
       return {
         flow: flow,
         selected: selected,
         dirty: dirty,
         saving: saving,
         flowError: flowError,
+        conflict: conflict,
+        reloadConflict: reloadConflict,
+        keepConflict: keepConflict,
         canUndo: flowHistoryRef.current.length > 0,
         canRedo: flowFutureRef.current.length > 0,
         historyTick: historyTick,
@@ -21480,6 +21578,7 @@ const FLOW_HEADER_H = 28;
       return e(
         "div",
         { className: "d32-flow-side" },
+        e(MonitorConflictBanner, { flow: flow }),
         e(
           "div",
           { className: "d32-monitor-side-row" },
@@ -22998,12 +23097,17 @@ const FLOW_HEADER_H = 28;
       const [propWidgetId, setPropWidgetId] = useState("");
       const [notice, setNotice] = useState("");
       const [placementNotice, setPlacementNotice] = useState("");
+      const [conflict, setConflict] = useState("");
+      const conflictRef = React.useRef("");
+      conflictRef.current = conflict;
+      const syncChannelRef = React.useRef(null);
       const surfaceRef = React.useRef(null);
       const miniRef = React.useRef(null);
       const syncTimerRef = React.useRef(null);
       const importInputRef = React.useRef(null);
       const cloneDocument = (value) => JSON.parse(JSON.stringify(value));
       const scheduleBackendSave = (next) => {
+        if (conflictRef.current !== "") return;
         if (typeof callApi !== "function") return;
         if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
         syncTimerRef.current = window.setTimeout(() => {
@@ -23012,7 +23116,18 @@ const FLOW_HEADER_H = 28;
             Promise.resolve(callApi("POST", "monitor/dashboard", {
               projectDir: projectDir,
               dashboard: { grid: next.grid, widgets: next.widgets },
-            })).catch(() => {});
+            })).then((response) => {
+              if (response?.ok === true && syncChannelRef.current !== null) {
+                try {
+                  syncChannelRef.current.postMessage({
+                    type: "dashboard-saved",
+                    projectDir: projectDir,
+                    tab: DSH_MONITOR_TAB_ID,
+                    savedAt: typeof response.value?.document?.savedAt === "string" ? response.value.document.savedAt : "",
+                  });
+                } catch { /* 广播失败不影响保存 */ }
+              }
+            }).catch(() => {});
           } catch {
             /* 工程文件写入失败时仍保留本机布局 */
           }
@@ -23059,6 +23174,8 @@ const FLOW_HEADER_H = 28;
         setNotice("已重做仪表盘操作");
       };
       useEffect(() => {
+        setConflict("");
+        conflictRef.current = "";
         setDocState(initialDocument());
         docRef.current = initialDocument();
         undoRef.current = [];
@@ -23090,6 +23207,51 @@ const FLOW_HEADER_H = 28;
           if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
         };
       }, [projectDir]);
+      useEffect(() => {
+        const channel = createMonitorSyncChannel((message) => {
+          if (message.projectDir !== projectDir) return;
+          if (message.type === "dashboard-saved" && message.tab !== DSH_MONITOR_TAB_ID) {
+            setConflict("另一个标签页已更新仪表盘" + (typeof message.savedAt === "string" && message.savedAt !== "" ? "（" + message.savedAt + "）" : "") + "。当前页自动保存已暂停。");
+          }
+        });
+        syncChannelRef.current = channel;
+        return () => {
+          if (channel !== null) channel.close();
+          if (syncChannelRef.current === channel) syncChannelRef.current = null;
+        };
+      }, [projectDir]);
+      const reloadDashboardConflict = async () => {
+        if (typeof callApi !== "function") return;
+        const response = await callApi("GET", "monitor/dashboard?projectDir=" + encodeURIComponent(projectDir));
+        if (response === null || response === undefined || response.ok !== true) {
+          setNotice("重新加载仪表盘失败：" + (response?.error || "未知错误"));
+          return;
+        }
+        const value = response.value ?? {};
+        if (value.exists === true && value.document !== null && value.document !== undefined) {
+          const dashboard = value.document.dashboard ?? value.document;
+          const remote = {
+            version: 2,
+            grid: clampMonitorDashboardGridSize(dashboard?.grid?.cols, dashboard?.grid?.rows),
+            widgets: normalizeMonitorDashboardWidgets(dashboard?.widgets ?? []),
+          };
+          docRef.current = remote;
+          setDocState(remote);
+          writeMonitorDashboardDocument(projectDir, remote);
+          undoRef.current = [];
+          redoRef.current = [];
+          setHistoryVersion((count) => count + 1);
+        }
+        conflictRef.current = "";
+        setConflict("");
+        setNotice("已重新加载工程仪表盘");
+      };
+      const keepDashboardConflict = () => {
+        conflictRef.current = "";
+        setConflict("");
+        scheduleBackendSave(docRef.current);
+        setNotice("已保留当前仪表盘，将覆盖其他标签页的修改");
+      };
       useEffect(() => {
         if (pending === null) return undefined;
         setPlacing(null);
@@ -23486,6 +23648,11 @@ const FLOW_HEADER_H = 28;
           e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: exportDashboard }, "导出"),
           e("input", { type: "file", accept: ".json,application/json", style: { display: "none" }, ref: importInputRef, onChange: importDashboard }),
         ),
+        conflict !== ""
+          ? e("div", { style: { flex: "0 0 auto", padding: "8px 12px 0" } }, e(MonitorConflictBanner, {
+              flow: { conflict: conflict, reloadConflict: reloadDashboardConflict, keepConflict: keepDashboardConflict },
+            }))
+          : null,
         e(
           "div",
           { className: "d32-dash-scroll", style: { flex: "1 1 auto", minHeight: "0", overflow: "auto", padding: "16px" }, onClick: () => { if (cardMenu !== null) setCardMenu(null); } },
@@ -24682,6 +24849,7 @@ function MonitorPage(props) {
       return e(
         "div",
         { className: "d32-monitor" },
+        e(MonitorConflictBanner, { flow: flow }),
         e(
           "div",
           { className: "d32-monitor-head" },

@@ -2812,3 +2812,16 @@ test("S456：仪表盘嵌入节点内容随卡片尺寸自适应，成功提示�
   assert.ok(embedded.includes("minHeight: 0") && embedded.includes('height: "100%"'), "嵌入节点占满卡片内容区");
   assert.ok(client.includes(".d32-monitor-notice {") && client.includes('className: monitor.error !== "" ? "d32-monitor-error" : "d32-monitor-notice"'), "成功提示使用信息样式而不是错误样式");
 });
+
+test("S457：多标签页编辑流程/仪表盘时广播冲突并暂停自动保存", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const DSH_MONITOR_TAB_ID =") && client.includes('const DSH_MONITOR_SYNC_CHANNEL = "dsh-stm32-monitor-sync"'), "存在标签页标识与广播频道");
+  assert.ok(client.includes("function createMonitorSyncChannel(onMessage)") && client.includes("new BroadcastChannel(DSH_MONITOR_SYNC_CHANNEL)"), "通过 BroadcastChannel 同步保存事件");
+  assert.ok(client.includes("function MonitorConflictBanner(props)") && client.includes("重新加载") && client.includes("继续编辑并覆盖"), "冲突横幅提供重新加载与覆盖操作");
+  assert.ok(client.includes('message.type === "flow-saved" && message.tab !== DSH_MONITOR_TAB_ID'), "流程保存事件会提示其他标签页");
+  assert.ok(client.includes('message.type === "dashboard-saved" && message.tab !== DSH_MONITOR_TAB_ID'), "仪表盘保存事件会提示其他标签页");
+  assert.ok(client.includes('if (conflictRef.current !== "") return { ok: false, error: "另一个标签页已更新工程流程'), "冲突期间阻止流程自动覆盖");
+  assert.ok(client.includes('if (conflictRef.current !== "") return;') && client.includes('type: "dashboard-saved"'), "冲突期间暂停仪表盘自动保存");
+  assert.ok(client.includes("const reloadConflict = useCallback") && client.includes("const keepConflict = useCallback") && client.includes("reloadDashboardConflict") && client.includes("keepDashboardConflict"), "流程和仪表盘都提供冲突解决动作");
+  assert.ok(client.includes("e(MonitorConflictBanner, { flow: flow })") && client.includes("e(MonitorConflictBanner, {"), "流程侧栏、监视页和仪表盘显示冲突横幅");
+});
