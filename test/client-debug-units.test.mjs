@@ -2726,3 +2726,19 @@ test("S450：插入仪表盘后停留在流程画布，缩略网格作为独立�
   assert.ok(insertRun.includes("setDashboardPending({ nodeId: contextNode.id, port: contextPort.port });"), "记录待插入节点");
   assert.ok(!insertRun.includes('setViewMode("dashboard")'), "插入后不切换视图");
 });
+
+test("S451：缩略网格框选后需点击确定才插入，未确定前可重新框选", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const placeModal = client.slice(client.indexOf("function MonitorDashboardPlaceModal(props)"), client.indexOf("function MonitorPage(props)"));
+  assert.ok(placeModal.includes("const confirmPlacement = () =>"), "独立放置弹窗提供确认函数");
+  assert.ok(placeModal.includes('className: "d32-btn d32-dash-place-confirm"') && placeModal.includes('}, "确定")'), "放置弹窗有确定按钮");
+  assert.ok(placeModal.includes("disabled: placing === null || placingClash"), "未框选或冲突时确定按钮禁用");
+  const onUpStart = placeModal.indexOf("const onUp = () =>");
+  const confirmStart = placeModal.indexOf("const confirmPlacement = () =>");
+  const onUpBody = placeModal.slice(onUpStart, confirmStart);
+  assert.ok(onUpBody.includes("setPlacing(current)") && !onUpBody.includes("writeMonitorDashboardDocument"), "松手只保留选区，不立即保存插入");
+  assert.ok(placeModal.includes("onClick: confirmPlacement"), "确定按钮触发插入");
+  const confirmAt = placeModal.lastIndexOf('className: "d32-btn d32-dash-place-confirm"');
+  const cancelAt = placeModal.lastIndexOf('onClick: cancel }, "取消")');
+  assert.ok(confirmAt >= 0 && cancelAt > confirmAt, "确定按钮在左、取消按钮在右");
+});
