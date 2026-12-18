@@ -2233,7 +2233,8 @@ test("S366：SPP 走 serial 桶，BLE 有连接/断开按钮", () => {
 
 test("S424：Monitor 是独立的左侧活动视图，流程画布、节点库、连线与实时曲线齐备", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes('{ key: "monitor", label: "Monitor"'), "左侧活动条有 Monitor 按钮");
+  assert.ok(client.includes('{ key: "monitor", label: "画布", title: "流程画布：变量节点、运算、曲线与 CSV"'), "左侧活动条有画布按钮");
+  assert.ok(client.includes('? "画布"') && client.includes('className: "d32-monitor-head-title" }, "流程画布"'), "画布页标题与流程画布头部同步改名");
   assert.ok(client.includes("function FlowSidebar(props)"), "有流程侧栏");
   assert.ok(client.includes("function MonitorPage(props)"), "有 Monitor 工作区");
   assert.ok(client.includes("function useMonitor(projectDir, flowOptions)"), "有独立轮询钩子");
@@ -2404,7 +2405,7 @@ test("S433：Monitor 流程支持撤销/重做、未保存保护与快捷键", (
 
 test("S445：Monitor 顶部只保留状态，视图切换移到左侧，流程操作移入画布右键菜单", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes('title: "Monitor 视图"'), "视图切换下拉在左侧栏");
+  assert.ok(client.includes('title: "画布视图"'), "视图切换下拉在左侧栏");
   assert.ok(client.includes('className: "d32-flow-ctx-menu"'), "流程画布右键菜单");
   assert.ok(client.includes('label: "撤销", hint: "Ctrl+Z"'), "右键菜单含撤销");
   assert.ok(client.includes('label: "重做", hint: "Ctrl+Y"'), "右键菜单含重做");

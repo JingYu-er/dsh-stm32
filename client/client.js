@@ -6719,7 +6719,7 @@ function ensureDebugStyleTag() {
                 title:
                   projectDir === ""
                     ? "先打开工程后再选择探针（选择按工程保存）"
-                    : "按工程保存：该工程的烧录、调试、寄存器和 Monitor 操作都使用这里选择的探针",
+                    : "按工程保存：该工程的烧录、调试、寄存器和画布操作都使用这里选择的探针",
               },
               e("span", { className: "d32-probe-select-value" }, selecting ? "保存中…" : (currentOption?.short ?? "自动选择")),
               icon("chevron-down", { className: "codicon d32-probe-select-caret" }),
@@ -11332,7 +11332,7 @@ function waveRobustRange(rows, channelCount) {
         activity === "channels"
           ? "通道配置"
           : activity === "monitor"
-            ? "Monitor"
+            ? "画布"
           : activity === "files"
             ? "工程文件"
             : activity === "status"
@@ -11447,7 +11447,7 @@ function waveRobustRange(rows, channelCount) {
               { key: "status", label: "状态", title: "连接、会话、探针、构建", icon: "pulse" },
               { key: "channels", label: "通道", title: "串口波形工作台：配置、画布、发送", icon: "pulse" },
               { key: "debug", label: "调试", title: "构建、调试、烧录", icon: "debug" },
-        { key: "monitor", label: "Monitor", title: "流程式实时监视：变量节点、运算、曲线与 CSV", icon: "graph-line" },
+        { key: "monitor", label: "画布", title: "流程画布：变量节点、运算、曲线与 CSV", icon: "graph-line" },
             ],
           }),
           e(
@@ -22044,7 +22044,7 @@ const FLOW_HEADER_H = 28;
                 className: "d32-btn",
                 style: MONITOR_BUTTON,
                 disabled: writeBusy || !writeActive || writeValue === "",
-                title: !writeActive ? "先运行 Monitor 再写入" : "写入时短暂暂停目标并立即恢复",
+                title: !writeActive ? "先运行画布再写入" : "写入时短暂暂停目标并立即恢复",
                 onClick: async () => {
                   if (writeBusy) return;
                   if (!window.confirm("写入 " + currentSymbol.name + " = " + writeValue + "？\n写入期间会短暂暂停目标并立即恢复。")) return;
@@ -22178,7 +22178,7 @@ const FLOW_HEADER_H = 28;
             className: "d32-btn",
             style: MONITOR_BUTTON,
             disabled: probeBusy || active,
-            title: active ? "先停止 Monitor 再测试探针连接" : "启动临时 OpenOCD 会话测试探针连接",
+          title: active ? "先停止画布再测试探针连接" : "启动临时 OpenOCD 会话测试探针连接",
             onClick: async () => {
               if (probeBusy) return;
               setProbeBusy(true);
@@ -22200,7 +22200,7 @@ const FLOW_HEADER_H = 28;
             className: "d32-btn",
             style: MONITOR_BUTTON,
             disabled: probeBusy || targetBusy || active,
-            title: active ? "先停止 Monitor 再列出目标核" : "启动临时 OpenOCD 会话列出可用目标核",
+          title: active ? "先停止画布再列出目标核" : "启动临时 OpenOCD 会话列出可用目标核",
             onClick: async () => {
               if (targetBusy) return;
               setTargetBusy(true);
@@ -22984,7 +22984,7 @@ const FLOW_HEADER_H = 28;
           e("span", { className: "d32-monitor-side-label" }, "视图"),
           e("select", {
             className: "d32-wave-select",
-            title: "Monitor 视图",
+            title: "画布视图",
             value: typeof props.viewMode === "string" ? props.viewMode : "flow",
             onChange: (event) => {
               if (typeof props.setViewMode === "function") props.setViewMode(event.target.value);
@@ -23119,10 +23119,10 @@ const FLOW_HEADER_H = 28;
                 ? e("div", { className: "d32-monitor-error" }, rec.error)
                 : null,
               rec.files.length === 0
-                ? e("div", { className: "d32-monitor-note" }, "暂无记录。运行 Monitor 后点「开始记录」。")
+                ? e("div", { className: "d32-monitor-note" }, "暂无记录。运行画布后点「开始记录」。")
                 : e(
                     "div",
-                    { className: "d32-monitor-list", style: { maxHeight: "120px" }, role: "list", "aria-label": "Monitor 历史记录" },
+                    { className: "d32-monitor-list", style: { maxHeight: "120px" }, role: "list", "aria-label": "画布历史记录" },
                     rec.files.slice().reverse().slice(0, 10).map((item) => e(
                       "div",
                       { key: item.name, className: "d32-flow-var" },
@@ -26272,7 +26272,7 @@ function MonitorPage(props) {
         e(
           "div",
           { className: "d32-monitor-head" },
-          e("span", { className: "d32-monitor-head-title" }, "Monitor 流程"),
+          e("span", { className: "d32-monitor-head-title" }, "流程画布"),
           e("span", { className: "d32-monitor-status" },
             e("span", { className: "d32-monitor-dot", "data-on": state === "running" || replay !== null ? "1" : "0", "data-paused": state === "paused" ? "1" : "0" }),
             stateText,

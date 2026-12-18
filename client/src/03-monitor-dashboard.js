@@ -2938,7 +2938,7 @@ function MonitorPage(props) {
         e(
           "div",
           { className: "d32-monitor-head" },
-          e("span", { className: "d32-monitor-head-title" }, "Monitor 流程"),
+          e("span", { className: "d32-monitor-head-title" }, "流程画布"),
           e("span", { className: "d32-monitor-status" },
             e("span", { className: "d32-monitor-dot", "data-on": state === "running" || replay !== null ? "1" : "0", "data-paused": state === "paused" ? "1" : "0" }),
             stateText,

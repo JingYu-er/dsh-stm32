@@ -6694,7 +6694,7 @@ function ensureDebugStyleTag() {
                 title:
                   projectDir === ""
                     ? "先打开工程后再选择探针（选择按工程保存）"
-                    : "按工程保存：该工程的烧录、调试、寄存器和 Monitor 操作都使用这里选择的探针",
+                    : "按工程保存：该工程的烧录、调试、寄存器和画布操作都使用这里选择的探针",
               },
               e("span", { className: "d32-probe-select-value" }, selecting ? "保存中…" : (currentOption?.short ?? "自动选择")),
               icon("chevron-down", { className: "codicon d32-probe-select-caret" }),
@@ -11307,7 +11307,7 @@ function waveRobustRange(rows, channelCount) {
         activity === "channels"
           ? "通道配置"
           : activity === "monitor"
-            ? "Monitor"
+            ? "画布"
           : activity === "files"
             ? "工程文件"
             : activity === "status"
@@ -11422,7 +11422,7 @@ function waveRobustRange(rows, channelCount) {
               { key: "status", label: "状态", title: "连接、会话、探针、构建", icon: "pulse" },
               { key: "channels", label: "通道", title: "串口波形工作台：配置、画布、发送", icon: "pulse" },
               { key: "debug", label: "调试", title: "构建、调试、烧录", icon: "debug" },
-        { key: "monitor", label: "Monitor", title: "流程式实时监视：变量节点、运算、曲线与 CSV", icon: "graph-line" },
+        { key: "monitor", label: "画布", title: "流程画布：变量节点、运算、曲线与 CSV", icon: "graph-line" },
             ],
           }),
           e(
