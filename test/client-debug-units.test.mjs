@@ -2425,7 +2425,7 @@ test("S434：Monitor 画布操作增强（缩放/适应/小地图/框选/复制�
   assert.ok(client.includes("function FlowMiniMap(props)"), "小地图组件");
   assert.ok(client.includes('className: "d32-flow-minimap"'), "小地图容器");
   assert.ok(client.includes("const FLOW_SNAP_GRID = 16;"), "网格吸附尺寸");
-  assert.ok(client.includes("const finalX = snapGrid === true ? Math.round(latest.x / FLOW_SNAP_GRID)"), "松开后吸附");
+  assert.ok(client.includes("const finalX = Math.round(latest.x / FLOW_SNAP_GRID) * FLOW_SNAP_GRID;"), "松开后固定吸附");
   assert.ok(client.includes("const [multiSelected, setMultiSelected] = useState([]);"), "多选状态");
   assert.ok(client.includes("const [marquee, setMarquee] = useState(null);"), "框选矩形状态");
   assert.ok(client.includes('className: "d32-flow-marquee"'), "框选可视框");
@@ -2434,7 +2434,7 @@ test("S434：Monitor 画布操作增强（缩放/适应/小地图/框选/复制�
   assert.ok(client.includes("function pasteCopiedNodes()"), "粘贴节点");
   assert.ok(client.includes('key === "c"') && client.includes('key === "v"'), "Ctrl+C/Ctrl+V");
   assert.ok(client.includes('"适应"') && client.includes('"100%"') && client.includes('"整理"'), "工具栏按钮");
-  assert.ok(client.includes('"网格 ✓"'), "网格吸附开关");
+  assert.ok(!client.includes("snapGrid") && !client.includes('"网格 ✓"'), "已移除用途不明显的网格吸附开关");
 });
 
 test("S435：Monitor 流程节点扩展（映射/滤波/限幅/取反/选择器/函数/触发/日志）求值与校验", () => {
