@@ -35,6 +35,7 @@ const FLOW_HEADER_H = 28;
     const FLOW_CHART_FFT_WINDOWS = { hann: "Hann", hamming: "Hamming", blackman: "Blackman", rect: "矩形" };
     const FLOW_CHART_BAR_AGGREGATES = { mean: "平均", max: "最大", min: "最小" };
     const FLOW_CHANNEL_TYPES = ["serial", "bt", "wifi", "rtt"];
+    const FLOW_CURVES_MAX_INPUTS = 8;
     const FLOW_CATALOG = {
       probe: {
         label: "探针配置",
@@ -264,21 +265,26 @@ const FLOW_HEADER_H = 28;
       curves: {
         label: "多曲线",
         icon: "graph-line",
-        hint: "连接 1–8 个数值输入，在同一坐标系叠加显示各输入最近 " + FLOW_HISTORY_LIMIT + " 样本曲线（共用量程）",
+        hint: "将 1–8 路数值输入接入同一输入口，在同一坐标系叠加显示各输入最近 " + FLOW_HISTORY_LIMIT + " 样本曲线（共用量程）",
         width: 280,
         inputs: [
-          { id: "v1", label: "曲线 1", type: "number", optional: true },
-          { id: "v2", label: "曲线 2", type: "number", optional: true },
-          { id: "v3", label: "曲线 3", type: "number", optional: true },
-          { id: "v4", label: "曲线 4", type: "number", optional: true },
-          { id: "v5", label: "曲线 5", type: "number", optional: true },
-          { id: "v6", label: "曲线 6", type: "number", optional: true },
-          { id: "v7", label: "曲线 7", type: "number", optional: true },
-          { id: "v8", label: "曲线 8", type: "number", optional: true },
+          { id: "in", label: "输入", type: "number", optional: true, multiple: true, maxConnections: FLOW_CURVES_MAX_INPUTS },
         ],
         outputs: [],
       },
     };
+    /* 多曲线使用单个输入口承载多路连接；兼容旧版 v1–v8 独立输入口。 */
+    function flowResolveInputPort(nodeType, portId) {
+      const catalog = FLOW_CATALOG[nodeType];
+      if (catalog === undefined) return null;
+      const raw = String(portId ?? "");
+      const direct = catalog.inputs.find((port) => port.id === raw);
+      if (direct !== undefined) return direct;
+      if (nodeType === "curves" && /^v[1-8]$/u.test(raw)) {
+        return catalog.inputs.find((port) => port.id === "in") ?? null;
+      }
+      return null;
+    }
     const FLOW_CONFIG_TYPES = ["probe", "elf", "group"];
     const FLOW_PALETTE_ORDER = ["serial", "bt", "wifi", "rtt", "variable", "constant", "math", "formula", "stats", "func", "map", "filter", "limit", "compare", "invert", "logic", "select", "trigger", "display", "log", "graph", "radar", "attitude", "activity", "table", "curves"];
 
@@ -1015,6 +1021,8 @@ const FLOW_HEADER_H = 28;
       const byId = new Map(nodes.map((node) => [node.id, node]));
       const takenEdges = new Set();
       const takenInputs = new Set();
+      const takenSources = new Set();
+      const inputCounts = new Map();
       const edges = [];
       for (const item of raw.edges) {
         if (item === null || typeof item !== "object") continue;
@@ -1025,17 +1033,26 @@ const FLOW_HEADER_H = 28;
         const fromNode = byId.get(String(from.nodeId));
         const toNode = byId.get(String(to.nodeId));
         if (fromNode === undefined || toNode === undefined || fromNode.id === toNode.id) continue;
-        const toCatalog = FLOW_CATALOG[toNode.type];
         if (!flowNodeOutputs(fromNode).some((port) => port.id === String(from.port))) continue;
-        if (!toCatalog.inputs.some((port) => port.id === String(to.port))) continue;
-        const inputKey = toNode.id + ":" + String(to.port);
-        if (takenInputs.has(inputKey)) continue;
-        takenInputs.add(inputKey);
+        const inputPort = flowResolveInputPort(toNode.type, String(to.port));
+        if (inputPort === null) continue;
+        const inputKey = toNode.id + ":" + inputPort.id;
+        if (inputPort.multiple === true) {
+          const sourceKey = inputKey + ":" + fromNode.id + ":" + String(from.port);
+          if (takenSources.has(sourceKey)) continue;
+          const count = inputCounts.get(inputKey) ?? 0;
+          if (Number.isFinite(inputPort.maxConnections) && count >= inputPort.maxConnections) continue;
+          takenSources.add(sourceKey);
+          inputCounts.set(inputKey, count + 1);
+        } else {
+          if (takenInputs.has(inputKey)) continue;
+          takenInputs.add(inputKey);
+        }
         takenEdges.add(item.id);
         edges.push({
           id: item.id,
           from: { nodeId: fromNode.id, port: String(from.port) },
-          to: { nodeId: toNode.id, port: String(to.port) },
+          to: { nodeId: toNode.id, port: inputPort.id },
         });
       }
       return { nodes: nodes, edges: edges };
@@ -1170,7 +1187,8 @@ const FLOW_HEADER_H = 28;
         const catalog = FLOW_CATALOG[node.type];
         if (catalog === undefined) continue;
         for (const port of catalog.inputs) {
-          const wired = flow.edges.some((edge) => edge.to.nodeId === node.id && edge.to.port === port.id);
+          const wired = flow.edges.some((edge) => edge.to.nodeId === node.id
+            && (flowResolveInputPort(node.type, edge.to.port)?.id ?? null) === port.id);
           if (!wired && port.optional !== true) return "节点「" + flowNodeTitle(node) + "」的输入 " + port.label + " 未连接";
         }
         if (node.type === "radar") {
@@ -1178,8 +1196,10 @@ const FLOW_HEADER_H = 28;
           if (wiredPorts < 3) return "雷达图「" + flowNodeTitle(node) + "」至少需要连接 3 个输入（当前 " + String(wiredPorts) + " 个）";
         }
         if (node.type === "curves") {
-          const wiredPorts = catalog.inputs.filter((port) => flow.edges.some((edge) => edge.to.nodeId === node.id && edge.to.port === port.id)).length;
-          if (wiredPorts < 1) return "多曲线「" + flowNodeTitle(node) + "」至少需要连接 1 个输入";
+          const wiredInputs = flow.edges.filter((edge) => edge.to.nodeId === node.id
+            && (flowResolveInputPort(node.type, edge.to.port)?.id ?? null) === "in").length;
+          if (wiredInputs < 1) return "多曲线「" + flowNodeTitle(node) + "」至少需要连接 1 个输入";
+          if (wiredInputs > FLOW_CURVES_MAX_INPUTS) return "多曲线「" + flowNodeTitle(node) + "」最多连接 " + String(FLOW_CURVES_MAX_INPUTS) + " 个输入";
         }
       }
       for (const node of flow.nodes) {
@@ -1359,11 +1379,26 @@ const FLOW_HEADER_H = 28;
       const activityState = {};
       const curvesState = {};
       const curvesTimesState = {};
+      const curvesInputs = new Map();
+      for (const node of nodes) {
+        if (node.type !== "curves") continue;
+        const list = [];
+        const seenSources = new Set();
+        for (const edge of edges) {
+          if (edge.to.nodeId !== node.id) continue;
+          const inputPort = flowResolveInputPort("curves", edge.to.port);
+          if (inputPort === null || inputPort.id !== "in") continue;
+          const sourceKey = edge.from.nodeId + ":" + edge.from.port;
+          if (seenSources.has(sourceKey)) continue;
+          seenSources.add(sourceKey);
+          list.push({ edge: edge, sourceKey: sourceKey });
+          if (list.length >= FLOW_CURVES_MAX_INPUTS) break;
+        }
+        curvesInputs.set(node.id, list);
+      }
       const list = Array.isArray(samples) ? samples : [];
       let latest = {};
-      const getInput = (values, node, portId) => {
-        const edge = incoming.get(node.id + ":" + portId);
-        if (edge === undefined) return { ok: false, error: "输入未连接" };
+      const readEdge = (values, edge) => {
         const source = values[edge.from.nodeId];
         if (source === undefined) return { ok: false, error: "上游节点未运行" };
         if (source.ok !== true) return source;
@@ -1373,6 +1408,11 @@ const FLOW_HEADER_H = 28;
           return portValue;
         }
         return { ok: true, value: source.value, type: source.type };
+      };
+      const getInput = (values, node, portId) => {
+        const edge = incoming.get(node.id + ":" + portId);
+        if (edge === undefined) return { ok: false, error: "输入未连接" };
+        return readEdge(values, edge);
       };
       for (let sampleIndex = 0; sampleIndex < list.length; sampleIndex += 1) {
         const sample = list[sampleIndex];
@@ -1698,39 +1738,36 @@ const FLOW_HEADER_H = 28;
               output = { ok: true, type: "activity", value: { values: history.slice(), changes: changes, latest: number } };
             }
           } else if (node.type === "curves") {
-            const catalog = FLOW_CATALOG.curves;
             const state = curvesState[node.id] ?? {};
             const timeState = curvesTimesState[node.id] ?? {};
             const sampleTime = Number(sample.at ?? sample.t);
-            for (const port of catalog.inputs) {
-              const edge = incoming.get(node.id + ":" + port.id);
-              if (edge === undefined) continue;
-              const input = getInput(values, node, port.id);
+            const curveEdges = curvesInputs.get(node.id) ?? [];
+            for (const item of curveEdges) {
+              const input = readEdge(values, item.edge);
               const number = flowAsNumber(input);
               if (number === null) continue;
-              const history = state[port.id] ?? [];
+              const history = state[item.sourceKey] ?? [];
               history.push(number);
-              state[port.id] = history;
-              const times = timeState[port.id] ?? [];
+              state[item.sourceKey] = history;
+              const times = timeState[item.sourceKey] ?? [];
               const lastTime = times.length > 0 ? times[times.length - 1] : 0;
               times.push(Number.isFinite(sampleTime) ? sampleTime : lastTime + 1000);
-              timeState[port.id] = times;
+              timeState[item.sourceKey] = times;
             }
             curvesState[node.id] = state;
             curvesTimesState[node.id] = timeState;
             if (isLastSample) {
               const series = [];
-              for (const port of catalog.inputs) {
-                const edge = incoming.get(node.id + ":" + port.id);
-                const history = state[port.id] ?? [];
-                if (edge === undefined || history.length === 0) continue;
-                const source = nodeById.get(edge.from.nodeId);
+              for (const item of curveEdges) {
+                const history = state[item.sourceKey] ?? [];
+                if (history.length === 0) continue;
+                const source = nodeById.get(item.edge.from.nodeId);
                 const sourceSymbol = source !== undefined && source.type === "variable" ? symbolById.get(source.config?.symbolId) : undefined;
                 series.push({
-                  port: port.id,
-                  label: sourceSymbol !== undefined ? sourceSymbol.name : port.label,
+                  port: item.sourceKey,
+                  label: sourceSymbol !== undefined ? sourceSymbol.name : "曲线 " + String(series.length + 1),
                   values: history.slice(-FLOW_HISTORY_LIMIT),
-                  times: (timeState[port.id] ?? []).slice(-FLOW_HISTORY_LIMIT),
+                  times: (timeState[item.sourceKey] ?? []).slice(-FLOW_HISTORY_LIMIT),
                 });
               }
               output = series.length === 0
@@ -2405,16 +2442,22 @@ const FLOW_HEADER_H = 28;
         const toNode = current.nodes.find((node) => node.id === toNodeId);
         if (fromNode === undefined || toNode === undefined) return "节点不存在";
         if (fromNode.id === toNode.id) return "不能把节点输出连回自身";
-        const toCatalog = FLOW_CATALOG[toNode.type];
         if (!flowNodeOutputs(fromNode).some((port) => port.id === fromPortId)) return "输出端口不存在";
-        if (!toCatalog.inputs.some((port) => port.id === toPortId)) return "输入端口不存在";
-        const existing = current.edges.find((edge) => edge.to.nodeId === toNodeId && edge.to.port === toPortId);
-        if (existing !== undefined && existing.from.nodeId === fromNodeId && existing.from.port === fromPortId) return "";
-        const edges = current.edges.filter((edge) => existing === undefined || edge.id !== existing.id);
+        const inputPort = flowResolveInputPort(toNode.type, toPortId);
+        if (inputPort === null) return "输入端口不存在";
+        const canonicalPort = inputPort.id;
+        const incoming = current.edges.filter((edge) => edge.to.nodeId === toNodeId && edge.to.port === canonicalPort);
+        if (incoming.some((edge) => edge.from.nodeId === fromNodeId && edge.from.port === fromPortId)) return "";
+        if (inputPort.multiple === true && Number.isFinite(inputPort.maxConnections) && incoming.length >= inputPort.maxConnections) {
+          return flowNodeTitle(toNode) + " 最多连接 " + String(inputPort.maxConnections) + " 个输入";
+        }
+        const edges = inputPort.multiple === true
+          ? current.edges.slice()
+          : current.edges.filter((edge) => edge.to.nodeId !== toNodeId || edge.to.port !== canonicalPort);
         edges.push({
           id: flowUniqueId("edge", new Set(current.edges.map((edge) => edge.id))),
           from: { nodeId: fromNodeId, port: fromPortId },
-          to: { nodeId: toNodeId, port: toPortId },
+          to: { nodeId: toNodeId, port: canonicalPort },
         });
         commit({ nodes: current.nodes, edges: edges });
         return "";
@@ -3627,6 +3670,7 @@ const FLOW_HEADER_H = 28;
       inputs.forEach((port, index) => {
         const key = "input-" + port.id;
         const connected = connectedInputs.has(node.id + ":" + port.id);
+        const multiple = port.multiple === true;
         rows.push(e(
           "div",
           { key: key, className: "d32-flow-port-row", style: { justifyContent: "flex-start" } },
@@ -3640,8 +3684,8 @@ const FLOW_HEADER_H = 28;
             "data-port-id": port.id,
             "data-type": port.type ?? "number",
             "data-connected": connected ? "1" : "0",
-            title: "输入端口",
-            "aria-label": "输入端口 " + port.label,
+            title: multiple ? "输入端口（可接多路）" : "输入端口",
+            "aria-label": "输入端口 " + port.label + (multiple ? "（可接多路）" : ""),
             onClick: (event) => {
               event.stopPropagation();
               props.onInputClick(node, port);

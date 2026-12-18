@@ -2666,7 +2666,7 @@ test("S447：Monitor 多曲线与监视表节点", () => {
     { id: "tab", type: "table", config: {} },
   ];
   const edges = [
-    ["v", "value", "cur", "v1"], ["c", "value", "cur", "v2"],
+    ["v", "value", "cur", "in"], ["c", "value", "cur", "in"],
   ].map(([fromNode, fromPort, toNode, toPort], index) => ({
     id: "e" + index, from: { nodeId: fromNode, port: fromPort }, to: { nodeId: toNode, port: toPort },
   }));
@@ -2926,4 +2926,52 @@ test("S463：曲线节点图形类型与通道一致（波形/条形图/直方�
     fftSize: undefined, fftWindow: undefined, spectrumDb: false, fill: false,
     yMin: undefined, yMax: undefined, kindLabel: "直方图",
   }, "图形配置透传到共享曲线组件");
+});
+
+test("S464：多曲线节点使用单个多路输入口并兼容旧版 v1–v8 连线", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('{ id: "in", label: "输入", type: "number", optional: true, multiple: true, maxConnections: FLOW_CURVES_MAX_INPUTS }'), "多曲线只有一个多路输入口");
+  assert.ok(!client.includes('label: "曲线 8"'), "不再渲染一排 8 个独立输入口");
+  assert.ok(client.includes("function flowResolveInputPort(nodeType, portId)") && client.includes("/^v[1-8]$/u.test(raw)"), "旧版 v1–v8 端口解析为统一输入口");
+  assert.ok(client.includes("const incoming = current.edges.filter((edge) => edge.to.nodeId === toNodeId && edge.to.port === canonicalPort);")
+    && client.includes("current.edges.slice()"), "新增连线时保留多曲线已有连接");
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 必须在 client.js 里");
+    const end = client.indexOf("\n    }\n", start);
+    assert.ok(end > start, name + " 要有收尾");
+    return client.slice(start, end + 7);
+  };
+  const constStart = client.indexOf("const FLOW_WORLD");
+  const constEnd = client.indexOf("function readMonitorInterval");
+  const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("evaluateFlow")
+    + "; return { evaluateFlow };";
+  const api = new Function(src)();
+  const nodes = [
+    { id: "v", type: "variable", config: { symbolId: "x" } },
+    { id: "c", type: "constant", config: { value: 5 } },
+    { id: "cur", type: "curves", config: {} },
+  ];
+  const sample = { seq: 1, t: 0, at: 1000, values: { x: { ok: true, value: 3, text: "3", raw: "0x03" } } };
+  const image = { symbols: [{ id: "x", name: "x", selectable: true }] };
+  const edgesFor = (ports) => ports.map((port, index) => ({
+    id: "e" + index,
+    from: { nodeId: index === 0 ? "v" : "c", port: "value" },
+    to: { nodeId: "cur", port: port },
+  }));
+  const out = api.evaluateFlow({ nodes, edges: edgesFor(["in", "in"]) }, [sample], image);
+  assert.equal(out.values.cur.value.series.length, 2, "同一输入口可连接 2 路数据");
+  assert.equal(out.values.cur.value.series[0].label, "x", "变量曲线沿用变量名");
+  assert.notEqual(out.values.cur.value.series[0].port, out.values.cur.value.series[1].port, "各路曲线使用不同内部键");
+  const legacy = api.evaluateFlow({ nodes, edges: edgesFor(["v1", "v2"]) }, [sample], image);
+  assert.equal(legacy.values.cur.value.series.length, 2, "旧版 v1–v8 连线仍可求值");
+  const manyNodes = Array.from({ length: 10 }, (_, index) => ({ id: "c" + index, type: "constant", config: { value: index + 1 } }));
+  manyNodes.push({ id: "cur", type: "curves", config: {} });
+  const manyEdges = Array.from({ length: 10 }, (_, index) => ({
+    id: "m" + index,
+    from: { nodeId: "c" + index, port: "value" },
+    to: { nodeId: "cur", port: "in" },
+  }));
+  const capped = api.evaluateFlow({ nodes: manyNodes, edges: manyEdges }, [{ seq: 1, t: 0, at: 1000, values: {} }], image);
+  assert.equal(capped.values.cur.value.series.length, 8, "单个多路输入口最多接收 8 路");
 });
