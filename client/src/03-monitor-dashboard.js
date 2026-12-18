@@ -437,38 +437,51 @@
       }
       if (type === "graph") {
         const values = result?.histories?.[node.id] ?? result?.nodeHistories?.[node.id] ?? [];
+        const windowRaw = Math.round(Number(node.config?.windowSamples));
+        const windowSamples = Number.isFinite(windowRaw) ? Math.min(600, Math.max(10, windowRaw)) : 120;
+        const visible = values.slice(-windowSamples);
+        const historyTimes = Array.isArray(result?.historyTimes?.[node.id]) ? result.historyTimes[node.id] : [];
+        const visibleTimes = historyTimes.length === values.length ? historyTimes.slice(-visible.length) : [];
+        const isBar = node.config?.chartType === "bar";
         return e("div", { className: "d32-dash-embedded-graph", style: { display: "flex", flexDirection: "column", gap: "4px", height: "100%", minHeight: 0 } },
-          e(FlowPlotArea, { style: { minHeight: "48px" } }, (plotWidth, plotHeight) => e("svg", { width: plotWidth, height: plotHeight, viewBox: "0 0 " + plotWidth + " " + plotHeight, style: { display: "block", width: "100%", height: "100%" } },
-            e("path", { d: flowPolylinePath(values, plotWidth, plotHeight), fill: "none", stroke: "var(--d32-accent)", strokeWidth: 1.5, vectorEffect: "non-scaling-stroke" }),
-          )),
+          e(FlowCurveChart, {
+            series: [{ id: node.id, label: monitorFlowNodeTitle(node), values: visible, times: visibleTimes }],
+            kind: "flow-graph",
+            kindLabel: isBar ? "柱状图" : "曲线",
+            title: monitorFlowNodeTitle(node),
+            chartType: isBar ? "bar" : "line",
+            fill: node.config?.fill === true,
+            yMin: node.config?.yMin,
+            yMax: node.config?.yMax,
+            style: { flex: "1 1 auto", minHeight: "88px" },
+          }),
           e("div", { style: Object.assign({}, muted, { display: "flex", justifyContent: "space-between" }) },
             e("span", null, values.length > 0 ? flowFormatValue(values[values.length - 1], "number") : "—"),
-            e("span", null, values.length + " 样本"),
+            e("span", null, visible.length + " 样本"),
           ),
         );
       }
       if (type === "curves") {
         const series = state.value?.series ?? [];
-        const colors = ["#3b82f6", "#f59e0b", "#22c55e", "#ec4899", "#a855f7", "#14b8a6", "#ef4444", "#eab308"];
-        const finite = [];
-        for (const item of series) for (const value of item.values ?? []) if (Number.isFinite(Number(value))) finite.push(Number(value));
-        const min = finite.length > 0 ? Math.min(...finite) : 0;
-        const max = finite.length > 0 ? Math.max(...finite) : 1;
-        const span = max === min ? 1 : max - min;
+        const chartSeries = series.map((item, index) => ({
+          id: item.port ?? String(index),
+          label: item.label ?? ("CH" + String(index + 1)),
+          values: Array.isArray(item.values) ? item.values : [],
+          times: Array.isArray(item.times) ? item.times : [],
+          color: FLOW_CHART_COLORS[index % FLOW_CHART_COLORS.length],
+        }));
         return e("div", { className: "d32-dash-embedded-curves", style: { display: "flex", flexDirection: "column", gap: "4px", height: "100%", minHeight: 0 } },
-          e(FlowPlotArea, { style: { minHeight: "48px" } }, (plotWidth, plotHeight) => e("svg", { width: plotWidth, height: plotHeight, viewBox: "0 0 " + plotWidth + " " + plotHeight, style: { display: "block", width: "100%", height: "100%" } },
-            series.map((item, index) => {
-              const values = (item.values ?? []).map(Number);
-              const path = values.map((value, position) => {
-                const x = values.length > 1 ? (position / (values.length - 1)) * plotWidth : plotWidth / 2;
-                const y = plotHeight - 2 - ((value - min) / span) * Math.max(1, plotHeight - 4);
-                return (position === 0 ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1);
-              }).join(" ");
-              return e("path", { key: item.port ?? index, d: path, fill: "none", stroke: colors[index % colors.length], strokeWidth: 1.2, vectorEffect: "non-scaling-stroke" });
-            }),
-          )),
+          e(FlowCurveChart, {
+            series: chartSeries,
+            kind: "flow-curves",
+            kindLabel: "多曲线",
+            title: monitorFlowNodeTitle(node),
+            chartType: "line",
+            fill: false,
+            style: { flex: "1 1 auto", minHeight: "88px" },
+          }),
           e("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", fontSize: "10px", color: "var(--d32-text-3)" } },
-            series.slice(0, 6).map((item, index) => e("span", { key: item.port ?? index, style: { color: colors[index % colors.length] } },
+            series.slice(0, 6).map((item, index) => e("span", { key: item.port ?? index, style: { color: FLOW_CHART_COLORS[index % FLOW_CHART_COLORS.length] } },
               item.label + "=" + (item.values?.length ? item.values[item.values.length - 1] : "—"))),
             series.length > 6 ? e("span", { key: "more" }, "+" + String(series.length - 6)) : null,
           ),
@@ -3054,6 +3067,7 @@ function MonitorPage(props) {
                   || multiSelected.indexOf(node.id) >= 0,
                 state: result.values[node.id] ?? null,
                 history: result.histories[node.id] ?? [],
+                historyTimes: result.historyTimes?.[node.id] ?? [],
                 logs: result.logs?.[node.id] ?? [],
                 trigger: triggerStatus,
                 triggerIndex: triggerIndex,

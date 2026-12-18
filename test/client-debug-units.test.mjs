@@ -2778,7 +2778,7 @@ test("S454：流程节点调整大小后内部图表与内容自适应", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("function FlowPlotArea(props)") && client.includes("new ResizeObserver(measure)"), "图表使用容器尺寸监听");
   assert.ok(client.includes("props.children(size.width, size.height)"), "图表按实测宽高渲染");
-  assert.ok(client.includes("flowGraphPoint(visible, plotWidth, plotHeight"), "实时曲线使用可用区域尺寸");
+  assert.ok(client.includes("function FlowCurveChart(props)") && client.includes("e(FlowCurveChart, {"), "实时曲线使用可交互曲线组件");
   assert.ok(client.includes('style: { display: "block", width: "100%", height: "100%" }'), "图表 SVG 填充节点内容区");
   assert.ok(client.includes("const displayFont = height === null") && client.includes("Math.min(height * 0.42, width * 0.22)"), "数值显示按节点尺寸缩放字号");
   assert.ok(client.includes("const logLimit = height === null") && client.includes('maxHeight: height === null ? "96px" : "none"'), "日志显示随高度展示更多行");
@@ -2849,4 +2849,17 @@ test("S459：Monitor 节点展示按尺寸分层，状态、摘要与嵌入式�
   assert.ok(client.includes("embedded ? (symbol?.typeName ?") && !client.includes('"节点显示"'), "仪表盘嵌入节点不再重复节点显示文案");
   assert.ok(client.includes("d32-monitor-col-addr") && client.includes("@container (max-width: 620px)"), "监视表按容器宽度隐藏次要列");
   assert.ok(client.includes("d32-flow-node-legend span + span::before"), "多段图例之间有统一样式分隔");
+});
+
+test("S460：Monitor 曲线节点与通道图使用同一套交互（XY 轴、缩放平移、范围轴与引用到对话）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function FlowCurveChart(props)") && client.includes("d32-flow-chart"), "流程节点使用共享交互式曲线组件");
+  assert.ok(client.includes("event.ctrlKey === true") && client.includes("event.shiftKey === true") && client.includes('addEventListener("wheel", onWheel, { passive: false })'), "支持 Shift/Ctrl 滚轮并阻断画布缩放");
+  assert.ok(client.includes("d32-flow-chart-brush-handle-left") && client.includes("d32-flow-chart-ybar-handle-top"), "底部 X 范围条与右侧 Y 范围条均可拖拽");
+  assert.ok(client.includes('new CustomEvent("dsh-wave-quote"') && client.includes("d32-flow-chart-quote-selection"), "框选区间后可引用到对话");
+  assert.ok(client.includes("flowChartTimeText(win.t0, extent.t0)") && client.includes("flowChartTickText(currentY.y0)"), "曲线节点显示当前 X/Y 范围");
+  assert.ok(client.includes("historiesTimes") && client.includes("historyTimes: result.historyTimes"), "流程求值器提供与历史等长的时间戳");
+  assert.ok(client.includes('kind === "flow-graph"') && client.includes('kind === "flow-curves"'), "引用芯片区分曲线与多曲线");
+  const embedded = client.slice(client.indexOf("function MonitorEmbeddedNodeView"), client.indexOf("function MonitorDashCard"));
+  assert.ok(embedded.includes("e(FlowCurveChart, {"), "仪表盘嵌入曲线也使用共享交互组件");
 });

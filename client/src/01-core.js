@@ -1514,6 +1514,29 @@
   ".d32-flow-node-value.d32-flow-node-small { font-size: 14px; color: var(--d32-text-2); }",
   ".d32-flow-node-chart { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 2px 10px 0; }",
   ".d32-flow-plot { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; }",
+  ".d32-flow-chart { flex: 1 1 auto; min-width: 0; min-height: 0; box-sizing: border-box; display: flex; flex-direction: column; user-select: none; }",
+  ".d32-flow-chart-plot { position: relative; flex: 0 0 auto; width: 100%; min-width: 0; cursor: grab; touch-action: none; }",
+  ".d32-flow-chart-plot:active { cursor: grabbing; }",
+  ".d32-flow-chart-plot svg { display: block; width: 100%; height: 100%; }",
+  ".d32-flow-chart-plot text { pointer-events: none; }",
+  ".d32-flow-chart-selection { pointer-events: none; }",
+  ".d32-flow-chart-quote { position: absolute; z-index: 6; right: 2px; top: 2px; height: 18px; padding: 0 6px; border: 1px solid var(--d32-line-2); border-radius: 3px; background: rgba(0, 0, 0, 0.55); color: var(--d32-text-2); font-family: var(--d32-font); font-size: 9px; cursor: pointer; }",
+  ".d32-flow-chart-quote:hover { border-color: var(--d32-accent); color: var(--d32-text); }",
+  ".d32-flow-chart-quote[data-on='1'] { border-color: var(--d32-accent); background: var(--d32-accent); color: #fff; }",
+  ".d32-flow-chart-brush { position: relative; flex: 0 0 auto; height: 10px; cursor: pointer; touch-action: none; }",
+  ".d32-flow-chart-brush-track { position: absolute; left: 0; right: 0; top: 4px; height: 2px; border-radius: 1px; background: var(--d32-line-2); }",
+  ".d32-flow-chart-brush-window { position: absolute; top: 1px; height: 8px; min-width: 6px; box-sizing: border-box; border: 1px solid rgba(90, 175, 255, 0.7); border-radius: 2px; background: rgba(90, 175, 255, 0.25); cursor: grab; touch-action: none; }",
+  ".d32-flow-chart-brush-window:active { cursor: grabbing; }",
+  ".d32-flow-chart-brush-handle { position: absolute; top: -2px; width: 6px; height: 12px; border-radius: 2px; background: rgba(90, 175, 255, 0.95); cursor: ew-resize; touch-action: none; }",
+  ".d32-flow-chart-brush-handle-left { left: -3px; }",
+  ".d32-flow-chart-brush-handle-right { right: -3px; }",
+  ".d32-flow-chart-ybar { position: absolute; right: 1px; width: 8px; z-index: 5; cursor: ns-resize; touch-action: none; }",
+  ".d32-flow-chart-ybar-window { position: absolute; left: 0; right: 0; min-height: 4px; box-sizing: border-box; border: 1px solid rgba(90, 175, 255, 0.65); border-radius: 2px; background: rgba(90, 175, 255, 0.22); cursor: grab; touch-action: none; }",
+  ".d32-flow-chart-ybar-window:active { cursor: grabbing; }",
+  ".d32-flow-chart-ybar-handle { position: absolute; left: -2px; right: -2px; height: 4px; border-radius: 1px; background: rgba(90, 175, 255, 0.95); cursor: ns-resize; touch-action: none; }",
+  ".d32-flow-chart-ybar-handle-top { top: -2px; }",
+  ".d32-flow-chart-ybar-handle-bottom { bottom: -2px; }",
+  ".d32-flow-chart-readout { flex: 0 0 auto; height: 13px; line-height: 13px; font-family: var(--d32-font-code); font-size: 9px; color: var(--d32-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
   ".d32-flow-node-error { padding: 2px 10px 0; font-family: var(--d32-font); font-size: 10px; line-height: 1.35; color: var(--d32-err); overflow-wrap: anywhere; }",
   /* Monitor 节点展示：统一标题状态、数值层级、摘要与图例的显示密度。 */
   ".d32-flow-node { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16); }",
@@ -6959,7 +6982,10 @@ function ensureDebugStyleTag() {
     ];
     function waveViewLabel(kind) {
       const found = WAVE_VIEW_KINDS.find((item) => item.value === kind);
-      return found === undefined ? "波形" : found.label;
+      if (found !== undefined) return found.label;
+      if (kind === "flow-graph") return "曲线";
+      if (kind === "flow-curves") return "多曲线";
+      return "波形";
     }
     const WAVE_DEFAULTS = {
       /* 数据源：serial 走串口，rtt 走调试探针读内存（S311）。 */
