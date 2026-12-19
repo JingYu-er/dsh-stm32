@@ -4,7 +4,7 @@
 [![license](https://img.shields.io/github/license/JingYu-er/dsh-stm32)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4a6cf7)](#known-limitations)
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#known-limitations)
-[![version](https://img.shields.io/badge/version-0.1.16-orange)](https://github.com/JingYu-er/dsh-stm32/releases)
+[![version](https://img.shields.io/badge/version-0.1.17-orange)](https://github.com/JingYu-er/dsh-stm32/releases)
 
 Full-chain STM32 tooling distributed as a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin: 41 tools, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel.
 
@@ -59,7 +59,7 @@ dsh plugin --profile desktop add dsh-stm32
 
 `dsh plugin` runs `pnpm add` inside the profile directory and appends `dsh-stm32` to that profile's `dsh.profile.bundles`. Exit DSH completely and start it again afterwards; bundle layers load at process start only.
 
-- Verify: `dsh plugin --profile desktop why dsh-stm32` prints `0.1.16`
+- Verify: `dsh plugin --profile desktop why dsh-stm32` prints `0.1.17`
 - Uninstall: `dsh plugin --profile desktop remove dsh-stm32`, then restart DSH
 - Web profile: replace `desktop` with `web`
 
@@ -481,7 +481,7 @@ docs/               development notes, reading guide, spec, diagrams
 - [Development notes](docs/development-notes.md): milestones, host-contract issues, per-tool implementation details and measurements
 - [Canvas guide](docs/canvas.md): naming and project identity, sampling, nodes and subflows, dashboards, persistence and Web API
 - [Canvas roadmap](docs/canvas-plan.md): completed capabilities, historical plan and version migration notes
-- [Source reading guide](docs/reading-guide.md): layered reading order and invariants from an early source snapshot; see the Canvas guide and changelog for 0.1.16 additions
+- [Source reading guide](docs/reading-guide.md): layered reading order and invariants from an early source snapshot; see the changelog for 0.1.17 data-derivation changes
 - Release notes: provided per release on the release page; history lives in git and the development notes
 - Visuals: [architecture](docs/diagrams/dsh-stm32-architecture.html) / [main journey](docs/diagrams/dsh-stm32-journey.html) — single-file HTML, opens offline
 

@@ -4,7 +4,7 @@
 [![license](https://img.shields.io/github/license/JingYu-er/dsh-stm32)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4a6cf7)](#已知限制)
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#已知限制)
-[![version](https://img.shields.io/badge/version-0.1.16-orange)](https://github.com/JingYu-er/dsh-stm32/releases)
+[![version](https://img.shields.io/badge/version-0.1.17-orange)](https://github.com/JingYu-er/dsh-stm32/releases)
 
 STM32 全流程工具层，以 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件形式分发：41 个工具、7 条斜杠命令与 1 个随包下发的 SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另含串口交互（Windows）与会话内的「调试台」面板。
 
@@ -59,7 +59,7 @@ dsh plugin --profile desktop add dsh-stm32
 
 `dsh plugin` 等价于在 profile 目录执行 `pnpm add`，并把 `dsh-stm32` 写入该 profile 的 `dsh.profile.bundles`。安装后完全退出 DSH 再启动（插件层只在进程启动时加载）。
 
-- 校验：`dsh plugin --profile desktop why dsh-stm32` 显示 `0.1.16`
+- 校验：`dsh plugin --profile desktop why dsh-stm32` 显示 `0.1.17`
 - 卸载：`dsh plugin --profile desktop remove dsh-stm32`，随后重启 DSH
 - 装到 Web：把 `desktop` 换成 `web`
 
@@ -503,7 +503,7 @@ docs/               开发笔记、精读指南、规格书、图表
 - [开发笔记](docs/development-notes.md)：里程碑、宿主契约问题、各工具实现细节与实测数据
 - [画布说明](docs/canvas.md)：命名与工程身份、采样、节点与子流程、仪表盘、持久化与 Web API
 - [画布路线图](docs/canvas-plan.md)：已完成能力、历史计划与版本迁移说明
-- [源码精读指南](docs/reading-guide.md)：早期源码快照的分层阅读顺序与不变量；0.1.16 新增入口见画布说明与更新日志
+- [源码精读指南](docs/reading-guide.md)：早期源码快照的分层阅读顺序与不变量；0.1.17 的数据派生入口见更新日志
 - [浏览器桥接调试台](docs/browser-bridge.md)：普通浏览器接真实 DSH 后端的步骤、Cookie 注入、会话参数与排查
 - 发布说明：按版本随发布页提供，历史见 git 历史与开发笔记
 - 可视化：[架构总览](docs/diagrams/dsh-stm32-architecture.html) / [主线旅程](docs/diagrams/dsh-stm32-journey.html)（单文件 HTML，离线可开）
