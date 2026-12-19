@@ -14,6 +14,7 @@ import type {
 } from "./contract.js";
 import { FIRMWARE_PROVIDER_API_VERSION } from "./contract.js";
 import { stm32Provider } from "./stm32.js";
+import { esp32Provider } from "./esp32.js";
 
 const PROVIDER_ID = /^[a-z][a-z0-9-]*$/u;
 
@@ -171,7 +172,7 @@ export class FirmwareProviderRegistry {
   }
 }
 
-/** 内置 registry：当前只挂 STM32 provider。新增芯片平台从独立 provider 包接入，不修改此表结构。 */
+/** 内置 registry：STM32 与 ESP32。新增芯片平台从独立 provider 包接入，不修改此表结构。 */
 export function createBuiltinProviderRegistry(): FirmwareProviderRegistry {
-  return new FirmwareProviderRegistry([stm32Provider]);
+  return new FirmwareProviderRegistry([stm32Provider, esp32Provider]);
 }

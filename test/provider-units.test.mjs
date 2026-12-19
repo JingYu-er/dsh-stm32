@@ -53,17 +53,23 @@ function captureHost(options = {}) {
   return { ctx, tools, removed };
 }
 
-test("内置 registry 只声明一个真实可用的 STM32 provider，能力不虚报 ESP32", () => {
+test("内置 registry 声明 STM32 与 ESP32 两个 provider，能力按真实实现列出", () => {
   const registry = createBuiltinProviderRegistry();
   const providers = registry.list();
   assert.equal(FIRMWARE_PROVIDER_API_VERSION, 1);
-  assert.equal(providers.length, 1);
+  assert.equal(providers.length, 2);
+  assert.deepEqual(providers.map((provider) => provider.id), ["stm32", "esp32"]);
   assert.equal(providers[0].id, STM32_PROVIDER_ID);
   assert.equal(providers[0].displayName, "STM32");
   assert.ok(providers[0].capabilities.includes("ioc"));
   assert.ok(providers[0].capabilities.includes("build"));
+  assert.equal(providers[1].displayName, "Espressif ESP32");
+  assert.ok(providers[1].capabilities.includes("build"));
+  assert.ok(providers[1].capabilities.includes("toolchain-install"));
+  assert.equal(providers[1].capabilities.includes("ioc"), false);
+  assert.equal(providers[1].capabilities.includes("debug"), false, "ESP32 JTAG 调试尚未实现，不得虚报");
   assert.equal(registry.get("stm32")?.apiVersion, 1);
-  assert.equal(registry.get("esp32"), undefined);
+  assert.equal(registry.get("esp32")?.apiVersion, 1);
 });
 
 test("provider id 唯一、API 版本受检、卸载函数只移除自己", () => {
@@ -127,13 +133,17 @@ test("公共名与 STM32 专用名互斥且完整覆盖 41 个原生工具", asy
   }
 });
 
-test("registry 暴露 16 个 firmware_*，旧 stm32_* 保留为调用同一实现的别名，专用工具不改名", () => {
+test("registry 暴露 STM32 的 16 个 firmware_* 与旧别名，以及 9 个 ESP32 原生工具", () => {
   const { ctx, tools } = captureHost();
   const activations = createBuiltinProviderRegistry().activate(instrumentContext(ctx));
-  assert.equal(activations.length, 1);
+  assert.equal(activations.length, 2);
   assert.equal(activations[0].providerId, "stm32");
-  assert.equal(tools.size, 57);
+  assert.equal(activations[1].providerId, "esp32");
   assert.equal(activations[0].tools.length, 57);
+  assert.equal(activations[1].tools.length, 9);
+  assert.equal(tools.size, 66);
+  const esp32Names = ["esp32_env_install", "esp32_doctor", "esp32_probe", "esp32_assets", "esp32_project_create", "esp32_project_info", "esp32_build", "esp32_flash", "esp32_logs"];
+  for (const name of esp32Names) assert.equal(tools.has(name), true, "缺少 ESP32 工具：" + name);
   for (const [legacy, publicName] of Object.entries(STM32_PUBLIC_TOOL_NAMES)) {
     const current = tools.get(publicName);
     const alias = tools.get(legacy);
@@ -154,6 +164,7 @@ test("registry 暴露 16 个 firmware_*，旧 stm32_* 保留为调用同一实�
   for (const activation of activations) activation.dispose();
   assert.equal(tools.size, 0);
   assert.equal(activations[0].tools.length, 57);
+  assert.equal(activations[1].tools.length, 9);
 });
 
 test("别名调用真实逻辑：公共名加载手册缓存，旧名得到同一结果", async () => {

@@ -1,5 +1,18 @@
 # 开发笔记（原 README）
 
+## 2026-12-19：ESP32 provider 实验性首版（未发布）
+
+用户 m11341 要求开始兼容 ESP32，沿用 STM32 的工具链检查/安装/事实缓存/build/flash/log 思路。本机仅使用 CH340 的 COM6；COM4（DAPLink STM32）与 COM5（旧 STM32 串口）未用于 ESP32。**本轮不改 STM32 引擎/命名/存储，只新增 provider。**
+
+- 环境：官方 `ESP-IDF v5.5.7` 克隆到 `D:\Espressif\esp-idf`；使用 `IDF_TOOLS_PATH=D:\Espressif\espressif-tools` 和官方镜像 `IDF_GITHUB_ASSETS=dl.espressif.cn/github_assets` 运行 install.ps1 esp32。受管 esptool 4.14.0、GCC14.4.0、CMake3.30.2、Ninja1.12.1。实测托管 esptool v4 用 `flash_id` / `Chip is` / `Crystal is`，独立 esptool v5 用 `flash-id` / `Chip type:`；parser 兼容两者，调用用 IDF 自带 v4 的下划线命令。
+- `src/engine/esp32/{environment,facts,project}.ts`：只实际定位带 tools/idf.py+export.ps1 的 IDF；export 自动找同级 espressif-tools 或 ~/.espressif，缓存环境但把 IDF_TOOLS_PATH 真正传给子进程；正式调用统一 `idfPython -m` / `idfPython tools/idf.py`。派生事实保存 `~/.dsh-firmware/esp32/boards/<mac>.json`/`idf.json`，不写 STM 目录。
+- `src/tools/esp32.ts` 与 `src/providers/esp32.ts`：9 项 `esp32_*` 原生工具（env_install/doctor/probe/assets/project_create/project_info/build/flash/logs），共享串口桥/RTS复位只针对显式端口。`detectProject` 必须 CMake 引用 ESP-IDF project.cmake；普通 CMake 不识别。ESP32 `publicToolNames` 为空，**通用 `firmware_*` 自动分派尚未实现**；本次是原生入口，不声称 ESP32 可用 debug/JTAG/配置事务/OTA/全系芯片。
+- 安全：烧录要求显式 port、已有 BIN/ELF、不擦除、成功须退出码 0 且日志含 `Hash of data verified`；板级 probe 只读。`esp32_project_create.flashSize` 仅在请求时写 `sdkconfig.defaults` 的标准 Kconfig，以免猜测未知板。
+
+真实硬件验收（走打包后的 `lib/tools/esp32.js` definitions + 简单子进程适配，输出 `demo/.esp32-live/*.json`）：ESP32-D0WDQ6 rev v1.1，MAC b8:bb:11:b9:94:d4，40MHz，Flash4MB/manuf46/dev4016。安装时第一次默认2MB配置在启动日志产生 `Detected size(4096k) larger than ...(2048k)` 警告；后来为 project_create 增加 flashSize:"4MB"并重建。最终：project_create→assets refresh targets 10 项；build **88.5 s / exit0 / error0 / warning0**，ELF 2,695,816 B、BIN 161,616 B、MAP 2,278,549 B、分区表3,072 B；flash COM6 @460800 **7.8 s exit0 verified=true**，两条 `Hash of data verified`；esp32_logs reset RTS 5s **52行**，有 ROM/2阶段bootloader/Project name esp32_smoke/app_main返回，panic=false，warnings=[]，实际 Flash Size4MB。
+
+离线验证：ESP32-unit 9/9通过；最终 `npm test` 120 套件 1597 通过 0 失败（首次全量遇既有 wave-buckets 并发时序抖动，单跑与第二次全量均通过），`npm run test:pack` 全过，`npm run test:size` 包体2540.1KB/解包9468.9KB/377文件通过护栏。未执行 npm publish/新 tag。
+
 ## 2026-12-19：Provider API v1 与选择性公共工具名（未发布）
 
 用户决策（m11078）：开始抽 public provider 接口，让现有 STM32 引擎成为第一个 provider；只有语义真正跨芯片的工具才改 `firmware_*`，`.ioc` 事务等 STM32 专用工具不改名。0.2.0 已发布到 npm，本轮改动未指定新版本号，也未发布。

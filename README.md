@@ -6,7 +6,9 @@
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#已知限制)
 [![version](https://img.shields.io/badge/version-0.2.0-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
 
-`dsh-firmware` 是面向多芯片固件开发的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件，当前完整支持 STM32：41 项原生能力、7 条斜杠命令与 1 个随包下发的 SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另有串口交互（Windows）与会话内的「调试台」面板。ESP32 是后续芯片平台，尚不在当前支持范围。
+`dsh-firmware` 是面向多芯片固件开发的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件。当前完整支持 STM32：41 项原生能力、7 条斜杠命令与 1 个随包下发的 SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另有串口交互（Windows）与会话内的「调试台」面板。
+
+ESP32 provider 已接入为**实验性支持**：9 项 `esp32_*` 工具覆盖 ESP-IDF 检测/安装、板级事实缓存、工程创建与信息、构建、串口烧录和启动日志。第一版真机验收对象是经典 ESP32（ESP32-D0WDQ6、rev v1.1、4 MB Flash、CH340 COM6）；在 ESP-IDF v5.5.7 上已实际完成建工程、编译、460800 串口校验烧录和 5 秒 RTS 复位启动日志采集。其它 ESP32 系列、JTAG 调试、配置事务与通用工具自动路由尚未完成。详见 [ESP32 provider](docs/esp32.md)。
 
 在支持范围内，同一套工具从 F1 到 H7 用法一致；遇到不支持的芯片或功能，调用时会直接说明缺什么，不会给出一份猜出来的结果。
 
@@ -20,6 +22,7 @@
 | 寄存器名与位域 | F1 |
 | 烧录后端 | probe-rs（CMSIS-DAP / DAPLink 优先）与 OpenOCD / STM32CubeProgrammer 回退 |
 | 设备支持包 | `stm32_dfp` 按型号下载并缓存 CMSIS DFP（SVD / 启动文件 / Flash 算法） |
+| ESP32（实验性） | 经典 ESP32 + ESP-IDF v5.5.7 + 串口；9 项 `esp32_*` 工具，不声明 JTAG/调试或其它芯片已完成 |
 
 **English:** [README_EN.md](./README_EN.md) · **更新日志：** [CHANGELOG.md](./CHANGELOG.md)
 
@@ -83,6 +86,14 @@ dsh plugin --profile desktop add dsh-firmware@0.2.0
 | 编译 | `arm-none-eabi-gcc`、`cmake`、`ninja` | `/stm32-setup` 一条命令装齐（MSYS2 + 工具链，约 300 MB），或自行安装后由插件自动发现 |
 | 烧录、调试 | `openocd`、`arm-none-eabi-gdb`（或 `gdb-multiarch`）、CMSIS-DAP / ST-Link 探针 | 同上；探针驱动由系统识别，无需额外配置 |
 | 生成代码、建 HAL 工程 | STM32CubeMX（含内置 JRE）与其固件包 | 从 ST 官网安装 CubeMX（需 ST 账号），插件自动定位安装位置；固件包在 CubeMX 包管理器内安装 |
+
+ESP32 使用独立工具链，不经过上述 STM32 安装器：
+
+```json
+{ "esp32_env_install": { "targets": ["esp32"] } }
+```
+
+默认只出安装计划；确认后传 `dryRun:false, confirm:true` 才实际下载到 `D:\Espressif\esp-idf` 和 `D:\Espressif\espressif-tools`。随后用 `esp32_doctor` 检查、用 `esp32_probe { "port": "COM6" }` 读取真实板卡事实。不要把 STM32 的 COM4/COM5 传给 ESP32 工具。完整命令与边界见 [ESP32 provider](docs/esp32.md)。
 
 不确定缺什么时，先看诊断：
 

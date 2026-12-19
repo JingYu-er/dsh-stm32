@@ -6,7 +6,9 @@
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#known-limitations)
 [![version](https://img.shields.io/badge/version-0.2.0-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
 
-`dsh-firmware` is a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin for end-to-end firmware development across MCU families, with complete STM32 support today. It provides 41 native tool capabilities, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel. ESP32 is a planned target and is not supported yet.
+`dsh-firmware` is a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin for end-to-end firmware development across MCU families, with complete STM32 support today. It provides 41 native tool capabilities, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel.
+
+An experimental ESP32 provider adds nine `esp32_*` tools for ESP-IDF environment detection/installation, board-fact caching, project creation/inspection, build, serial flashing and boot-log capture. The first hardware baseline is a classic ESP32 (ESP32-D0WDQ6, 4 MB flash, CH340). Other ESP32 families, JTAG debugging, configuration transactions and automatic routing of shared tools are not claimed yet. See [ESP32 provider (Chinese)](docs/esp32.md).
 
 Within the supported range the same tools behave the same way from F1 to H7; for an unsupported family or capability the call states what is missing instead of returning a guessed result.
 

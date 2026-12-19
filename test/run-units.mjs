@@ -40,6 +40,7 @@ import { fileURLToPath } from "node:url";
 const suites = [
   "identity-units.test.mjs",
   "provider-units.test.mjs",
+  "esp32-units.test.mjs",
   "build-units.test.mjs",
   "backend-units.test.mjs",
   "cache-units.test.mjs",

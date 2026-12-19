@@ -17,7 +17,8 @@ test("包元数据使用 dsh-firmware 0.2.x 与新的仓库地址", () => {
   const [major, minor] = String(pkg.version).split(".").map(Number);
   assert.equal(major, 0);
   assert.ok(minor >= 2, "必须进入 0.2.x 及以上的改名版本");
-  assert.match(pkg.description, /当前支持 STM32/u);
+  assert.match(pkg.description, /STM32 完整支持/u);
+  assert.match(pkg.description, /ESP32 实验性支持/u);
   assert.equal(pkg.author, "dsh-firmware contributors");
   for (const url of [pkg.repository.url, pkg.homepage, pkg.bugs.url]) {
     assert.ok(url.includes("github.com/JingYu-er/dsh-firmware"), "元数据指向新仓库：" + url);

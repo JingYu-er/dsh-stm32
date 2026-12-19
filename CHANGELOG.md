@@ -1,24 +1,28 @@
 # 更新日志
 
-## 未发布 — Provider 基座与选择性公共工具名
+## 未发布 — Provider 基座与 ESP32 初始支持
 
 ### 新增
 
 - 导出公共 `FirmwareProvider` API v1 与 `FirmwareProviderRegistry`，包提供 `dsh-firmware/providers` 子路径。契约覆盖 provider 元数据、能力列表、只读工程识别、工具注册、公共名声明与可回滚卸载。
-- 内置 `stm32` provider 接管原有 41 项工具注册，STM32 引擎实现未拆改；当前仍只有 STM32 一个 provider，ESP32 未支持。
+- 内置 `stm32` provider 接管原有 41 项工具注册，STM32 引擎实现未拆改。新增第二个内置 `esp32` provider（ESP-IDF，实验性）。
+- 9 项 ESP32 原生工具：`esp32_env_install`、`esp32_doctor`、`esp32_probe`、`esp32_assets`、`esp32_project_create`、`esp32_project_info`、`esp32_build`、`esp32_flash`、`esp32_logs`。检测/安装、构建、烧录与启动日志由真实 ESP-IDF/esptool 和现有串口桥完成；派生事实缓存写入 `~/.dsh-firmware/esp32`，不混用 STM32 数据。
+- ESP32 当前只声明经典 ESP32 + Windows + 串口烧录的首个实证范围；JTAG/GDB、`.sdkconfig` 事务、OTA/安全启动和自动串口选择尚未实现。
 - 16 个跨芯片语义成立的工作流新增 `firmware_*` 公共工具名，原 `stm32_*` 继续注册为等价兼容别名：`firmware_doctor`、`firmware_project_export`、`firmware_build`、`firmware_flash`、`firmware_debug_run`、`firmware_debug_session`、`firmware_debug_eval`、`firmware_debug_stop`、`firmware_serial`、`firmware_wave`、`firmware_wave_action`、`firmware_pdf_read`、`firmware_datasheet_fetch`、`firmware_datasheet_list`、`firmware_datasheet_lookup`、`firmware_part_search`。
 - `docs/providers.md` 记录契约、命名分类、冲突处理和接入步骤。
 
 ### 兼容与边界
 
 - 25 个 STM32 专用工具保留 `stm32_*`，不提供 `firmware_*`：其中 CubeMX、`.ioc`、USER CODE、SVD/寄存器、CMSIS DFP、RTT、画布、资产缓存与原理图对账均未改名为通用能力。
-- 公共名与旧别名调用同一实现和同一 schema；实际注册 57 个工具名（41 项原生能力 + 16 个兼容别名）。旧 `stm32_*` 名、斜杠命令 `stm32-*` 与既有 API/存储路径继续有效。
+- 公共名与旧别名调用同一实现和同一 schema；STM32 的 57 个名（41 项原生能力 + 16 个兼容别名）保持不变，加上 ESP32 的 9 项原生入口，共注册 66 个工具名。旧 `stm32_*` 名、斜杠命令 `stm32-*` 与既有 API/存储路径继续有效。
 - 注册表校验 provider API 版本、唯一 id、工具名全局唯一与公共名格式；注册失败或宿主拒绝时回滚已登记的名字与工具。多个 provider 同时声明同一个 `firmware_*` 的路由尚未实现，当前明确拒绝重名。
 
 ### 验收
 
-- `npm run build` 通过；`npm test`：119 个离线套件、1588 项通过、0 失败。
-- `npm run test:pack` 全部通过；`npm run test:size`：包体 2517.9 KB / 解包 9392.1 KB / 371 个文件，护栏通过。
+- 真机：经典 ESP32-D0WDQ6 rev v1.1 / 4 MB Flash / CH340 COM6，ESP-IDF v5.5.7（官方镜像安装：esptool 4.14.0、GCC 14.4.0、CMake 3.30.2、Ninja 1.12.1）。通过打包后的工具定义走通 doctor → probe → project_create → assets refresh → build → flash → logs：构建 88.5 s / 0 error / 0 warning，产物 ELF 2,695,816 B、BIN 161,616 B、MAP 2,278,549 B、分区表 3,072 B；写入后两次 `Hash of data verified`；复位后采集 52 行，有 ROM/2nd stage bootloader/应用启动日志，无 panic、无 IDF 运行警告，实际 `SPI Flash Size : 4MB`。
+- 真机验收发现并修复：IDF 生成的默认配置是 2 MB，而探测到 4 MB；`esp32_project_create.flashSize` 可在创建时写入 `sdkconfig.defaults`，重建后 2 MB header warning 消失。
+- `npm run build` 通过；`npm test`：120 个离线套件、1597 项通过、0 失败（Provider 原 8 项更新为双 provider 断言；新增 ESP32 9 项测试）。
+- `npm run test:pack` 全部通过；`npm run test:size`：包体 2540.1 KB / 解包 9468.9 KB / 377 个文件，护栏通过。
 
 ## 0.2.0 — 2026-12-19
 
