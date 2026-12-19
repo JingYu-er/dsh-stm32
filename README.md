@@ -92,7 +92,7 @@ dsh plugin --profile desktop add dsh-stm32
 
 ### 内置资源
 
-芯片型号到启动文件、设备宏、Flash / RAM 容量的映射，以及 `.ioc` 模板、链接脚本与寄存器表，随插件一起分发，安装后离线可用，不需要下载资源包。`stm32_assets verify` 校验完整性；报缺文件时按提示重装插件即可。
+随包内置的只有派生事实与工程模板：芯片型号到启动文件名、设备宏、Flash / RAM 容量的映射，`.ioc` 模板，以及 F1 的 SVD 精简寄存器事实。**不预置任何系列的 CMSIS 设备头、启动文件或原始链接脚本**：寄存器路线与其它系列一样，首次使用按型号从上游下载到用户缓存并按 sha256 校验，之后复用缓存；HAL 路线从本机 CubeMX 固件包获取工程文件。`stm32_assets verify` 校验随包事实清单；报缺文件时按提示重装插件即可。
 
 ### 从源码安装
 
@@ -523,6 +523,7 @@ docs/               开发笔记、精读指南、规格书、图表
 
 [Apache License 2.0](LICENSE)。
 
-随包分发的 ST 与 Arm 素材（`assets/headers`、`assets/startup`、`assets/ld`、`assets/device/**/svd`）保留各自文件头里的
-许可声明，不受本项目 Apache-2.0 授权影响；`templates/openocd/stm32c0x.cfg` 与 `stm32u0x.cfg` 是 OpenOCD 上游
+`assets/` 随包的只有派生设备事实与 `.ioc` 模板，不包含厂商 CMSIS 源文件；寄存器路线按需下载的设备头、
+启动文件放在用户缓存并保留上游许可声明，链接脚本由随插件的通用模板按型号渲染到工程。`templates/scaffold/Core/Src/syscalls.c` 与 `sysmem.c`
+是保留原文件头许可声明的 STM32CubeMX 生成模板。`templates/openocd/stm32c0x.cfg` 与 `stm32u0x.cfg` 是 OpenOCD 上游
 GPL-2.0-or-later 的修改副本，随插件作为配置数据分发、由用户自己的 OpenOCD 进程加载。完整归属见 [NOTICE](NOTICE)。

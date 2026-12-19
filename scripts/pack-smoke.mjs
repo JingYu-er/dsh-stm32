@@ -60,10 +60,12 @@ try {
     "assets/manifest.json",
     "assets/device/f1/chips.json",
     "assets/ioc/minimal/STM32F103C8Tx.ioc",
-    "assets/ld/f1/STM32F103C8Tx_FLASH.ld",
   ];
   for (const rel of mustHave) {
     say(existsSync(join(pkgRoot, rel)), "包内文件存在：" + rel);
+  }
+  for (const rel of ["assets/ld", "assets/startup", "assets/headers"]) {
+    say(!existsSync(join(pkgRoot, rel)), "包内不预置 F1 原始固件资产：" + rel + " 不存在");
   }
   // client 源与构建产物等价（copy-client 是原样复制）
   const clientSrc = readFileSync(join(root, "client", "client.js"));

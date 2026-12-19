@@ -2,13 +2,13 @@
 /**
  * dsh-stm32 内置资源生成脚本：产出仓库里的 assets/（随插件包一起发布，不再单独下载）。
  *
- * 分六类（manifest 的 profiles 分成 core / full 两层）：
+ * 只生成事实数据与工程模板索引（manifest 保留 core / full 两个兼容入口）：
  *   device/f1/   事实层：chips.json（F1 的全部 CPN，Flash/RAM 就在里面）、
  *                svd/<line>.json（6 条产品线各一份：外设 → 寄存器 → 位域，来自 ST 官方 SVD）
  *   ioc/minimal/ F1 每种容量档的最小 .ioc（从 dsh-stm32 的模板渲染，不是从网上下载的）
- *   ld/f1/       每个容量档一份 <DeviceId>_FLASH.ld（MEMORY 按 Flash/RAM 渲染，共 14 份）
- *   startup/f1/  14 个 gcc 启动文件 startup_stm32f1*.s（从本机 CubeMX 固件包复制，离线兜底用）
- *   headers/f1/  16 个 CMSIS 设备头（14 个 stm32f1xx 设备头 + stm32f1xx.h + system_stm32f1xx.h）
+ * 不再把 F1 的 CMSIS 设备头、启动文件或原始链接脚本复制进资源包：设备头与启动文件和所有其它
+ * 系列一样，由寄存器路线在首次使用时下载到用户缓存；链接脚本由通用模板按型号渲染到工程。
+ * 固件包仍作为生成 RAM / 容量档事实的本机输入，但不会成为插件的发布文件。
  *
  * 用法：
  *   node scripts/assets/build-assets.mjs                  # 生成 / 刷新 assets/ 全部资产 + manifest.json
@@ -24,8 +24,8 @@
  *   2. 先算后写：全部产物先在内存里生成完（Map<相对路径, bytes>），再统一写盘或统一比对；
  *      中途失败不会留下半套文件。
  *   3. 可离线：SVD 依次试 --svd / --svd-dir → .cache/svd/ → 下载并写缓存；都没有就**明确报错退 2**
- *      （v2026.10.30-2 起没有手写兜底了：半份 SVD 比没有更容易误导人）。startup / 设备头必须来自
- *      本机固件包，缺了同样报错退 2；
+ *      （v2026.10.30-2 起没有手写兜底了：半份 SVD 比没有更容易误导人）。F1 的 RAM 事实取自
+ *      本机固件包的官方链接脚本，缺了同样报错退 2；脚本本身不再复制进 assets/；
  *      不让一台没装 CubeMX 的机器把资产删空。
  *
  * 产物是生成物，不要手改：改了下次 --check 就会红。
@@ -55,23 +55,21 @@ import { collectFamilyChips, findFirmwareRoot, normalizeFamilyIoc } from "./fami
 const here = dirname(fileURLToPath(import.meta.url));
 const assetsRoot = resolve(here, "..", "..", "assets");
 
-/** manifest 的两层 profile：core 是建工程/烧录必需，full 再加上 CubeMX 的 db 与架构图。 */
-const PROFILE_CORE = ["device/**", "ioc/**", "ld/**"];
-const PROFILE_FULL = ["device/**", "ioc/**", "ld/**", "startup/**", "headers/**"];
+/** 兼容旧的 core / full 调用：两类现在都只含派生事实与模板，full 保留为同义入口。 */
+const PROFILE_CORE = ["device/**", "ioc/**"];
+const PROFILE_FULL = ["device/**", "ioc/**"];
 
-/** 这些目录里的文件全部由本脚本托管：多出来的文件说明有残留，--check 要报出来。 */
+/**
+ * 这些目录里的文件全部由本脚本托管：多出来的文件说明有残留，--check 要报出来。
+ * ld / startup / headers 是已移除的旧预置目录，保留在清单里以便写模式清理残留、--check 检出回归。
+ */
 const MANAGED_DIRS = ["device", "ioc", "ld", "startup", "headers"];
 
-/** startup 与设备头来自本机 CubeMX 固件包：14 个 gcc 启动文件、16 个头。 */
+/** F1 的容量档与 RAM 事实仍从本机 CubeMX 固件包核对；只读，不复制其中任何文件。 */
 const DEFAULT_FIRMWARE_ROOT = "D:/app/STM32CubeMX/Repository/STM32Cube_FW_F1_V1.8.7";
 const FIRMWARE_CMSIS_DIR = "Drivers/CMSIS/Device/ST/STM32F1xx";
 const FIRMWARE_STARTUP_SUBDIR = "Source/Templates/gcc";
 const FIRMWARE_LINKER_SUBDIR = "Source/Templates/gcc/linker";
-const FIRMWARE_HEADER_SUBDIR = "Include";
-const STARTUP_COUNT = 14;
-const HEADER_COUNT = 16;
-/** 固件包的许可：CMSIS Device 部分是 Apache-2.0（Copyright ARM Limited - STMicroelectronics，见固件包根 License.md）。 */
-const FIRMWARE_LICENSE = "Apache License 2.0";
 
 /** 没有独立固件包的族 → 它实际借用哪一族的包（目前只有 L4+：L4P5/L4Q5/L4R5/L4S5 都在 STM32Cube_FW_L4 里）。 */
 const FAMILY_FIRMWARE_ALIAS = { "L4+": "L4" };
@@ -295,20 +293,6 @@ function firmwareRootOf(options) {
     return DEFAULT_FIRMWARE_ROOT;
 }
 
-/** 固件包版本号（…_V1.8.7 → 1.8.7）；目录名不合这个格式就把目录名当版本记下来。 */
-function firmwareVersionOf(root) {
-    const name = basename(resolve(root));
-    const match = /V(\d+\.\d+\.\d+)$/u.exec(name);
-    return match === null ? name : match[1];
-}
-
-/** 单个 startup / 设备头在 manifest 里的 source：写清固件包版本、包内相对路径与许可。 */
-function firmwareSource(kind, relPath, version) {
-    const label = kind === "startup" ? "gcc 启动文件" : "CMSIS 设备头";
-    return "ST 官方固件包 STM32Cube_FW_F1_V" + version + " / " + FIRMWARE_CMSIS_DIR + "/" + relPath +
-        "（" + label + "，" + FIRMWARE_LICENSE + "）";
-}
-
 /** 路径统一成正斜杠：manifest 与日志里不混用 \ 和 /（也不随平台漂）。 */
 function slashed(path) {
     return path.replace(/\\/g, "/");
@@ -520,7 +504,7 @@ const HELP = [
     "  --check               只校验磁盘上的资产是否与生成结果一致，不一致退 1，不写盘",
     "  --plugin <dir>        dsh-stm32 插件仓库（默认同级目录 dsh-stm32）",
     "  --cube-mx <dir>       CubeMX 安装根（默认 STM32_CUBEMX_ROOT 或 D:/app/STM32CubeMX）",
-    "  --firmware <dir>     CubeMX 固件包根（startup / 设备头的来源，默认 STM32CUBE_FW_F1_ROOT",
+    "  --firmware <dir>     CubeMX 固件包根（只读核对 F1 的 RAM / 容量档事实，默认 STM32CUBE_FW_F1_ROOT",
     "                      或 D:/app/STM32CubeMX/Repository/STM32Cube_FW_F1_V1.8.7）",
     "  --svd <file>          直接用本机这份 STM32F1<line>xx.svd（可重复，按文件名认 line）",
     "  --svd-dir <dir>       6 条 line 的 SVD 都在这个目录里（离线构建，必须 6 个齐全）",
@@ -540,13 +524,11 @@ async function run(options) {
     const pluginRoot = options.pluginRoot;
     const halFile = join(pluginRoot, "lib/engine/hal-chip.js");
     const iocTemplateFile = join(pluginRoot, "templates/scaffold/demo.ioc");
-    const ldTemplateFile = join(pluginRoot, "templates/scaffold/STM32F103XX_FLASH.ld");
-    for (const file of [halFile, iocTemplateFile, ldTemplateFile]) {
+    for (const file of [halFile, iocTemplateFile]) {
         if (!existsSync(file)) fail("找不到插件文件：" + slashed(file) + "（用 --plugin 指到 dsh-stm32 仓库根）");
     }
     const HAL = await import(pathToFileURL(halFile).href);
     const IOC_TEMPLATE = readFileSync(iocTemplateFile, "utf8");
-    const LD_TEMPLATE = readFileSync(ldTemplateFile, "utf8");
 
     const { map: outputs, add } = createOutputs();
     const skipped = [];
@@ -559,13 +541,7 @@ async function run(options) {
         if (!skipped.includes(line)) skipped.push(line);
     };
 
-    /** F1 的内存只有 FLASH / RAM 两个固定区：两个尺寸就定死了 .ld 里 MEMORY 段的内容。 */
-    const memoryRegions = (flashBytes, ramBytes) => [
-        { name: "FLASH", origin: "0x08000000", sizeBytes: flashBytes },
-        { name: "RAM", origin: "0x20000000", sizeBytes: ramBytes },
-    ];
-
-    // 2) db 出「有哪些型号」，固件包出「容量档 ↔ RAM / 启动文件 / 设备头」的对应关系
+    // 2) db 出「有哪些型号」，固件包出「容量档 ↔ RAM / 启动文件 / 设备头名」的对应关系
     const cpnSource = cpnSourceDir(options);
     const families = loadMcuFamilies(cpnSource.dir);
     const firmware = loadFirmwareFacts(firmwareRootOf(options));
@@ -635,7 +611,6 @@ async function run(options) {
     // 2) 全部 CPN 先算一遍事实；算不出来的（db 没收录、该 line 没这容量档、封装字母认不出）写进 skipped
     const cpnList = [...cpnIndex.keys()].sort(compareCodepoint);
     const resolved = [];
-    const namedByCpn = new Map();
     const seenDeviceIds = new Set();
     for (const cpn of cpnList) {
         const found = factsFor(cpn);
@@ -646,12 +621,10 @@ async function run(options) {
         const { facts, family, group } = found;
         if (seenDeviceIds.has(facts.deviceId)) fail("两颗 CPN 解析出同一个 deviceId：" + facts.deviceId + "（" + cpn + "）");
         seenDeviceIds.add(facts.deviceId);
-        namedByCpn.set(cpn, facts);
         resolved.push({ cpn, facts, family, group });
     }
 
-    // 2a) 每个「line + 容量档」挑一颗代表型号 → ioc/minimal + ld/f1（14 份，CPN 取字典序最小，产物才稳定）
-    const representativeIds = new Set();
+    // 2a) 每个「line + 容量档」挑一颗代表型号 → ioc/minimal（14 份，CPN 取字典序最小，产物才稳定）
     const representativeOf = new Map(); // "line:group" → { cpn, facts }
     for (const entry of resolved) {
         const key = entry.family.line + ":" + entry.group;
@@ -659,27 +632,12 @@ async function run(options) {
     }
     for (const [key, entry] of [...representativeOf.entries()].sort((a, b) => compareCodepoint(a[0], b[0]))) {
         const { facts } = entry;
-        representativeIds.add(facts.deviceId);
         add(
             "ioc/minimal/" + facts.deviceId + ".ioc",
             HAL.renderIoc(IOC_TEMPLATE, facts),
             "renderIoc(dsh-stm32 templates/scaffold/demo.ioc, " + facts.mcu + ")",
             "core",
         );
-        const ldText = HAL.renderLinkerScript(LD_TEMPLATE, facts);
-        add("ld/f1/" + facts.linkerScript, ldText, "renderLinkerScript(templates/scaffold/STM32F103XX_FLASH.ld, " + facts.mcu + ")", "core");
-        // 渲染出来的 .ld 再解析回来，逐项对账：MEMORY 必须同时等于 db 的 Flash 与固件包该档的 RAM。
-        const regions = parseLinkerMemory(ldText);
-        for (const expected of memoryRegions(facts.flashBytes, facts.ramBytes)) {
-            const actual = regions.find((region) => region.name === expected.name);
-            if (actual === undefined || actual.sizeBytes !== expected.sizeBytes || actual.origin !== expected.origin) {
-                fail(
-                    facts.deviceId + " 的 .ld MEMORY 里 " + expected.name + "=" +
-                    (actual === undefined ? "（缺）" : actual.origin + "/" + actual.sizeBytes) +
-                    "，但 db / 固件包写 " + expected.origin + "/" + expected.sizeBytes + "（" + key + "）",
-                );
-            }
-        }
     }
 
     // 2b) F1 的全部 CPN → chips.json
@@ -710,7 +668,7 @@ async function run(options) {
             notes: [
                 "生成物，不要手改：改数据跑 node scripts/assets/build-assets.mjs（--check 只校验不写盘）。",
                 "只写 db 与固件包能算出来的 9 个字段：启动文件 / 设备宏 / 设备头 / 链接脚本名由插件按 line+group 现算（规则见 dsh-stm32 src/data/device-facts.ts 的 namingFrom）。",
-                "覆盖范围：F1 的全部 CPN —— CubeMX db/mcu 的 58 个分组按容量字母范围展开（一个 XML 可能含 RCT6/RDT6/RET6 三颗），再并上 14 个代表型号（每个容量档一颗，ioc/minimal 与 ld/f1 就是这 14 份）；展开不出来或 RAM 没权威来源的型号见 manifest.json 的 skipped。",
+                "覆盖范围：F1 的全部 CPN —— CubeMX db/mcu 的 58 个分组按容量字母范围展开（一个 XML 可能含 RCT6/RDT6/RET6 三颗），再并上 14 个代表型号（每个容量档一颗，ioc/minimal 就是这 14 份）；展开不出来或 RAM 没权威来源的型号见 manifest.json 的 skipped。",
                 "flashBytes / ramBytes 是字节数（不是 KiB）；pinCount 是封装总引脚数（HAL 的 pinCount），不是可用 IO 数。",
                 "flashBytes 取自 db 的 <Flash>（按分组内容量字母顺序），ramBytes 取自固件包该容量档官方 .ld 的 MEMORY；分组里最小的容量字母取 db 的 <Ram>（官方 .ld 给的是分组最大字母的值，直接套会高估 4/6 档）。",
                 "mcuName 是写进 .ioc 的 Mcu.Name（CubeMX 的分组名，例如 STM32F103C(8-B)Tx），不一定等于 deviceId。",
@@ -792,79 +750,19 @@ async function run(options) {
     const explicitSvd = explicitSvdFiles(options);
     const svdLines = [];
     const svdTotals = { peripherals: 0, registers: 0, fields: 0 };
-    // SVD 的原始文件是 ST 的 EULA（cmsis-svd-data 的 data/STMicro/License.html），再分发授权不明确，
-    // 所以只放进 full：默认的 core 下载不含它；要做寄存器视图的人再显式拉 full。
+    // SVD 的原始文件是 ST 的 EULA；这里只输出编译后的寄存器事实，原始 SVD 不入库。
     for (const line of SVD_LINES) {
         const entry = await resolveSvdLine(line, explicitSvd, options);
         add(
             "device/f1/svd/" + line + ".json",
             entry.text,
             "ST SVD " + svdFileName(line) + " → 精简事实表（见文件内 source 字段）",
-            "full",
+            "core",
         );
         svdLines.push({ line, path: "device/f1/svd/" + line + ".json", counts: entry.counts, source: entry.source });
         svdTotals.peripherals += entry.counts.peripherals;
         svdTotals.registers += entry.counts.registers;
         svdTotals.fields += entry.counts.fields;
-    }
-
-    // 4) startup 与设备头：从本机 CubeMX 固件包复制（离线兜底：没有 CubeMX 也能编译）
-    const firmwareRoot = firmwareRootOf(options);
-    const cmsisRoot = join(firmwareRoot, FIRMWARE_CMSIS_DIR);
-    if (!existsSync(cmsisRoot)) {
-        fail(
-            "找不到本机 CubeMX 固件包的 CMSIS 目录：" + slashed(cmsisRoot) +
-            "（用 --firmware 指到 STM32Cube_FW_F1_Vx.y.z 根目录，或用环境变量 STM32CUBE_FW_F1_ROOT）",
-        );
-    }
-    const firmwareVersion = firmwareVersionOf(firmwareRoot);
-    const startupDir = join(cmsisRoot, FIRMWARE_STARTUP_SUBDIR);
-    const headerDir = join(cmsisRoot, FIRMWARE_HEADER_SUBDIR);
-    for (const [dir, what] of [[startupDir, "启动文件"], [headerDir, "设备头"]]) {
-        if (!existsSync(dir)) fail("固件包结构不对：缺 " + slashed(dir) + "（" + what + "目录）");
-    }
-    const startupNames = readdirSync(startupDir).filter((name) => /^startup_stm32f1\w*\.s$/u.test(name)).sort();
-    const headerNames = readdirSync(headerDir).filter((name) => /^[\w.-]+\.h$/u.test(name)).sort();
-    if (startupNames.length !== STARTUP_COUNT) {
-        fail(
-            "固件包里的 startup 有 " + startupNames.length + " 个，期望 " + STARTUP_COUNT + " 个：" + startupNames.join("、") +
-            "（ST 换了新版本就先确认是多了还是少了，再改 STARTUP_COUNT）",
-        );
-    }
-    if (headerNames.length !== HEADER_COUNT) {
-        fail(
-            "固件包里的设备头有 " + headerNames.length + " 个，期望 " + HEADER_COUNT + " 个：" + headerNames.join("、") +
-            "（ST 换了新版本就先确认是多了还是少了，再改 HEADER_COUNT）",
-        );
-    }
-    for (const name of startupNames) {
-        add(
-            "startup/f1/" + name,
-            readFileSync(join(startupDir, name)),
-            firmwareSource("startup", FIRMWARE_STARTUP_SUBDIR + "/" + name, firmwareVersion),
-            "full",
-        );
-    }
-    for (const name of headerNames) {
-        add(
-            "headers/f1/" + name,
-            readFileSync(join(headerDir, name)),
-            firmwareSource("header", FIRMWARE_HEADER_SUBDIR + "/" + name, firmwareVersion),
-            "full",
-        );
-    }
-    // 交叉校验：每颗芯片现算出来的启动文件与设备头，必须都在刚复制的这批文件里。
-    // 链接脚本只有 14 个代表型号那份（ld/f1 按容量档发布），别的 CPN 由插件建工程时现渲染 <DeviceId>_FLASH.ld。
-    for (const [cpn, facts] of namedByCpn) {
-        for (const [rel, what] of [
-            ["startup/f1/" + facts.startup, "启动文件"],
-            ["headers/f1/" + facts.deviceHeader, "设备头"],
-        ]) {
-            if (!outputs.has(rel)) fail(cpn + " 指名的" + what + " " + rel + " 不在固件包里（" + FIRMWARE_CMSIS_DIR + "）");
-        }
-        if (representativeIds.has(facts.deviceId) && !outputs.has("ld/f1/" + facts.linkerScript)) {
-            fail(cpn + " 指名的链接脚本 ld/f1/" + facts.linkerScript + " 没生成");
-        }
     }
 
     // 7) manifest v2：profiles 分层 + 每个文件带 profile；不写时间戳与本机路径，保证幂等
@@ -882,13 +780,10 @@ async function run(options) {
     const counts = {
         device: files.filter((entry) => entry.path.startsWith("device/")).length,
         ioc: files.filter((entry) => entry.path.startsWith("ioc/")).length,
-        ld: files.filter((entry) => entry.path.startsWith("ld/")).length,
         svd: files.filter((entry) => entry.path.startsWith("device/f1/svd/")).length,
-        startup: files.filter((entry) => entry.path.startsWith("startup/")).length,
-        headers: files.filter((entry) => entry.path.startsWith("headers/")).length,
     };
-    // full 的 glob 是 core 的超集，所以「full 文件数」就是全部资产数；两者都写进 manifest，消费方不用自己算。
-    const profileCounts = { core: files.filter((entry) => entry.profile === "core").length, full: files.length };
+    // full 是旧调用方的兼容别名，和 core 指向同一批派生事实与工程模板。
+    const profileCounts = { core: files.length, full: files.length };
     const manifest = {
         name: "dsh-stm32-assets",
         version: version.version,
@@ -919,20 +814,6 @@ async function run(options) {
                 },
                 lines: svdLines,
             },
-        },
-        startup: {
-            dir: "startup/f1/",
-            count: counts.startup,
-            package: "STM32Cube_FW_F1_V" + firmwareVersion,
-            license: FIRMWARE_LICENSE + "（CMSIS Device 部分，Copyright ARM Limited - STMicroelectronics）",
-            source: "ST 官方固件包 " + FIRMWARE_CMSIS_DIR + "/" + FIRMWARE_STARTUP_SUBDIR + "/startup_*.s",
-        },
-        headers: {
-            dir: "headers/f1/",
-            count: counts.headers,
-            package: "STM32Cube_FW_F1_V" + firmwareVersion,
-            license: FIRMWARE_LICENSE + "（CMSIS Device 部分，Copyright ARM Limited - STMicroelectronics）",
-            source: "ST 官方固件包 " + FIRMWARE_CMSIS_DIR + "/" + FIRMWARE_HEADER_SUBDIR + "/*.h",
         },
         skipped,
         files,
@@ -996,8 +877,7 @@ async function run(options) {
         svdTotals.registers + " 寄存器 / " + svdTotals.fields + " 位域）",
     );
     console.log(
-        "ioc/minimal：" + counts.ioc + " 个；ld/f1：" + counts.ld + " 个；svd：" + counts.svd + " 条；" +
-        "startup/f1：" + counts.startup + " 个；headers/f1：" + counts.headers + " 个"
+        "ioc：" + counts.ioc + " 个；svd：" + counts.svd + " 条；不复制原始 CMSIS 设备头、启动文件或链接脚本"
     );
     if (skipped.length > 0) {
         console.log("跳过 " + skipped.length + " 个型号（写进 manifest.skipped，带原因）：");

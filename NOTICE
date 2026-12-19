@@ -8,32 +8,21 @@ LICENSE file for the full text.
 Bundled third-party material
 --------------------------------------------------------------------------
 
-This package redistributes the following files under assets/ together with
-their original license headers. They are not covered by this project's
-Apache-2.0 grant; each keeps the license stated in its own file header.
+This package does not ship CMSIS device headers, startup files, or generated
+linker scripts. The register and HAL routes fetch or generate those files per
+project; the register route writes downloaded CMSIS material separately to the
+user's cache with its upstream notices. The files below remain in the package:
 
-1. CMSIS device headers (assets/headers/<family>/*.h)
-   Copyright (c) 2017-2021 STMicroelectronics. All rights reserved.
-   License: Apache License 2.0 (see the header comment in each file)
-   Source: STM32Cube firmware packages (Drivers/CMSIS/Device/ST/STM32xx).
+1. STM32CubeMX-generated libc support sources
+   templates/scaffold/Core/Src/syscalls.c
+   templates/scaffold/Core/Src/sysmem.c
+   Copyright (c) 2020-2025 STMicroelectronics. All rights reserved.
+   License: as stated in each file header; the header refers to the LICENSE
+   file in the root of the upstream STM32Cube software component and provides
+   the file AS-IS when that LICENSE is not included. These files are copied
+   unchanged as project scaffold templates, not linked into this plugin.
 
-2. Device startup files (assets/startup/<family>/startup_*.s)
-   Copyright (c) 2017-2021 STMicroelectronics. All rights reserved.
-   License: Apache License 2.0 (see the header comment in each file)
-   Source: STM32Cube firmware packages.
-
-3. Linker scripts (assets/ld/<family>/*.ld)
-   Copyright STMicroelectronics / STM32CubeMX.
-   License: Apache License 2.0 with the ST "ultimate liability" disclaimer
-   retained in each file.
-   Source: STM32CubeMX generated projects.
-
-4. SVD device descriptions, where present (assets/device/<family>/svd/*.svd)
-   Copyright (c) 2010-2024 Arm Limited and STMicroelectronics.
-   License: Apache License 2.0 (CMSIS-SVD schema material).
-   Source: CMSIS-SVD / STM32CubeMX device database exports.
-
-5. OpenOCD target configurations (templates/openocd/stm32c0x.cfg,
+2. OpenOCD target configurations (templates/openocd/stm32c0x.cfg,
    templates/openocd/stm32u0x.cfg)
    Copyright (c) 2005-2024 OpenOCD contributors.
    License: GNU GPL v2 or later (SPDX: GPL-2.0-or-later), as stated in each
@@ -43,15 +32,15 @@ Apache-2.0 grant; each keeps the license stated in its own file header.
    plugin.
 
 --------------------------------------------------------------------------
-Derived factual data (no files copied)
+Derived factual data and project templates
 --------------------------------------------------------------------------
 
-assets/device/<family>/chips.json, assets/ioc/, assets/templates/ and
-lib/data/ are generated fact tables extracted from the locally installed
-STM32CubeMX device database (position, pin names, alternate functions,
-package, clock limits) and from the public STM32 reference manuals. They
-contain facts, not copied source files; regeneration instructions live in
-scripts/build-assets.mjs.
+assets/device/<family>/chips.json, assets/device/f1/svd/*.json, assets/ioc/
+and the generated tables under lib/data/ are derived fact data extracted with
+the scripts under scripts/assets/ from locally installed CubeMX databases,
+public reference manuals and ST SVD files. assets/ only keeps this derived
+data and ioc templates; raw CMSIS headers, startup assembly files and linker
+scripts are not redistributed in the npm package.
 
 --------------------------------------------------------------------------
 Interoperating software (not redistributed)
@@ -82,4 +71,6 @@ Design references (no code copied)
 Codicons (https://github.com/microsoft/vscode-codicons)
 Copyright (c) Microsoft Corporation.
 Licensed under the Creative Commons Attribution 4.0 International License (CC-BY-4.0).
-Only the icon font (codicon.ttf) and its stylesheet are redistributed, unmodified.
+Only the icon font (codicon.ttf) and its stylesheet are redistributed. The
+stylesheet removes the upstream @font-face rule so the plugin can register the
+font at runtime; the font file itself is unmodified.

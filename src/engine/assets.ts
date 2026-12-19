@@ -93,7 +93,7 @@ export interface AssetsManifest {
   name: string;
   version: string;
   schema: number;
-  /** profile → glob 列表（core = device/ioc/ld；full = core + startup/headers，SVD 也在 full）。 */
+  /** profile → glob 列表（core / full 均只含随包的派生事实与 ioc 模板；full 为兼容别名）。 */
   profiles: Record<string, string[]>;
   files: AssetsManifestFile[];
   skipped: string[];
@@ -530,7 +530,7 @@ export function readLocalManifest(env: NodeJS.ProcessEnv = process.env, version?
 export type EnsureAssetsStatus = "cache" | "refreshed" | "missing";
 
 export interface EnsureAssetsOptions {
-  /** 要检查哪个 profile（默认 core：设备事实 + ioc 模板 + 链接脚本）。 */
+  /** 要检查哪个 profile（默认 core：设备事实 + ioc 模板）。 */
   profile?: string;
   env?: NodeJS.ProcessEnv;
   /** 已废弃：资源内置后不再下载；保留签名只为不惊动调用方。 */

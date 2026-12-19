@@ -7,7 +7,7 @@
   "notes": [
     "生成物，不要手改：改数据跑 node scripts/build-assets.mjs（--check 只校验不写盘）。",
     "只写 db 与固件包能算出来的 9 个字段：启动文件 / 设备宏 / 设备头 / 链接脚本名由插件按 line+group 现算（规则见 dsh-stm32 src/data/device-facts.ts 的 namingFrom）。",
-    "覆盖范围：F1 的全部 CPN —— CubeMX db/mcu 的 58 个分组按容量字母范围展开（一个 XML 可能含 RCT6/RDT6/RET6 三颗），再并上 14 个代表型号（每个容量档一颗，ioc/minimal 与 ld/f1 就是这 14 份）；展开不出来或 RAM 没权威来源的型号见 manifest.json 的 skipped。",
+    "覆盖范围：F1 的全部 CPN —— CubeMX db/mcu 的 58 个分组按容量字母范围展开（一个 XML 可能含 RCT6/RDT6/RET6 三颗），再并上 14 个代表型号（每个容量档一颗，ioc/minimal 就是这 14 份）；展开不出来或 RAM 没权威来源的型号见 manifest.json 的 skipped。",
     "flashBytes / ramBytes 是字节数（不是 KiB）；pinCount 是封装总引脚数（HAL 的 pinCount），不是可用 IO 数。",
     "flashBytes 取自 db 的 <Flash>（按分组内容量字母顺序），ramBytes 取自固件包该容量档官方 .ld 的 MEMORY；分组里最小的容量字母取 db 的 <Ram>（官方 .ld 给的是分组最大字母的值，直接套会高估 4/6 档）。",
     "mcuName 是写进 .ioc 的 Mcu.Name（CubeMX 的分组名，例如 STM32F103C(8-B)Tx），不一定等于 deviceId。"

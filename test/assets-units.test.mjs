@@ -79,17 +79,13 @@ function reportProblems(label, schema, value) {
 
 /* ------------------------------ 夹具 ------------------------------ */
 
-const CORE_GLOBS = ["device/**", "ioc/**", "ld/**"];
-const FULL_GLOBS = [...CORE_GLOBS, "startup/**", "headers/**"];
+const CORE_GLOBS = ["device/**", "ioc/**"];
+const FULL_GLOBS = [...CORE_GLOBS];
 const CORPUS = [
   { path: "device/f1/chips.json", body: '{"chips":[{"cpn":"STM32F103C8T6","flashBytes":65536,"ramBytes":20480}]}\n' },
   { path: "device/f1/svd/103.json", body: '{"peripherals":[]}\n' },
   { path: "ioc/minimal/STM32F103C8Tx.ioc", body: "Mcu.CPN=STM32F103C8T6\n" },
-  { path: "ld/f1/STM32F103C8Tx_FLASH.ld", body: "MEMORY { FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 64K }\n" },
-  { path: "headers/f1/stm32f1xx.h", body: "#ifndef __STM32F1XX_H\n#endif\n" },
-  { path: "startup/f1/startup_stm32f103xb.s", body: ".syntax unified\n_estack: .word 0\n" },
 ];
-const CORE_COUNT = CORPUS.filter((file) => !file.path.startsWith("headers/") && !file.path.startsWith("startup/")).length;
 
 function makeManifest({ version = "2026.11.09-1", files = CORPUS } = {}) {
   const entries = files.map((file) => ({
@@ -97,7 +93,7 @@ function makeManifest({ version = "2026.11.09-1", files = CORPUS } = {}) {
     bytes: Buffer.byteLength(file.body),
     sha256: sha256Hex(Buffer.from(file.body)),
     source: "test",
-    profile: file.path.startsWith("headers/") || file.path.startsWith("startup/") ? "full" : "core",
+    profile: "core",
   }));
   return { name: "dsh-stm32-assets", version, schema: 2, profiles: { core: CORE_GLOBS, full: FULL_GLOBS }, files: entries, skipped: [] };
 }
@@ -175,23 +171,30 @@ test("assetsRootInfo：默认指向插件内置 assets/，DSH_STM32_ASSETS 仍�
   assert.match(override.root, /some-assets/u);
 });
 
-test("真实内置 manifest：v2、core 与 full 分层、21 族事实都在", () => {
+test("真实内置 manifest：v2、21 族事实都在，且不预置 F1 原始固件资产", () => {
   const root = bundledAssetsRoot();
   const parsed = parseManifest(readFileSync(join(root, "manifest.json"), "utf8"));
   assert.equal(parsed.error, "");
   const manifest = parsed.manifest;
   assert.ok(manifest);
   assert.equal(manifest.schema, 2);
-  assert.ok(manifest.files.length >= 100, "内置文件数应 >= 100，实际 " + String(manifest.files.length));
+  assert.equal(manifest.files.length, 61, "内置只保留 27 个 device 事实 + 34 个 ioc 模板");
   const core = profileFiles(manifest, "core");
   const full = profileFiles(manifest, "full");
-  assert.equal(core.length, 75, "core 应含 75 个文件（device 27 + ioc 34 + ld 14）");
-  assert.equal(full.length, 105, "full 应含 105 个文件");
-  assert.ok(full.length > core.length);
+  assert.equal(core.length, 61, "core 应含 61 个文件（device 27 + ioc 34）");
+  assert.equal(full.length, 61, "full 保留为兼容别名，不再包含额外固件文件");
+  assert.deepEqual(manifest.profileCounts, { core: 61, full: 61 });
+  assert.equal(manifest.counts.ld, undefined);
+  assert.equal(manifest.counts.startup, undefined);
+  assert.equal(manifest.counts.headers, undefined);
+  assert.equal(manifest.startup, undefined);
+  assert.equal(manifest.headers, undefined);
   assert.ok(core.some((file) => file.path === "device/f1/chips.json"));
-  assert.ok(full.some((file) => file.path === "headers/f1/stm32f1xx.h"));
-  assert.ok(!core.some((file) => file.path.startsWith("headers/")), "headers 只在 full");
-  assert.ok(!core.some((file) => file.path.startsWith("startup/")), "startup 只在 full");
+  assert.ok(manifest.files.every((file) => file.profile === "core"));
+  for (const legacy of ["headers/", "startup/", "ld/"]) {
+    assert.ok(!manifest.files.some((file) => file.path.startsWith(legacy)), legacy + " 不应再预置");
+    assert.ok(!existsSync(join(root, legacy)), legacy + " 目录不应随包存在");
+  }
   const missing = manifest.files.filter((file) => !existsSync(join(root, ...file.path.split("/"))));
   assert.deepEqual(missing.map((file) => file.path), [], "manifest 里每个文件都应真的在 assets/ 里");
 });
@@ -270,7 +273,7 @@ test("ensureAssets：内置真实资源 ok/cache/bundled；缺 chips.json 时 mi
   }
 });
 
-test("resolveAssetFile：core 能取 device/，full-only 文件在 core 里被拒，缺文件点名", () => {
+test("resolveAssetFile：core / full 能取内置事实与模板，清单外路径被拒，缺文件点名", () => {
   const root = tempRoot();
   try {
     writeFlat(root);
@@ -279,15 +282,16 @@ test("resolveAssetFile：core 能取 device/，full-only 文件在 core 里被�
     assert.equal(chips.ok, true, chips.error);
     assert.ok(chips.path.endsWith(join("device", "f1", "chips.json")));
 
-    const header = resolveAssetFile("core", "headers/f1/stm32f1xx.h", env);
-    assert.equal(header.ok, false);
-    assert.match(header.error, /profile=full/u);
+    const ioc = resolveAssetFile("full", "ioc/minimal/STM32F103C8Tx.ioc", env);
+    assert.equal(ioc.ok, true, ioc.error);
+    for (const legacy of ["headers/f1/stm32f1xx.h", "startup/f1/startup_stm32f103xb.s", "ld/f1/STM32F103C8Tx_FLASH.ld"]) {
+      const excluded = resolveAssetFile("full", legacy, env);
+      assert.equal(excluded.ok, false, legacy + " 不应在内置清单中");
+      assert.match(excluded.error, /资源清单里没有这个文件/u);
+    }
 
-    const full = resolveAssetFile("full", "headers/f1/stm32f1xx.h", env);
-    assert.equal(full.ok, true, full.error);
-
-    rmSync(join(root, "headers/f1/stm32f1xx.h"), { force: true });
-    const gone = resolveAssetFile("full", "headers/f1/stm32f1xx.h", env);
+    rmSync(join(root, "device", "f1", "svd", "103.json"), { force: true });
+    const gone = resolveAssetFile("core", "device/f1/svd/103.json", env);
     assert.equal(gone.ok, false);
     assert.match(gone.error, /本地缺这个文件/u);
   } finally {

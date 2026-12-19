@@ -92,7 +92,7 @@ Read-only checks: toolchain completeness, leftover openocd / gdb processes holdi
 
 ### Bundled assets
 
-The mapping from part number to startup file, device macro and Flash / RAM size ships with the plugin, together with `.ioc` templates, linker scripts and register tables. Everything works offline after installation; no resource download is involved. `stm32_assets verify` checks integrity and points to a reinstall when files are missing.
+The plugin bundles only derived facts and project templates: the mapping from part number to startup filename, device macro and Flash / RAM size, `.ioc` templates, and condensed F1 SVD register facts. It does **not** bundle CMSIS device headers, startup files or raw linker scripts for any family. Like every other family, the register route downloads the files it needs by part on first use into the user cache, verifies them with sha256, and reuses that cache afterwards; the HAL route takes project files from the locally installed CubeMX firmware package. `stm32_assets verify` checks the bundled facts manifest and points to a reinstall when files are missing.
 
 ### Install from source
 
@@ -501,8 +501,11 @@ Thanks also to the upstream projects this plugin depends on or follows:
 
 [Apache License 2.0](LICENSE).
 
-The ST and Arm material redistributed under `assets/` (headers, startup files, linker scripts, SVD
-descriptions) keeps the license stated in each file header and is not covered by this project's
-Apache-2.0 grant. `templates/openocd/stm32c0x.cfg` and `stm32u0x.cfg` are modified copies of
+`assets/` redistributes only derived device facts and `.ioc` templates, not vendor CMSIS source
+files. Device headers and startup files downloaded on demand by the register route live in the
+user cache with their upstream notices; the linker script is rendered per part from the generic
+plugin template. `templates/scaffold/Core/Src/syscalls.c` and `sysmem.c` are STM32CubeMX-generated
+templates that retain the license notices in their headers. `templates/openocd/stm32c0x.cfg` and
+`stm32u0x.cfg` are modified copies of
 upstream OpenOCD files (GPL-2.0-or-later), shipped as configuration data and loaded by the user's own
 OpenOCD process. See [NOTICE](NOTICE) for the full attributions.
