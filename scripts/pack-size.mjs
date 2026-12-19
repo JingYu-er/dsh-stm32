@@ -3,9 +3,8 @@
  * 包体护栏：npm 包必须保持轻量。
  *
  * 规则（docs/development-notes.md 的「随包 / 进仓库 / 现造」三分法）：
- *   - tarball ≤ 4 MB —— 派生事实由运行时从官方上游现算，SVD 从上游原始 XML 现场解析，
-     逐族 .ioc 由本机 CubeMX 现场生成；包内不发布任何 assets 快照。超出上限说明混进了数据、
-     固件包、架构图或 RM 这类不该随包的东西。
+ *   - tarball ≤ 4 MB —— 事实/SVD 由运行时从官方上游现算，.ioc 模板是人工维护在仓库的
+     小体积源码资产；包内只发布 assets/ioc。超出上限说明混进了设备事实、固件包、架构图或 RM。
  *   - templates/** 里的**运行时资产** ≤ 40 KB —— 这里只算工具真的会读进内存用的文件
  *     （.ioc / .xml / .ld / .json / .cfg / .svd / .csv）。Markdown 文档和 C/CMake 源码不算资产：
  *     前者是给人读的，后者是模板工程的一部分，二者都靠 tarball 上限兜住。单文件再过一道 24 KB。
@@ -35,7 +34,7 @@ const FORBIDDEN = /\.(png|jpe?g|gif|webp|bmp|pdf|html?|zip|7z|exe|dll)$/i;
 const REQUIRED = [
   "README.md", "README_EN.md", "LICENSE", "NOTICE", "cordis.patch.yml", "docs/reading-guide.md",
   "lib/engine/derive-device-facts.js",
-  "lib/engine/ioc-template.js",
+  "assets/ioc/family/F4.ioc",
   "scripts/assets/svd-f1.mjs",
 ];
 
@@ -90,8 +89,8 @@ for (const need of REQUIRED) {
   if (!files.some((f) => f.path === need)) problems.push("包里缺必需文件：" + need);
 }
 for (const f of files) {
-  if (f.path.startsWith("assets/")) {
-    problems.push("包内不许发布派生资产快照：" + f.path + "（" + kb(Number(f.size ?? 0)) + "）；运行时从官方上游派生或由本机 CubeMX 生成");
+  if (f.path.startsWith("assets/") && !f.path.startsWith("assets/ioc/")) {
+    problems.push("包内只允许发布仓库保存的 .ioc 模板（assets/ioc），不许发布派生事实/SVD 快照：" + f.path + "（" + kb(Number(f.size ?? 0)) + "）");
   }
 }
 const biggest = [...files].sort((a, b) => Number(b.size ?? 0) - Number(a.size ?? 0)).slice(0, 5);

@@ -1,11 +1,10 @@
 /**
- * 运行期从上游公开数据现算插件需要的事实与模板，并写入本机缓存。
+ * 运行期从官方上游现场派生设备事实与 F1 SVD 精简表，并写入本机缓存。
  *
- * 插件仓库不维护 chips.json、SVD 精简表或逐族 .ioc 模板：
+ * 插件仓库不发布或维护 chips.json、SVD 精简表快照；.ioc 族模板作为源码模板保留在仓库：
  *   · 芯片事实 = ST 官方 STM32_open_pin_data 的 MCU XML + 官方 cmsis-device-<族> 文件清单；
  *   · F1 逐档 RAM = 官方 cmsis-device-f1 的链接脚本；
  *   · F1 SVD = cmsis-svd-data 上游的 ST 原始 SVD，在本机解析为运行时 JSON；
- *   · .ioc 族模板 = 用本机安装的 STM32CubeMX 对实际请求芯片现场生成。
  *
  * 联网结果落在 <DSH_STM32_CACHE>/upstream/。默认 24 小时自动刷新；抓取失败可继续用旧缓存。
  * DSH_STM32_OFFLINE=1 / download=false 只读缓存。DSH_STM32_ASSETS 非空仅保留为离线测试夹具入口。
@@ -41,8 +40,6 @@ export interface DataAssetRequest {
   refresh?: boolean;
   timeoutMs?: number;
   onProgress?: (text: string) => void;
-  mcu?: string;
-  cubeMxRoots?: readonly string[];
 }
 
 export interface DataAssetResult {
@@ -523,15 +520,10 @@ export async function ensureDataAsset(rel: string, request: DataAssetRequest = {
   if (matched !== null) return ensureDeviceFactsFor(matched[1] ?? "", request);
   matched = /^device\/f1\/svd\/(\d+)\.json$/iu.exec(normalized);
   if (matched !== null) return ensureSvdForLine(matched[1] ?? "", request);
-  matched = /^ioc\/family\/(.+)\.ioc$/iu.exec(normalized);
-  if (matched !== null) {
-    const { ensureIocFamily } = await import("./ioc-template.js");
-    return ensureIocFamily(matched[1] ?? "", request);
-  }
   return { ok: false, path: "", cacheHit: false, bytes: 0, url: "", error: "not-derived", attempts: [], message: "这个派生文件不再由外部资产目录提供：" + normalized };
 }
 
-/** 通用工具入口预取：只补设备事实；SVD 仅给真正会读它的工具。.ioc 在 HAL 创建前由 CubeMX 现场生成。 */
+/** 通用工具入口预取：只补设备事实；SVD 仅给真正会读它的工具。.ioc 族模板随插件仓库保存，不走网络。 */
 export async function prefetchDataAssetsForTool(toolName: string, args: unknown, request: DataAssetRequest = {}): Promise<DataAssetResult[]> {
   const env = request.env ?? process.env;
   if (usesLegacyAssetOverride(env)) return [];

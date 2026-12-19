@@ -1,8 +1,9 @@
 /**
  * stm32_assets —— 查看 / 校验 / 清理运行期从上游现场生成的派生缓存。
  *
- * 插件不再维护派生资产目录：chips.json 来自 ST 官方开放引脚数据与官方 CMSIS 仓，
- * F1 SVD 由上游 ST 原始 SVD 现场解析，逐族 .ioc 由本机 CubeMX 现场生成。
+ * 插件不再发布事实/SVD 快照：chips.json 来自 ST 官方开放引脚数据与官方 CMSIS 仓，
+ * F1 SVD 由上游 ST 原始 SVD 现场解析。非 F1 HAL 的 .ioc 模板保存在仓库 assets/ioc，
+ * 是随包源码，不属于运行期派生缓存，本工具不列出也不清理它。
  * 本工具不替代这些上游：fetch 显式触发某族事实生成；缓存默认 24 小时自动刷新。
  */
 
@@ -73,8 +74,8 @@ export function registerAssets(ctx: DshContext, options: AssetsToolOptions = {})
   ctx.tools.register({
     name: ASSETS_TOOL,
     description:
-      "查看 / 校验 / 清理运行期现场派生的 STM32 缓存。插件不发布也不维护 chips.json、SVD 精简表或逐族 .ioc 模板："
-      + "设备事实首次使用时从 ST 官方开放引脚数据与官方 CMSIS 仓现算；F1 SVD 从上游 ST 原始 SVD 现解析；非 F1 HAL 的 .ioc 用本机 STM32CubeMX 现场生成。"
+      "查看 / 校验 / 清理运行期现场派生的 STM32 事实与 SVD 缓存。插件不发布或维护 chips.json 与 SVD 精简表快照："
+      + "设备事实首次使用时从 ST 官方开放引脚数据与官方 CMSIS 仓现算；F1 SVD 从上游 ST 原始 SVD 现解析。.ioc 族模板保存在仓库 assets/ioc 并随包发布，不在此缓存。"
       + "缓存位于 DSH_STM32_CACHE/upstream，默认 24 小时自动刷新，失败可沿用旧缓存。"
       + "action=list/verify 查看已生成缓存（尚未用到不算损坏）；prune 清空派生缓存；fetch 显式生成某族/型号的芯片事实。",
     parameters: {
@@ -107,7 +108,7 @@ export function registerAssets(ctx: DshContext, options: AssetsToolOptions = {})
       const env = options.env ?? process.env;
       const profile = (args.profile ?? "core").trim().toLowerCase();
       const base = (): AssetsValue => ({
-        action, ok: false, root: dataAssetCacheRoot(env), origin: "ST 官方/CMSIS 上游现场派生或本机 CubeMX 生成；非下载的静态资产包",
+        action, ok: false, root: dataAssetCacheRoot(env), origin: "ST 官方开放引脚数据 / 官方 CMSIS 仓 / 上游 CMSIS-SVD 现场派生；非下载的静态资产包",
         version: "upstream", profile, source: usesLegacyAssetOverride(env) ? "legacy fixture override（DSH_STM32_ASSETS）" : "runtime upstream derivation",
         fileCount: 0, totalBytes: 0, files: [], versions: [], attempts: [], offlineFallback: "", message: "",
       });
@@ -116,7 +117,7 @@ export function registerAssets(ctx: DshContext, options: AssetsToolOptions = {})
       if (action === "prune") {
         if (usesLegacyAssetOverride(env)) return { ...base(), ok: true, message: "当前使用离线夹具根，不清理 DSH_STM32_ASSETS。" };
         const pruned = pruneDerivedAssets(env);
-        return { ...base(), ok: true, message: pruned.removed === 0 ? "派生缓存本来就是空的。" : "已清空 upstream 派生缓存（顶层 " + String(pruned.removed) + " 项）；下次使用会重新从官方上游或本机 CubeMX 生成。" };
+        return { ...base(), ok: true, message: pruned.removed === 0 ? "派生缓存本来就是空的。" : "已清空 upstream 派生缓存（顶层 " + String(pruned.removed) + " 项）；下次使用会重新从官方上游现场派生。仓库 .ioc 模板不受影响。" };
       }
       if (action === "fetch") {
         const families = familiesInRequest({ ...(args as Record<string, unknown>) });

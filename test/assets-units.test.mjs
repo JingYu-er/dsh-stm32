@@ -360,7 +360,7 @@ test("工具 list：运行期派生缓存初始为空，尚未使用的族不算
     const value = await runTool(LAZY_ENV(cache), { action: "list" });
     assert.equal(value.ok, true, value.message);
     assert.equal(value.source, "runtime upstream derivation");
-    assert.match(value.origin, /ST 官方\/CMSIS 上游现场派生/u);
+    assert.match(value.origin, /ST 官方开放引脚数据.*官方 CMSIS 仓.*CMSIS-SVD.*现场派生/u);
     assert.equal(value.version, "upstream");
     assert.equal(value.fileCount, 0);
     assert.equal(value.files.length, 0);

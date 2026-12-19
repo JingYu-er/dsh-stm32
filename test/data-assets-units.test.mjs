@@ -1,8 +1,8 @@
-// 运行期从官方上游派生事实/模板的离线单测。网络全部由假 fetch 提供；不下载真实大文件。
+// 运行期从官方上游派生事实/SVD 的离线单测。网络全部由假 fetch 提供；不下载真实大文件。
 // 生产默认不使用仓库 assets 夹具；DSH_STM32_ASSETS 仍可供其他离线历史单测显式使用。
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,11 +11,10 @@ import { test } from "node:test";
 import {
   OPEN_PIN_DATA_REPO, SVD_UPSTREAM_REPO, dataAssetCachePath, dataAssetCacheRoot, dataAssetMeta,
   dataAssetsState, deviceFactsRel, ensureDataAsset, ensureDeviceFactsFor, ensureSvdForLine, familiesInRequest,
-  prefetchDataAssetsForTool, pruneDerivedAssets, svdRelForLine, usesLegacyAssetOverride,
+  prefetchDataAssetsForTool, svdRelForLine, usesLegacyAssetOverride,
 } from "../lib/engine/data-assets.js";
 import { deriveFamilyChips } from "../lib/engine/derive-device-facts.js";
-import { ensureIocFamily } from "../lib/engine/ioc-template.js";
-import { readCacheIndex, sha256OfFile, upsertCacheEntry } from "../lib/engine/cache.js";
+import { sha256OfFile, upsertCacheEntry } from "../lib/engine/cache.js";
 import { loadDeviceFacts, loadFamilyDeviceFacts } from "../lib/data/device-facts.js";
 import { loadSvd } from "../lib/data/svd.js";
 import { assetsFamilyIocText } from "../lib/engine/scaffold.js";
@@ -182,7 +181,6 @@ test("离线/禁止联网：没有缓存明确失败且零请求；已有缓存�
     assert.equal((await ensureDeviceFactsFor("F4", { env: offline, fetchImpl: noNetwork })).error, "offline");
     assert.equal((await ensureSvdForLine("103", { env: offline, fetchImpl: noNetwork })).error, "offline");
     assert.equal((await ensureDeviceFactsFor("F4", { env, fetchImpl: noNetwork, download: false })).error, "offline");
-    assert.equal((await ensureIocFamily("F4", { env: offline, fetchImpl: noNetwork })).ok, false);
     assert.equal(calls, 0);
     const seed = JSON.stringify({ chips: [{ cpn: "X" }] });
     mkdirSync(dirname(dataAssetCachePath("device/f4/chips.json", env)), { recursive: true });
@@ -237,28 +235,18 @@ test("通用预取只补事实；只有 regs_read/ioc_plan 才补 SVD；不再�
   } finally { rmSync(cache, { recursive: true, force: true }); }
 });
 
-test("逐族 HAL .ioc 只由本机 CubeMX 生成到 upstream 缓存；不联网取模板；prune 清空派生目录", async () => {
-  const cache = tmp("ioc-cache");
-  const env = envFor(cache);
+test("HAL .ioc 族模板保存在仓库 assets/ioc，直接读取，不进入运行期派生缓存", () => {
+  const cache = tmp("bundled-ioc");
   try {
-    const noNetwork = async () => { throw new Error("不应联网"); };
-    const missing = await ensureIocFamily("F4", { env: { ...env, DSH_STM32_OFFLINE: "1" }, fetchImpl: noNetwork });
-    assert.equal(missing.ok, false);
-    assert.equal(missing.ok, false);
-    const ioc = "File.Version=6\nMcu.CPN=STM32F407VGT6\nMcu.Name=STM32F407V(E-G)Tx\nMcu.Package=LQFP100\nMcu.UserName=STM32F407VGTx\nProjectManager.DeviceId=STM32F407VGTx\nProjectManager.ProjectName=__PROJECT_NAME__\n";
-    const rel = "ioc/family/F4.ioc";
-    const target = dataAssetCachePath(rel, env);
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, ioc);
-    upsertCacheEntry({ id: "upstream:" + rel, kind: "data", family: "STM32F4", label: "t", root: dataAssetCacheRoot(env), createdAt: new Date().toISOString(), totalBytes: Buffer.byteLength(ioc), files: [{ path: rel, bytes: Buffer.byteLength(ioc), sha256: sha256OfFile(target), url: "cube-mx://unit-test" }], sources: ["cube-mx://unit-test"], license: "generated" }, env);
-    const hit = await ensureIocFamily("F4", { env, fetchImpl: noNetwork });
-    assert.equal(hit.ok, true, hit.message);
-    assert.equal(hit.cacheHit, true);
-    assert.equal(assetsFamilyIocText("F4", env), ioc);
-    assert.equal(readCacheIndex(env).index.entries[0].kind, "data");
-    const pruned = pruneDerivedAssets(env);
-    assert.equal(pruned.removed > 0, true);
-    assert.equal(existsSync(dataAssetCacheRoot(env)), false);
-    assert.equal(dataAssetsState(env).total, 0);
+    const env = envFor(cache);
+    const dir = join(REPO, "assets", "ioc", "family");
+    const names = readdirSync(dir).filter((name) => name.endsWith(".ioc")).sort();
+    assert.equal(names.length, 20);
+    assert.ok(names.includes("F4.ioc") && names.includes("WL.ioc"));
+    const f4 = assetsFamilyIocText("F4", env);
+    assert.match(f4 ?? "", /Mcu\.Family=STM32F4/u);
+    assert.match(f4 ?? "", /Mcu\.CPN=STM32F407/u);
+    assert.equal(assetsFamilyIocText("F1", env), null, "F1 走 templates/scaffold 的专用基础文件");
+    assert.equal(dataAssetsState(env).total, 0, "模板是仓库源码，不写 upstream/ioc 缓存或派生日志");
   } finally { rmSync(cache, { recursive: true, force: true }); }
 });

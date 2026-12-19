@@ -2,7 +2,7 @@
 
 > 页面命名统一：调试台中的原 Monitor 页面现称“画布”（活动标识 `canvas`，文件/接口/组件用 canvas）；下文历史里程碑保留当时的文字，后端 MonitorService 仍是采样引擎名称。
 
-> 最新资源交付口径（2026-12-19）：§85「assets/ 随包分发」与 §373「自建仓按需下载」均已被 §374 取代。自建数据仓已弃置；npm 包不发布任何 `assets/**` 快照，设备事实从 ST 官方开放引脚数据/官方 CMSIS 仓现场派生，F1 SVD 从上游原始 ST SVD 现场转换，非 F1 `.ioc` 由本机官方 CubeMX 生成并写入用户缓存。当前口径见 `docs/data-assets.md` 与 §374；旧快照已移到 `test/fixtures/upstream-derived`，只作离线测试比对。
+> 最新资源交付口径（2026-12-19）：§85「assets/ 随包分发」、§373「自建仓按需下载」被 §374 取代；随后用户确认 `.ioc` 模板可以保留在仓库，§375 恢复模板随仓库/包分发。自建数据仓已弃置；npm 包不发布设备事实或 SVD 快照，它们从 ST 官方开放引脚数据/官方 CMSIS 仓及上游原始 SVD 现场派生到运行期缓存。非 F1 HAL `.ioc` 族模板保存在 `assets/ioc/family` 并随 npm 包发布，建工程直接读取，不再运行时生成。当前口径见 `docs/data-assets.md` 与 §375；历史全量快照留在 `test/fixtures/upstream-derived`，只作离线测试比对。
 
 > 这是 0.1.0 发布前的开发记录：里程碑、宿主契约踩坑、19 个工具的实现细节、A1–A13 验收与宿主侧复验。
 > 面向使用者的说明已移到仓库根目录的 [README.md](../README.md)。
@@ -11547,3 +11547,12 @@ S420 把选区存成绝对 `quoteRange` 之后，还有三处状态没收干净�
 - **唯一运行入口**：重写 `src/engine/data-assets.ts` 为官方上游派生/缓存层，路径 `<DSH_STM32_CACHE>/upstream/...`，索引 `upstream:<逻辑路径>`（kind data），记录真实来源与 sha256，TTL 24 h；损坏重建，网络刷新失败沿用有效旧缓存；原 `ensureDataAsset` 仅保留兼容转发。`src/tools/assets.ts` 改为显示/验证/清理派生缓存；`device-facts/svd/project-create/tools doctor` 等当前提示同步为运行期派生口径。默认同步 loader 仍只读本店缓存、不在读取时发网络。
 - **发布**：`package.json files` 删 `assets/manifest.json`、加入运行时依赖 `scripts/assets/svd-f1.mjs`；`scripts/pack-size.mjs` 禁止任何 `assets/**`；`scripts/pack-smoke.mjs` 对解包产物用官方上游假响应现场派生 F1 事实、落 `upstream/device/f1/chips.json` 并建寄存器工程。npm 包约 2.4 MB tarball，无 `assets/`。历史快照及旧生成器不作为运行时来源；旧生成脚本仅保留研究用途，不参与构建发布。
 - **测试**：新增/重写 `test/data-assets-units.test.mjs` 9 项；`assets-units` 13 项；历史 fixture 调用只在单测环境显式指定 `test/fixtures/upstream-derived`。真实网络与真实 CubeMX 另做开发验收，不放入离线套件。完整离线套件结果与打包烟测见最终交付记录。
+
+## 三百七十五、保留 .ioc 模板：不把可直接保存的配置改成运行时生成（2026-12-19，修订 §374）
+
+用户明确要求「ico 模板可以留着，存到仓库中」。因此只保留上游事实与 SVD 的现场派生，撤销 §374 的模板生成部分：
+
+- 从最终上游派生提交之前的历史版本恢复全部 `.ioc` 源码资产到仓库：`assets/ioc/family` 20 个运行时族模板、`assets/ioc/minimal` 14 个 F1 参考模板、`assets/templates/family` 21 个模板原始输入。`package.json files` 发布 `assets/ioc`；`assets/templates` 仅仓库开发参考、不进包。历史快照目录 `test/fixtures/upstream-derived` 仍保留完整旧副本供旧测试 manifest 使用。
+- 删除 `src/engine/ioc-template.ts` 与编译产物 `lib/engine/ioc-template.js`、project-create 的模板预生成循环、data-assets 的 ioc 转发分支和 `mcu/cubeMxRoots` 请求字段。`scaffold.assetsFamilyIocText` 直接读取仓库/包内 `assets/ioc/family/<族>.ioc`（测试显式 `DSH_STM32_ASSETS` 时仍读夹具），缺模板明确报插件缺件，不现场调用 CubeMX、不下载。
+- `assets/ioc` 是仓库源码模板，不在 `cache/upstream`、不产生 `upstream:*` 索引、不归 `stm32_assets prune` 管。设备事实/F1 SVD 的官方上游派生、缓存/24h TTL/离线语义全部保持 §374；默认离线模板照常可用。`stm32_assets` 列表只显示运行期派生的事实/SVD。
+- 测试/打包更新：删除 CubeMX 生成单测，新增「20 个族模板直接从仓库读取、F1 特意不使用 family 表、空 upstream 缓存不出现 ioc」；pack-smoke 强制包含 `assets/ioc/family/F4.ioc`、不包含 `assets/device`/`assets/manifest.json`/`assets/templates`/过时生成器；pack-size 仅允许 `assets/ioc/**` 资产。文档/README/NOTICE/CHANGELOG 同步为「事实和 SVD 派生，.ioc 模板留仓库并随包」。

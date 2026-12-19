@@ -46,7 +46,6 @@ try {
     "lib/engine/register-template.js",
     "lib/engine/data-assets.js",
     "lib/engine/derive-device-facts.js",
-    "lib/engine/ioc-template.js",
     "lib/engine/flash.js",
     "lib/engine/doctor.js",
     "templates/register/CMakeLists.txt",
@@ -59,13 +58,17 @@ try {
     "templates/scaffold/vscode/settings.json",
     "templates/scaffold/demo.ioc",
     "templates/scaffold/openocd.cfg",
+    "assets/ioc/family/F4.ioc",
     "cordis.patch.yml",
     "scripts/assets/svd-f1.mjs",
   ];
   for (const rel of mustHave) {
     say(existsSync(join(pkgRoot, rel)), "包内文件存在：" + rel);
   }
-  say(!existsSync(join(pkgRoot, "assets")), "包内不发布任何派生资产快照：assets/ 不存在");
+  say(existsSync(join(pkgRoot, "assets", "ioc", "family", "F4.ioc")), "仓库保存的 .ioc 族模板随包发布");
+  for (const rel of ["assets/device", "assets/manifest.json", "assets/templates", "lib/engine/ioc-template.js"]) {
+    say(!existsSync(join(pkgRoot, rel)), "包内不含运行期派生快照或过时的 .ioc 现场生成器：" + rel + " 不存在");
+  }
   // client 源与构建产物等价（copy-client 是原样复制）
   const clientSrc = readFileSync(join(root, "client", "client.js"));
   const clientLib = readFileSync(join(pkgRoot, "lib", "client.js"));

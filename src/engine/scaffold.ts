@@ -35,8 +35,8 @@ import {
   type HalChipFacts,
 } from "./hal-chip.js";
 import { describeDroppedPlaceholder, detectVscodeFill, fillVscodeTemplate } from "./vscode-config.js";
-import { readLocalManifest } from "./assets.js";
-import { dataAssetCachePath, usesLegacyAssetOverride } from "./data-assets.js";
+import { bundledAssetsRoot, readLocalManifest } from "./assets.js";
+import { usesLegacyAssetOverride } from "./data-assets.js";
 import { bundledOpenocdConfig, familyProfileOf } from "../data/family.js";
 
 export const DEFAULT_FIRMWARE_PACKAGE = "STM32Cube_FW_F1_V1.8.7";
@@ -278,20 +278,23 @@ export function resolveFamilyFirmwareRoot(
 }
 
 /**
- * 非 F1 族的 .ioc 模板：内置资源里的 ioc/family/<族>.ioc（CubeMX 6.15 无头 config save 出来的认证配置）。
+ * 非 F1 族的 .ioc 模板：随插件仓库保存的 assets/ioc/family/<族>.ioc（真实 CubeMX 生成并认证的配置）。
  *
  * 为什么不能套 F1 的模板：.ioc 的时钟树/IP 列表是逐族的（RCC 键名、PLL 参数、Mcu.IP 清单全不同），
  * 拿 F1 的骨架改成 F4 的型号，CubeMX 打开就会报配置不一致。
  */
 export function assetsFamilyIocText(familyLine: string, env: NodeJS.ProcessEnv = process.env): string | null {
-  let file: string;
   if (usesLegacyAssetOverride(env)) {
     const state = readLocalManifest(env);
     if (state.versionDir === "") return null;
-    file = path.join(state.versionDir, "ioc", "family", familyLine.toUpperCase() + ".ioc");
-  } else {
-    file = dataAssetCachePath("ioc/family/" + familyLine.toUpperCase() + ".ioc", env);
+    const file = path.join(state.versionDir, "ioc", "family", familyLine.toUpperCase() + ".ioc");
+    try {
+      return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    } catch {
+      return null;
+    }
   }
+  const file = path.join(bundledAssetsRoot(), "ioc", "family", familyLine.toUpperCase() + ".ioc");
   try {
     return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
   } catch {
@@ -502,15 +505,15 @@ export function createProjectScaffold(request: ScaffoldRequest): ScaffoldReport 
     );
   }
 
-  // 非 F1 族的 .ioc 模板由本机 CubeMX 现场生成并缓存（逐族的时钟树 / Mcu.IP 清单 / RCC 键名）；没有就拒绝，
+  // 非 F1 族的 .ioc 模板保存在仓库 assets/ioc/family（逐族的时钟树 / Mcu.IP 清单 / RCC 键名）；没有就拒绝，
   // 绝不拿 F1 的骨架改个型号名——CubeMX 打开会报配置不一致（那是"看起来建成了但打不开"的工程）。
   let familyIocText: string | null = null;
   if (facts.familyLine !== "F1") {
     familyIocText = assetsFamilyIocText(facts.familyLine);
     if (familyIocText === null) {
       return fail(
-        "本机还没有 " + facts.familyLine + " 的 .ioc 基础模板（upstream/ioc/family/" + facts.familyLine.toUpperCase() + ".ioc）。" +
-          "请确认本机官方 STM32CubeMX 可启动后重试，由它现场生成；F1 之外的族不能套 F1 的模板（时钟树与外设清单逐族不同）。",
+        "插件缺少 " + facts.familyLine + " 的 .ioc 基础模板（assets/ioc/family/" + facts.familyLine.toUpperCase() + ".ioc）；" +
+          "请重新安装插件；F1 之外的族不能套 F1 的模板（时钟树与外设清单逐族不同）。",
       );
     }
   }

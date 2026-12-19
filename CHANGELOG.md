@@ -4,7 +4,7 @@
 
 ### 变更
 
-- **芯片事实、F1 SVD 与 HAL 族 .ioc 全部改为从官方/厂商上游现场派生**：删除对已弃置自建资产仓与静态 manifest 的依赖，npm 包不再包含任何 `assets/**` 快照。首次用到某族时，设备事实从 ST 官方 `STM32_open_pin_data` 的 MCU XML 与官方 `cmsis-device-<族>` 的文件清单/链接脚本现场派生；F1 SVD 从上游原始 ST SVD 现场解析精简；非 F1 HAL `.ioc` 由本机官方 STM32CubeMX 现场生成。结果写入 `%LOCALAPPDATA%\dsh-stm32\cache\upstream`，记录真实来源 URL、tree sha、sha256 与时间，24 小时复用、坏缓存自动重建、刷新失败可回退有效旧缓存；`DSH_STM32_OFFLINE=1` / `download=false` 禁用联网但不阻止本机 CubeMX 生成。`stm32_assets` 改为运行期派生缓存诊断与清理；所有旧生产资产路径移入 `test/fixtures/upstream-derived`，仅作离线兼容测试/旧值比对，不参与运行时。新增/重写上游派生单测与解包烟测；包内必须包含运行时 SVD 转换器 `scripts/assets/svd-f1.mjs`。详见 `docs/data-assets.md`。
+- **芯片事实与 F1 SVD 改为从官方/上游现场派生，.ioc 族模板保留在仓库并随包分发**：删除对已弃置自建资产仓与静态清单下载器的依赖。首次用到某族时，设备事实从 ST 官方 `STM32_open_pin_data` 的 MCU XML 与官方 `cmsis-device-<族>` 的文件清单/链接脚本现场派生；F1 SVD 从上游原始 ST SVD 现场解析精简。结果写入 `%LOCALAPPDATA%\dsh-stm32\cache\upstream`，记录真实来源 URL、tree sha、sha256 与时间，24 小时复用、坏缓存自动重建、刷新失败可回退有效旧缓存；`DSH_STM32_OFFLINE=1` / `download=false` 禁用联网读取。**非 F1 HAL `.ioc` 族模板仍保存在 `assets/ioc` 并随包发布，建工程直接读取，不再运行时生成模板**。`stm32_assets` 改为运行期派生缓存诊断与清理（不管理仓库模板）；`assets/device`、`assets/templates`、`assets/manifest.json` 等非最终运行时快照只保留在 `test/fixtures/upstream-derived` 供离线兼容测试/旧值比对。新增/重写上游派生单测与解包烟测；包内必须包含 `assets/ioc/family/*.ioc` 与运行时 SVD 转换器 `scripts/assets/svd-f1.mjs`。详见 `docs/data-assets.md`。
 
 ## 0.1.16 — 2026-12-19
 
