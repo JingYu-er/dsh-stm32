@@ -6,7 +6,7 @@
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#known-limitations)
 [![version](https://img.shields.io/badge/version-0.1.16-orange)](https://github.com/JingYu-er/dsh-stm32/releases)
 
-Full-chain STM32 tooling distributed as a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin: 40 tools, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel.
+Full-chain STM32 tooling distributed as a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin: 41 tools, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel.
 
 Within the supported range the same tools behave the same way from F1 to H7; for an unsupported family or capability the call states what is missing instead of returning a guessed result.
 
@@ -278,15 +278,17 @@ Non-STM32 parts are fetched once and cached:
 
 ## Debug console (panel)
 
-The in-session debug console is laid out like an editor: a title bar on top (demo1 / demo2 are placeholder tabs, the project picker sits on the right), an activity column on the left edge switches what the side bar shows, the middle holds file tabs and code (type right away, Ctrl+S to save; a backup is taken first), the bottom panel keeps serial / RTT / watch output, a status strip closes the page, and the session pane slides in from the right edge. Side bar, bottom panel and session pane widths are all draggable and remembered on this machine. It shows only what a person standing next to the board needs: project files, live output, and whether work can proceed (session, probe, serial, last build and flash).
+The in-session debug console is laid out like an editor: a title bar on top (demo1 / demo2 are placeholder tabs, the project picker sits on the right), an activity column on the left edge offers Files / Status / Channels / Debug / Canvas, the middle shows the active view (file tabs and code can be edited right away; Ctrl+S saves and a backup is taken first), a status strip closes the page, and the session pane slides in from the right edge. Side bar and session pane widths are draggable and remembered on this machine. It shows only what a person standing next to the board needs: project files, live output, current build and flash, and whether work can proceed (session, probe, serial).
 
 | Area | Content | Actions |
 | --- | --- | --- |
 | Title bar (top) | `[ 调试台 ]`, placeholder tabs demo1 / demo2, project picker | Click a tab (empty for now), switch projects |
-| Activity column | Files / Status / Channels / Session: the first three switch the side bar, Channels toggles the bottom panel | Click to switch, click again to hide |
+| Activity column | Files / Status / Channels / Debug / Canvas: project text, connection and probe status, serial / RTT / Bluetooth / WiFi waveform and send workbench, build/debug/flash, and the flow/dashboard canvas | Click to switch; drag out or collapse the session pane on the right edge |
 | Files (side bar) | Readable text inside the project (sources, .ioc, CMake, linker scripts, docs), grouped by directory | Click a file to open it; drag to resize |
 | Code (middle pane) | File tabs plus an editor built on CodeMirror 6 (C/C++ highlighting, line numbers, active line, bracket matching), restricted to the project | Type immediately, Ctrl+S saves, Ctrl+Z undoes, Ctrl+F finds, Tab indents; unsaved tabs and the breadcrumb show ● |
-| Bottom panel | Serial / RTT / watch output, each with filter, pause and clear; collapsed by default, toggled from the activity column | Switch tabs, send a serial line, resident capture, export, drag height |
+| Channels workbench | Serial / RTT / Bluetooth / WiFi sources; protocol, baud rate and sample period; waveform / bar / histogram / frequency plots; pause, clear, export and quote to chat | Pick a source, open or close the port, change plot and protocol settings, send a serial line, capture or quote the visible range |
+| Debug | Current build, debug session and flash entry points | Build, open or close a debug session, or flash according to the page state |
+| Canvas | Flow and dashboard views: sampled ELF variables, channel sources, arithmetic and reusable subflows, curves / watch tables / 3D attitude and other visual nodes; flow and dashboard are saved to the project | Run, pause/resume and clear samples; edit nodes and wires; see the [Canvas guide](docs/canvas.md) |
 | Status (side bar page) | Connection, event count, in-flight calls; debug session, probe, serial; build and flash (size, elf checksum, whether it is the same file as last time) | Open/close the session, refresh, open the port, build and flash in place |
 | Session (right pane) | A mirror of this session's history: user and assistant messages, reasoning and tool calls folded by default | Drag out from the activity column or collapse it, resize; Enter sends, Shift+Enter adds a line |
 | Status strip (bottom) | Connection, project, events, failures, last build, version | Read-only |
@@ -442,7 +444,7 @@ Without `openocd.cfg`, the debug script follows the chip family in the `.ioc` (F
 | Command | Purpose |
 | --- | --- |
 | `npm run build` | `tsc` into `lib/`, copying client and data assets |
-| `node test/run-units.mjs` | Offline unit tests: 81 suites / 1101 cases, no board required |
+| `node test/run-units.mjs` | Offline unit tests: 116 suites, 1568 passing checks, no board required |
 | `node .dsh-stm32/acceptance.mjs` | Local acceptance script: panel API, event stream, evidence, artifacts, faults, interrupts, serial, probe |
 | `npm run test:pack` | Pack, unpack and scaffold a register project with the unpacked build |
 | `npm run test:size` | Package and asset guards |
@@ -456,16 +458,17 @@ Development-only environment variables (not needed in daily use): `DSH_STM32_ASS
 ```text
 src/
   index.ts          plugin entry: tools, slash commands, panel API, SKILL
-  tools/            registration and argument validation for 66 tools
+  tools/            registration and argument validation for 41 tools
   engine/           engines: project, .ioc, generation, build, flash, debug, events, panel API
   data/             chip data, CubeMX data, clocks, search roots, toolchain config
   commands/         7 slash commands
   skill/            bundled stm32-workflow SKILL
-client/client.js    panel source (plain JS + react, no bundler)
+client/src/        debug-console source split into plain JS + React fragments, assembled at build time
+client/client.js   assembled output; lib/client.js is the published client entry
 lib/                tsc output and copied assets (published)
 assets/             chip data, .ioc templates, linker scripts, startup files, register tables
 templates/          scaffolding templates, register route, serial bridge, RTT
-test/               87 offline suites and e2e scripts
+test/               116 offline *-units.test.mjs suites plus acceptance / e2e scripts
 scripts/            build, pack, size and smoke scripts
 docs/               development notes, reading guide, spec, diagrams
 ```
@@ -474,7 +477,9 @@ docs/               development notes, reading guide, spec, diagrams
 
 - [Specification](docs/dsh-stm32-plugin-规格.md): tool contracts, state machine, acceptance criteria
 - [Development notes](docs/development-notes.md): milestones, host-contract issues, per-tool implementation details and measurements
-- [Source reading guide](docs/reading-guide.md): layered reading order, per-file responsibilities and exports, diagrams and invariants
+- [Canvas guide](docs/canvas.md): naming and project identity, sampling, nodes and subflows, dashboards, persistence and Web API
+- [Canvas roadmap](docs/canvas-plan.md): completed capabilities, historical plan and version migration notes
+- [Source reading guide](docs/reading-guide.md): layered reading order and invariants from an early source snapshot; see the Canvas guide and changelog for 0.1.16 additions
 - Release notes: provided per release on the release page; history lives in git and the development notes
 - Visuals: [architecture](docs/diagrams/dsh-stm32-architecture.html) / [main journey](docs/diagrams/dsh-stm32-journey.html) — single-file HTML, opens offline
 

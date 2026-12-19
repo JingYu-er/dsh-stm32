@@ -1,7 +1,9 @@
 # dsh-stm32 源码精读指南
 
 > 面向：第一次读这个仓库、并且要改它的人。
-> 规模：165 个 TypeScript 文件约 62.9k 行，外加一个手写的浏览器 bundle（`client/client.js`，6329 行）；**第 1–11 章的按文件行数与工具数保留 D 阶段口径，只作阅读顺序参考**，当前计数（37 个工具、49 条路由、87 个套件）见 §13.5 的最新快照。**芯片事实随包内置**：`src/data/device-facts.ts` 读插件包内 `assets/device/f1/chips.json`（`DSH_STM32_ASSETS` 可覆盖；2026-11 从独立资源仓并入插件），2026-10-31 已删掉手写 chip-table.json / f1-ram.generated.ts / 手写容量档表 / 内置引脚表。
+> **版本说明（0.1.16）**：第 1–13 章是早期源码快照，其中的行数、工具数、路由数、路由名与套件数只作阅读顺序参考，**不是当前统计**。0.1.16 的当前口径是 **41 个工具、7 条斜杠命令、116 个离线单测套件 / 1568 项通过**；工具数量与契约见 [README](../README.md)，画布、Agent 工具、子流程与 revision 见 [画布说明](canvas.md)，变更全量见 [更新日志](../CHANGELOG.md)。本次新增或重点改动的入口：`src/tools/canvas.ts`、`src/engine/canvas-scene.ts`、`src/engine/flow-store.ts`、`src/engine/project-conf.ts`、`client/src/02-flow.js`、`client/src/03-canvas-dashboard.js`。前端源码已拆为 `client/src/` 下多个片段，构建时拼为 `client/client.js` 再复制到 `lib/client.js`。
+>
+> **历史快照的原始规模**：165 个 TypeScript 文件约 62.9k 行，外加一个手写的浏览器 bundle（`client/client.js`，6329 行）；芯片事实随包内置（`src/data/device-facts.ts` 读 `assets/device/f1/chips.json`），`DSH_STM32_ASSETS` 可覆盖。第 1–11 章的按文件行数与工具数保留 D 阶段口径。
 > 读完这份指南你应该能回答：一次工具调用从宿主进来到 openocd 退出中间经过了谁；哪几条不变量破了一定出事；要改某个功能得动哪几个文件；哪些行为有测试兜着、哪些只能上板子验。
 >
 > 配套文档：docs/development-notes.md（按时间记的决策与被坑记录）、docs/logic-audit.md（历史审计条目）、README.md（用户视角）。
