@@ -6,7 +6,7 @@
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#known-limitations)
 [![version](https://img.shields.io/badge/version-0.2.0-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
 
-`dsh-firmware` is a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin for end-to-end firmware development across MCU families, with complete STM32 support today. It provides 41 tools, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel. ESP32 is a planned target and is not supported yet.
+`dsh-firmware` is a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin for end-to-end firmware development across MCU families, with complete STM32 support today. It provides 41 native tool capabilities, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel. ESP32 is a planned target and is not supported yet.
 
 Within the supported range the same tools behave the same way from F1 to H7; for an unsupported family or capability the call states what is missing instead of returning a guessed result.
 
@@ -45,7 +45,7 @@ This plugin puts the hardware side inside DSH: the `.ioc` is readable and writab
 | Build | Keil, or hand-maintained CMake and VS Code tasks | `/stm32-build [dir] [--clean]` |
 | Flash | Keil, or a hand-written `tasks.json` calling openocd | `/stm32-flash [dir]` |
 | Verify | Breakpoints and manual register inspection | `stm32_regs_read` reads state back: two `GPIOC.ODR` samples confirm the counter advances, `AFIO.MAPR` confirms firmware did not disable SWD |
-| Debug | F5, manual breakpoints, close the session afterwards | `stm32_debug_run` halts at `main`, captures one snapshot and releases the probe; continuous work uses `stm32_debug_session`, which closes when idle |
+| Debug | F5, manual breakpoints, close the session afterwards | `firmware_debug_run` halts at `main`, captures one snapshot and releases the probe; continuous work uses `firmware_debug_session`, which closes when idle |
 
 ## Install
 
@@ -134,11 +134,11 @@ This chain was verified on real hardware, driven entirely by tool calls. Every s
 
 | Step | Action | Tool | Measured |
 | --- | --- | --- | --- |
-| 1 | Probe: toolchain, occupied probes, ports, `.elf`, `.ioc` warnings | `stm32_doctor` | about 2 s |
+| 1 | Probe: toolchain, occupied probes, ports, `.elf`, `.ioc` warnings | `firmware_doctor` | about 2 s |
 | 2 | Scaffold a CMake project in an empty directory (`.ioc` with SWD configured) | `stm32_project_create` | about 2 s |
 | 3 | Run CubeMX headless; output lands in `Core/` | `stm32_generate` | 130–175 s first run; skipped (< 1 s) when nothing changed |
-| 4 | Build (first run configures with `cmake --preset`) | `stm32_build` | about 5 s configure + 3 s compile |
-| 5 | Flash only: program + verify + reset | `stm32_flash` | 2.1–2.6 s |
+| 4 | Build (first run configures with `cmake --preset`) | `firmware_build` | about 5 s configure + 3 s compile |
+| 5 | Flash only: program + verify + reset | `firmware_flash` | 2.1–2.6 s |
 | 6 | Read `GPIOC.ODR` (or address `0x4001100C`) and confirm the state toggles | `stm32_regs_read` | 0.4–1.3 s |
 
 Step 6 uses symbolic names from an F1 condensed SVD table produced on the first register-tool call from the upstream raw ST SVD and then cached. Without network or cache, the address form `0x4001100C` still works, but the report carries no register names or bitfields; retry online to restore symbolic decoding.
@@ -155,17 +155,21 @@ The minimal check covers scaffold → generate → build → flash → read-back
 | Application code | `stm32_code_patch` writes per block and carries blocks back on regeneration | Measured (append / replace; an unknown tag lists all available tags) |
 | Tuning, clock changes | `.ioc` transaction: diff → checks → backup → rollback on failure | Measured |
 | Confirm peripherals run | `stm32_regs_read` reads any peripheral register by symbol (`TIM2.CNT`, `USART1.SR`, `ADC1.DR`) or address (`0x40000024`); naming only `GPIOC` dumps all its registers | Address form measured on hardware; symbolic names and bitfields being retested |
-| Inspect a failure | `stm32_debug_run` halts at `main` once; continuous work uses `stm32_debug_session` + `stm32_debug_eval` | Measured (halted at `main () at main.c:67`) |
+| Inspect a failure | `firmware_debug_run` halts at `main` once; continuous work uses `firmware_debug_session` + `firmware_debug_eval` | Measured (halted at `main () at main.c:67`) |
 
 Boundaries are listed under [Known limitations](#known-limitations): HAL scaffolding covers 21 single-core families, register scaffolding 21 (validation board is C8T6), the host is verified on Windows only, the default probe is CMSIS-DAP, and new peripherals need manual HAL sources. Peripheral variety is not a tool limitation: whatever the `.ioc` can express follows the same chain; peripherals other than the blink sample have not been measured individually on hardware, so running `/stm32-doctor` before starting a project is recommended.
 
 ## Tool reference
 
+The STM32 engine is provided by the built-in `stm32` provider. Sixteen workflow tools now expose provider-neutral `firmware_*` names; the old `stm32_*` names remain registered as equivalent compatibility aliases. The 25 STM32-specific tools for CubeMX, `.ioc`, SVD, CMSIS DFP, USER CODE, and related internals keep their `stm32_*` names and are not advertised as cross-platform capabilities. Both names call the same implementation, and STM32 is still the only provider. New chip families implement the public `FirmwareProvider` contract. Tables below use the preferred public names.
+
+Public tool names: `firmware_doctor`, `firmware_project_export`, `firmware_build`, `firmware_flash`, `firmware_debug_run`, `firmware_debug_session`, `firmware_debug_eval`, `firmware_debug_stop`, `firmware_serial`, `firmware_wave`, `firmware_wave_action`, `firmware_pdf_read`, `firmware_datasheet_fetch`, `firmware_datasheet_list`, `firmware_datasheet_lookup`, `firmware_part_search`.
+
 ### Environment and projects
 
 | Tool | Purpose |
 | --- | --- |
-| `stm32_doctor` | Read-only health check: toolchain completeness, leftover openocd / gdb processes, gdb port usage, `.elf` and `.ioc` status; per-chip capabilities and known issues |
+| `firmware_doctor` | Read-only health check: toolchain completeness, leftover openocd / gdb processes, gdb port usage, `.elf` and `.ioc` status; per-chip capabilities and known issues |
 | `stm32_route_plan` | Estimates HAL versus register cost for a specific project and requirement; separates auto-installable gaps from manual ones |
 | `stm32_env_install` | Installs MSYS2 and toolchain components (gcc / gdb / openocd / cmake / ninja); plan only by default, executes with `dryRun:false` + `confirm:true`; writes user-level PATH only, no administrator rights |
 | `stm32_download` | Download without installing: J-Link direct link with checksum; CubeMX / CubeProgrammer open the official page or validate a local file |
@@ -174,7 +178,7 @@ Boundaries are listed under [Known limitations](#known-limitations): HAL scaffol
 | `stm32_cache` | Lists, verifies, fetches and prunes the download cache (register-route CMSIS templates plus `upstream:*` derived entries) |
 | `stm32_project_create` | Scaffolds a project: `route:"hal"` from templates plus firmware package, `route:"register"` without CubeMX; both emit `openocd.cfg` |
 | `stm32_layout_fix` | Check and normalise the config files: the workspace index lives in `<workspace>/.dsh-stm32/workspace.conf`, the project description in the project root; dry run unless `apply=true` (backing up each rewritten file as `.bak`) |
-| `stm32_project_export` | Packs a project as a zip, excluding `build/`, `.dsh-stm32/`, `node_modules/`, `.git/` by default, optionally with prebuilt artifacts |
+| `firmware_project_export` | Packs a project as a zip, excluding `build/`, `.dsh-stm32/`, `node_modules/`, `.git/` by default, optionally with prebuilt artifacts |
 
 ### `.ioc`: inspect and edit
 
@@ -220,21 +224,21 @@ This plugin keeps only the five read-only schematic tools above plus the `.ioc` 
 | --- | --- |
 | `stm32_code_patch` | Writes only inside `USER CODE BEGIN/END` blocks, preserving all other bytes; backs up first |
 | `stm32_generate` | Runs CubeMX headless, places output in `Core/`, carries `USER CODE` back by tag; skips when `.ioc` is unchanged |
-| `stm32_build` | Builds: infers build directory and `.elf`, returns error lines, warning count, FLASH / RAM usage; optional hex / bin; when `CMakeCache.txt` no longer matches the project it names the reason, and `reconfigure: true` clears the cache and reconfigures |
+| `firmware_build` | Builds: infers build directory and `.elf`, returns error lines, warning count, FLASH / RAM usage; optional hex / bin; when `CMakeCache.txt` no longer matches the project it names the reason, and `reconfigure: true` clears the cache and reconfigures |
 
 ### Flash, debug and runtime
 
 | Tool | Purpose |
 | --- | --- |
-| `stm32_flash` | Flash only: program + verify + reset, then releases the probe; checks Serial Wire first; failures return the probe error class and a suggested action |
-| `stm32_debug_run` | Flashes, halts at `main`, captures registers, stack and locals, then resets, runs and releases the probe |
-| `stm32_debug_session` | Opens a long-lived debug session (idle and total limits) for repeated `stm32_debug_eval` calls |
-| `stm32_debug_eval` | Executes gdb commands in the session: variables, registers, backtrace, memory |
-| `stm32_debug_stop` | Closes the session and releases the probe |
+| `firmware_flash` | Flash only: program + verify + reset, then releases the probe; checks Serial Wire first; failures return the probe error class and a suggested action |
+| `firmware_debug_run` | Flashes, halts at `main`, captures registers, stack and locals, then resets, runs and releases the probe |
+| `firmware_debug_session` | Opens a long-lived debug session (idle and total limits) for repeated `firmware_debug_eval` calls |
+| `firmware_debug_eval` | Executes gdb commands in the session: variables, registers, backtrace, memory |
+| `firmware_debug_stop` | Closes the session and releases the probe |
 | `stm32_regs_read` | Reads registers by address or symbol, resolving bitfields when register tables are present; pauses briefly to read, then resumes without resetting |
 | `stm32_watch` | Registers and samples expressions (with deltas); `kind=write/read/access` installs hardware watchpoints, limited by the chip's watchpoint count |
 | `stm32_rtt` | RTT channel: firmware keeps the control block in RAM, the host reads it through openocd, output carries level and timestamp |
-| `stm32_serial` | Serial interaction (Windows): `list` / `open` / `read` / `send` / `transact` / `status` / `close` |
+| `firmware_serial` | Serial interaction (Windows): `list` / `open` / `read` / `send` / `transact` / `status` / `close` |
 | `stm32_canvas` | Operates the Canvas page: `get` reads a summary or searches ELF symbols; `apply` declares nodes, edges, auto-layout and saves with revision concurrency protection; `undo` reverts the last Agent write. It does not start sampling |
 
 ### RTT on the firmware side (shortest example)
@@ -252,27 +256,27 @@ The full implementation ships in `templates/`; channel count and ring size are c
 
 ## PDF reading and the datasheet cache
 
-`stm32_pdf_read` needs poppler (`pdftotext` / `pdfinfo` / `pdftoppm`):
+`firmware_pdf_read` needs poppler (`pdftotext` / `pdfinfo` / `pdftoppm`):
 
 ```
 pacman -S --needed mingw-w64-ucrt-x86_64-poppler
 ```
 
-`stm32_doctor` reports the version. Modes: `info` (pages, paper, text layer), `text` (page text with layout preserved), `figures` (figure and table captions with page numbers), `table` (parameter tables cut into rows and columns) and `render` (page or region as PNG for visual reading, 300–400 dpi when you need to read numbers off a chart).
+`firmware_doctor` reports the version. Modes: `info` (pages, paper, text layer), `text` (page text with layout preserved), `figures` (figure and table captions with page numbers), `table` (parameter tables cut into rows and columns) and `render` (page or region as PNG for visual reading, 300–400 dpi when you need to read numbers off a chart).
 
 Charts are read as images: shape and order of magnitude (about ±0.5 of a minor tick), not exact values. For exact numbers use a table on the same page.
 
 Non-STM32 parts are fetched once and cached:
 
-- `stm32_ds_fetch code=C25137` fetches by LCSC code; `all=true` fetches every `jlcpcb:` part the project uses; `file=` imports a PDF by hand.
+- `firmware_datasheet_fetch code=C25137` fetches by LCSC code; `all=true` fetches every `jlcpcb:` part the project uses; `file=` imports a PDF by hand.
 - Cache: `~/.dsh-stm32/datasheets/<code>/` (`meta.json` plus a PDF named after its content sha256); `DSH_STM32_DATASHEETS` relocates it. Cache hits make **no network calls**; failures are remembered for 24 hours and `refresh=true` retries.
-- `stm32_ds_lookup code=C25137 kind=electrical` jumps to the electrical characteristics page: the first 40 pages are indexed once (page numbers only), then text is read per page.
-- `stm32_ds_list` shows what is cached and how much space it takes.
+- `firmware_datasheet_lookup code=C25137 kind=electrical` jumps to the electrical characteristics page: the first 40 pages are indexed once (page numbers only), then text is read per page.
+- `firmware_datasheet_list` shows what is cached and how much space it takes.
 - The datasheet pin table can back `stm32_sch_to_ioc`: pass `datasheet=C25137` and pins whose signals are missing from the CubeMX database get candidates from the "Pin name / Alternate functions" columns, marked `(datasheet)`.
-- Cache cleanup: `stm32_ds_list remove=C25137` or `olderThanDays=180` reports what was deleted and how many bytes were freed; the panel shows "handbooks x/y (N.N MB)" read-only, deletion stays in the tool.
-- Curves do not have to be eyeballed: `stm32_pdf_read file=DS14721.pdf mode=curve page=44` groups pixels by hue, calibrates a linear mapping from the axis ticks and returns an (x, y) series; legend text is not decoded, so series are named by hue.
-- Afterwards `stm32_pdf_read file=C25137` (or the MPN) reads the cached copy directly, so pinout, limits and timing come from the document.
-- Search parts by MPN, parameters or LCSC code (price, stock, package, datasheet URL): `stm32_part_search query="SSD1306 I2C"`; results are cached for 24 hours, and a package the API omits stays empty rather than guessed.
+- Cache cleanup: `firmware_datasheet_list remove=C25137` or `olderThanDays=180` reports what was deleted and how many bytes were freed; the panel shows "handbooks x/y (N.N MB)" read-only, deletion stays in the tool.
+- Curves do not have to be eyeballed: `firmware_pdf_read file=DS14721.pdf mode=curve page=44` groups pixels by hue, calibrates a linear mapping from the axis ticks and returns an (x, y) series; legend text is not decoded, so series are named by hue.
+- Afterwards `firmware_pdf_read file=C25137` (or the MPN) reads the cached copy directly, so pinout, limits and timing come from the document.
+- Search parts by MPN, parameters or LCSC code (price, stock, package, datasheet URL): `firmware_part_search query="SSD1306 I2C"`; results are cached for 24 hours, and a package the API omits stays empty rather than guessed.
 - Write the facts in the `.ioc` into `dsh/mcu.json` for other plugins: `stm32_board_info write=true` (part number, package, clocks, debug port, pins, peripherals, interrupt count, plus the `.ioc` sha256 — regenerate after the file changes).
 
 ## Slash commands
@@ -284,7 +288,7 @@ Non-STM32 parts are fetched once and cached:
 | `/stm32-setup` | Probe → install plan → install after confirmation → self-check |
 | `/stm32-build [dir] [--clean]` | Build (CMake + Ninja, `build/Debug` by default); `--clean` wipes first |
 | `/stm32-flash [dir]` | Flash only: program + verify + reset, then release the probe |
-| `/stm32-debug [dir]` | Flash and enter debugging, halted at `main`; then use `stm32_debug_eval` |
+| `/stm32-debug [dir]` | Flash and enter debugging, halted at `main`; then use `firmware_debug_eval` |
 | `/stm32-stop` | Close the debug session and release the probe for VS Code F5 |
 
 ## Debug console (panel)
@@ -317,7 +321,7 @@ Opening the panel first loads the most recent records for the session, then appe
 
 ## Serial (Windows)
 
-`stm32_serial` exposes seven actions: `list` / `open` / `read` / `send` / `transact` / `status` / `close`. Once opened, the port is held by the plugin, one port at a time; 115200 8N1 by default, no flow control, DTR / RTS not asserted, closed at the end of a turn.
+`firmware_serial` exposes seven actions: `list` / `open` / `read` / `send` / `transact` / `status` / `close`. Once opened, the port is held by the plugin, one port at a time; 115200 8N1 by default, no flow control, DTR / RTS not asserted, closed at the end of a turn.
 
 - Platform: Windows only. Linux and macOS return `unsupported-platform`.
 - Ports: `list` enumerates available ports; parameters are remembered per device, so a different COM number still reuses them.
@@ -330,7 +334,7 @@ The reference validation board uses a CH340 (`1A86:7523`, COM5, 115200). The DAP
 ## Design notes
 
 - **Own files only**: the `.ioc` goes through a transaction (plan → checks → backup → replace); generated regions receive only `USER CODE` content; no other generated file is modified.
-- **Flash and debug are separate**: `stm32_flash` never opens a debug session and releases the probe immediately; debugging opens `stm32_debug_session` on demand and closes it when idle, so VS Code is not locked out.
+- **Flash and debug are separate**: `firmware_flash` never opens a debug session and releases the probe immediately; debugging opens `firmware_debug_session` on demand and closes it when idle, so VS Code is not locked out.
 - **Conclusions carry evidence**: failures return compiler `file:line:col`, probe error class and register values rather than vague prose.
 - **Say what is missing**: when a chip, a clock plan or a debug script is unsupported, the error names the missing piece instead of guessing or silently skipping.
 - **Project text only**: the panel editor writes text files inside the project (512 KB maximum, backup first, original line endings kept); it does not touch host state and does not run Git operations.
@@ -396,7 +400,7 @@ The "STM32 toolchain" page under DSH settings offers three cards:
 
 Tool arguments mirror these variables: flash and debug tools accept `binDirs`, `elfPath`, `buildDir`, `configFile`, `adapterSpeed`; generation and scaffolding accept `cubeMxRoots`, `firmwarePackage`.
 
-Toolchain locations usually need no configuration: when `binDirs` / `STM32_BIN_DIRS` are absent, the plugin searches common locations and appends candidates — `ucrt64/bin`, `mingw64/bin` and `clang64/bin` under `<drive>/msys64`, `<drive>/msys2`, `<drive>/app/msys64`, `<drive>/tools/msys64`, `%LOCALAPPDATA%/Programs/msys64`; and CubeMX under the `STM32CubeMX_PATH` environment variable, its uninstall registration, and `Program Files\STMicroelectronics\STM32Cube`. When nothing is found, errors and `stm32_doctor` list the directories that were checked.
+Toolchain locations usually need no configuration: when `binDirs` / `STM32_BIN_DIRS` are absent, the plugin searches common locations and appends candidates — `ucrt64/bin`, `mingw64/bin` and `clang64/bin` under `<drive>/msys64`, `<drive>/msys2`, `<drive>/app/msys64`, `<drive>/tools/msys64`, `%LOCALAPPDATA%/Programs/msys64`; and CubeMX under the `STM32CubeMX_PATH` environment variable, its uninstall registration, and `Program Files\STMicroelectronics\STM32Cube`. When nothing is found, errors and `firmware_doctor` list the directories that were checked.
 
 ### openocd.cfg (project-level, takes precedence)
 
@@ -445,11 +449,11 @@ Without `openocd.cfg`, the debug script follows the chip family in the `.ioc` (F
 | Plugin not loaded | `dsh.profile.bundles` lacks `dsh-firmware`, or DSH was not restarted | Reinstall and restart; verify with `dsh plugin --profile desktop why dsh-firmware` |
 | Code changes have no effect | Installed via `file:`, so the host reads a copy | Switch to `link:`, rebuild with `npm run build`, restart DSH |
 | Missing toolchain reported | Not installed, or path not discovered | Run `/stm32-env` to see what is missing, then `/stm32-setup`; or set `binDirs` manually |
-| Flash reports the probe is busy | Another debugger (VS Code, leftover openocd) holds the probe | `/stm32-stop`, close other debuggers, retry; `stm32_doctor` lists leftover processes |
+| Flash reports the probe is busy | Another debugger (VS Code, leftover openocd) holds the probe | `/stm32-stop`, close other debuggers, retry; `firmware_doctor` lists leftover processes |
 | SWD is lost after flashing | `.ioc` did not enable Serial Wire | Add `serialWire: true` via `stm32_ioc_plan`, regenerate, flash again |
 | Peripherals dropped after generation | `.ioc` keys inconsistent with peripheral derivation | Run `stm32_ioc_verify` for a CubeMX-side diagnosis |
 | Panel is blank or stale | Server-side change without restart, or `lib` newer than the process | Fully exit DSH and start again; the status bar flags "new build available" |
-| No serial data | Wrong port (for example the DAPLink virtual port) | Confirm with `stm32_serial list`; application serial usually lives on a CH340-class adapter |
+| No serial data | Wrong port (for example the DAPLink virtual port) | Confirm with `firmware_serial list`; application serial usually lives on a CH340-class adapter |
 
 ## Development and testing
 

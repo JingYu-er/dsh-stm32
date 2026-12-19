@@ -6,7 +6,7 @@
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#已知限制)
 [![version](https://img.shields.io/badge/version-0.2.0-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
 
-`dsh-firmware` 是面向多芯片固件开发的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件，当前完整支持 STM32：41 个工具、7 条斜杠命令与 1 个随包下发的 SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另含串口交互（Windows）与会话内的「调试台」面板。ESP32 为后续芯片平台，尚不在当前支持范围。
+`dsh-firmware` 是面向多芯片固件开发的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件，当前完整支持 STM32：41 项原生能力、7 条斜杠命令与 1 个随包下发的 SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另有串口交互（Windows）与会话内的「调试台」面板。ESP32 是后续芯片平台，尚不在当前支持范围。
 
 在支持范围内，同一套工具从 F1 到 H7 用法一致；遇到不支持的芯片或功能，调用时会直接说明缺什么，不会给出一份猜出来的结果。
 
@@ -45,7 +45,7 @@
 | 编译 | Keil，或自行维护 CMake 与 VS Code 任务 | `/stm32-build [目录] [--clean]` |
 | 烧录 | Keil，或手写 `tasks.json` 调 openocd | `/stm32-flash [目录]` |
 | 验证 | 断点调试，手工查看寄存器 | `stm32_regs_read` 回读状态：`GPIOC.ODR` 两次采样确认计数递增，`AFIO.MAPR` 确认 SWD 未被固件关闭 |
-| 调试 | 按 F5 手动下断点，结束再关会话 | `stm32_debug_run` 停在 `main` 抓取一次现场后释放探针；连续调试才开 `stm32_debug_session`，空闲自动关闭 |
+| 调试 | 按 F5 手动下断点，结束再关会话 | `firmware_debug_run` 停在 `main` 抓取一次现场后释放探针；连续调试才开 `firmware_debug_session`，空闲自动关闭 |
 
 ## 安装
 
@@ -134,11 +134,11 @@ pnpm add "link:D:\path\to\dsh-firmware"
 
 | 步 | 动作 | 工具 | 实测耗时 |
 | --- | --- | --- | --- |
-| 1 | 体检：工具链、被占用探针、端口、`.elf`、`.ioc` 告警 | `stm32_doctor` | 约 2 秒 |
+| 1 | 体检：工具链、被占用探针、端口、`.elf`、`.ioc` 告警 | `firmware_doctor` | 约 2 秒 |
 | 2 | 空目录建 CMake 工程骨架（含已配置 SWD 的 `.ioc`） | `stm32_project_create` | 约 2 秒 |
 | 3 | 按 `.ioc` 无头运行 CubeMX，产物落到 `Core/` | `stm32_generate` | 首次 130–175 秒；`.ioc` 与产物未变时跳过（小于 1 秒） |
-| 4 | 编译（首次自动 `cmake --preset`） | `stm32_build` | 配置约 5 秒 + 编译 3 秒 |
-| 5 | 只烧录：program + verify + reset | `stm32_flash` | 2.1–2.6 秒 |
+| 4 | 编译（首次自动 `cmake --preset`） | `firmware_build` | 配置约 5 秒 + 编译 3 秒 |
+| 5 | 只烧录：program + verify + reset | `firmware_flash` | 2.1–2.6 秒 |
 | 6 | 回读 `GPIOC.ODR`（或地址 `0x4001100C`），确认状态翻转 | `stm32_regs_read` | 0.4–1.3 秒 |
 
 第 6 步的符号写法使用首次调用时从上游 ST 原始 SVD 生成的 F1 精简表（缓存复用）。没网或未缓存时可改用地址 `0x4001100C`，报告中不会有寄存器名与位域解释；联网后重试即可恢复符号解释。
@@ -155,17 +155,21 @@ pnpm add "link:D:\path\to\dsh-firmware"
 | 业务代码 | `stm32_code_patch` 按块写入，重新生成时按标签搬回 | 已实测（追加 / 替换；标签写错时会列出全部可用标签） |
 | 调参、改时钟 | `.ioc` 事务：先出差异 → 校验 → 备份 → 失败回滚 | 已实测 |
 | 确认外设运行 | `stm32_regs_read` 读任意外设寄存器：符号名 `TIM2.CNT` / `USART1.SR` / `ADC1.DR`，或物理地址 `0x40000024`；只写外设名 `GPIOC` 时输出该外设全部寄存器 | 地址写法已上板实测；符号名与位域复测中 |
-| 查看现场 | `stm32_debug_run` 停在 `main` 抓取一次；连续调试用 `stm32_debug_session` + `stm32_debug_eval` | 已实测（停在 `main () at main.c:67`） |
+| 查看现场 | `firmware_debug_run` 停在 `main` 抓取一次；连续调试用 `firmware_debug_session` + `firmware_debug_eval` | 已实测（停在 `main () at main.c:67`） |
 
 边界集中在[已知限制](#已知限制)：HAL 建工程覆盖 21 个单核族，寄存器建工程覆盖 21 族（验证板为 C8T6），宿主仅在 Windows 验证，探针默认 CMSIS-DAP，新增外设需手工补 HAL 源。外设种类不受工具限制：`.ioc` 里能配置的能力都走同一链路；除闪灯外的外设尚未逐项上板实测，正式开工前建议先执行 `/stm32-doctor`。
 
 ## 工具参考
 
+STM32 引擎由内置 `stm32` provider 提供。通用工作流现有 16 个 `firmware_*` 公共工具名，旧 `stm32_*` 仍注册为等价兼容别名；CubeMX、`.ioc`、SVD、CMSIS DFP、USER CODE 等 25 个 STM32 专用工具保留 `stm32_*`，不伪装成跨平台能力。同名能力调用同一实现，当前只存在 STM32 provider；新增芯片平台实现 `FirmwareProvider` 契约即可接入。下面的表格以推荐的公共名为准。
+
+公共工具名：`firmware_doctor`、`firmware_project_export`、`firmware_build`、`firmware_flash`、`firmware_debug_run`、`firmware_debug_session`、`firmware_debug_eval`、`firmware_debug_stop`、`firmware_serial`、`firmware_wave`、`firmware_wave_action`、`firmware_pdf_read`、`firmware_datasheet_fetch`、`firmware_datasheet_list`、`firmware_datasheet_lookup`、`firmware_part_search`。
+
 ### 环境与工程
 
 | 工具 | 用途 |
 | --- | --- |
-| `stm32_doctor` | 只读体检：工具链是否齐备、是否有残留 openocd / gdb、gdb 端口是否占用、`.elf` 与 `.ioc` 是否就位；按芯片输出能力与已知问题 |
+| `firmware_doctor` | 只读体检：工具链是否齐备、是否有残留 openocd / gdb、gdb 端口是否占用、`.elf` 与 `.ioc` 是否就位；按芯片输出能力与已知问题 |
 | `stm32_route_plan` | 按具体工程与需求评估 HAL 路线与寄存器路线的开发代价，并区分可自动安装与需人工安装的缺件 |
 | `stm32_env_install` | 安装 MSYS2 与工具链组件（gcc / gdb / openocd / cmake / ninja），默认只出计划，`dryRun:false` + `confirm:true` 才执行；只写用户级 PATH，不请求管理员权限 |
 | `stm32_download` | 只下载不安装：J-Link 官方直链 + 校验和；CubeMX / CubeProgrammer 打开官方页或校验本地文件 |
@@ -173,7 +177,7 @@ pnpm add "link:D:\path\to\dsh-firmware"
 | `stm32_assets` | 查看、校验运行期从官方上游派生的缓存（已生成的族事实、F1 SVD）；清理派生缓存；仓库内 `.ioc` 模板随包保存、不计入派生缓存 |
 | `stm32_cache` | 查看、校验、拉取、清理下载缓存（寄存器版 CMSIS 模板，以及 `upstream:*` 运行期派生条目） |
 | `stm32_project_create` | 建工程：`route:"hal"` 用模板 + 固件包，`route:"register"` 建不依赖 CubeMX 的寄存器工程；两条路线均生成 `openocd.cfg` |
-| `stm32_project_export` | 工程打包为 zip，默认排除 `build/`、`.dsh-stm32/`、`node_modules/`、`.git/`，可附编译产物 |
+| `firmware_project_export` | 工程打包为 zip，默认排除 `build/`、`.dsh-stm32/`、`node_modules/`、`.git/`，可附编译产物 |
 | `stm32_layout_fix` | 检查并把配置文件归位：工作区索引在 `<工作区>/.dsh-stm32/workspace.conf`、工程描述在工程根；默认只报计划，`apply=true` 才改文件（先备份 `.bak`） |
 
 ### `.ioc`：查看与修改
@@ -235,21 +239,21 @@ tscircuit 电路、KiCad 工程与板子、放置与布线、ERC/DRC 与可制�
 | --- | --- |
 | `stm32_code_patch` | 只写 `USER CODE BEGIN/END` 块内内容，块外逐字节保留；写前备份 |
 | `stm32_generate` | 无头运行 CubeMX，产物落到 `Core/`，`USER CODE` 按标签搬回；`.ioc` 未变时跳过 |
-| `stm32_build` | 编译：自动推断构建目录与 `.elf`，返回错误行、警告数、FLASH / RAM 占用；可转出 hex / bin；构建缓存（CMakeCache）与当前工程对不上时点名原因，`reconfigure: true` 清缓存重配 |
+| `firmware_build` | 编译：自动推断构建目录与 `.elf`，返回错误行、警告数、FLASH / RAM 占用；可转出 hex / bin；构建缓存（CMakeCache）与当前工程对不上时点名原因，`reconfigure: true` 清缓存重配 |
 
 ### 烧录、调试与运行时
 
 | 工具 | 用途 |
 | --- | --- |
-| `stm32_flash` | 只烧录：program + verify + reset，烧完释放探针；烧前检查 Serial Wire；失败时给出探针错误的分类与处理建议 |
-| `stm32_debug_run` | 烧录后停在 `main`，抓取寄存器、调用栈与局部变量，随后复位运行并释放探针 |
-| `stm32_debug_session` | 开启长调试会话（空闲与总时长受限），供 `stm32_debug_eval` 连续使用 |
-| `stm32_debug_eval` | 在调试会话中执行 gdb 命令：读变量、寄存器、调用栈、内存 |
-| `stm32_debug_stop` | 关闭调试会话并释放探针 |
+| `firmware_flash` | 只烧录：program + verify + reset，烧完释放探针；烧前检查 Serial Wire；失败时给出探针错误的分类与处理建议 |
+| `firmware_debug_run` | 烧录后停在 `main`，抓取寄存器、调用栈与局部变量，随后复位运行并释放探针 |
+| `firmware_debug_session` | 开启长调试会话（空闲与总时长受限），供 `firmware_debug_eval` 连续使用 |
+| `firmware_debug_eval` | 在调试会话中执行 gdb 命令：读变量、寄存器、调用栈、内存 |
+| `firmware_debug_stop` | 关闭调试会话并释放探针 |
 | `stm32_regs_read` | 按地址或符号名读寄存器，有寄存器表时解析位域；读取时短暂暂停，读完继续运行，不复位芯片 |
 | `stm32_watch` | 登记表达式并采样（含差值）；`kind=write/read/access` 装为硬件观察点，受芯片观察点数量限制 |
 | `stm32_rtt` | RTT 通道：固件侧把控制块放在 RAM，主机侧经 openocd 读取，输出带级别与时间戳 |
-| `stm32_serial` | 串口交互（Windows）：`list` / `open` / `read` / `send` / `transact` / `status` / `close` |
+| `firmware_serial` | 串口交互（Windows）：`list` / `open` / `read` / `send` / `transact` / `status` / `close` |
 | `stm32_canvas` | 操控“画布”页面：`get` 读取摘要或检索 ELF 变量；`apply` 按语义节点、连线、自动排版配置并保存；`undo` 撤销上次 Agent 写入。写入带 revision 并发保护，不自动启动采样 |
 
 ### 固件中的 RTT 接入（最短示例）
@@ -267,7 +271,7 @@ static void rtt_init(void) {
 
 ### PDF 读取（数据手册与原理图）
 
-依赖 poppler（`pdftotext` / `pdfinfo` / `pdftoppm`）：`pacman -S --needed mingw-w64-ucrt-x86_64-poppler` 装进 MSYS2，`stm32_doctor` 会显示版本。
+依赖 poppler（`pdftotext` / `pdfinfo` / `pdftoppm`）：`pacman -S --needed mingw-w64-ucrt-x86_64-poppler` 装进 MSYS2，`firmware_doctor` 会显示版本。
 
 | 用途 | 调法 | 得到什么 |
 | --- | --- | --- |
@@ -283,16 +287,16 @@ static void rtt_init(void) {
 
 非 STM32 器件（LDO、运放、传感器、接口芯片）第一次用到时，把厂商手册抓下来存本地：
 
-- `stm32_ds_fetch code=C25137` 按立创编号抓；`all=true` 抓本工程 `circuit` 源码里出现的全部 `jlcpcb:` 器件；`file=` 手工导入 PDF（反爬或没有编号时的退路）。
+- `firmware_datasheet_fetch code=C25137` 按立创编号抓；`all=true` 抓本工程 `circuit` 源码里出现的全部 `jlcpcb:` 器件；`file=` 手工导入 PDF（反爬或没有编号时的退路）。
 - 缓存位置 `~/.dsh-stm32/datasheets/<编号>/`（`meta.json` + 以内容 sha256 命名的 PDF），可用 `DSH_STM32_DATASHEETS` 改目录。命中缓存时**不联网**；抓取失败记 24 小时负缓存，`refresh=true` 可强制重试。
 - 器件编号来自工程里的 `circuit` 源码；手册缓存与 `dsh-ecad` 共用同一目录。
-- `stm32_ds_lookup code=C25137 kind=electrical` 直接翻到电气特性那一页：先读前 40 页建一次索引（只记页号），之后按页取正文。
-- `stm32_ds_list` 看已缓存哪几份、占多少空间。
+- `firmware_datasheet_lookup code=C25137 kind=electrical` 直接翻到电气特性那一页：先读前 40 页建一次索引（只记页号），之后按页取正文。
+- `firmware_datasheet_list` 看已缓存哪几份、占多少空间。
 - 手册的引脚表可兜底 `stm32_sch_to_ioc`：`stm32_sch_to_ioc datasheet=C25137`，器件库没有这个脚的信号时，用手册「Pin name / Alternate functions」两列补候选，结果标 `（手册）`。
-- 缓存清理：`stm32_ds_list remove=C25137` 或 `olderThanDays=180`，返回删了哪些、释放多少字节；面板「手册 x/y（N.N MB）」只读，删除走工具。
-- 曲线图不用靠眼睛估：`stm32_pdf_read file=DS14721.pdf mode=curve page=44` 按色相分出每条曲线，用纵/横刻度做线性标定，返回 (x, y) 序列；图例文字认不出，序列按色相命名。
-- 抓到之后直接 `stm32_pdf_read file=C25137`（或写型号）就能读，不必再给路径——引脚、电气参数、时序都从这里取，不靠记忆编。
-- 按型号、参数或立创编号查件（价格、库存、封装、手册地址）：`stm32_part_search query="SSD1306 I2C"`；结果按查询缓存 24 小时，接口没给封装时如实留空。
+- 缓存清理：`firmware_datasheet_list remove=C25137` 或 `olderThanDays=180`，返回删了哪些、释放多少字节；面板「手册 x/y（N.N MB）」只读，删除走工具。
+- 曲线图不用靠眼睛估：`firmware_pdf_read file=DS14721.pdf mode=curve page=44` 按色相分出每条曲线，用纵/横刻度做线性标定，返回 (x, y) 序列；图例文字认不出，序列按色相命名。
+- 抓到之后直接 `firmware_pdf_read file=C25137`（或写型号）就能读，不必再给路径——引脚、电气参数、时序都从这里取，不靠记忆编。
+- 按型号、参数或立创编号查件（价格、库存、封装、手册地址）：`firmware_part_search query="SSD1306 I2C"`；结果按查询缓存 24 小时，接口没给封装时如实留空。
 - 把 `.ioc` 里的事实写成 `dsh/mcu.json` 供别的插件读：`stm32_board_info write=true`（型号、封装、时钟、调试口、引脚、外设、中断数，附 `.ioc` 的 sha256，改过要重生成）。
 
 ## 斜杠命令
@@ -304,7 +308,7 @@ static void rtt_init(void) {
 | `/stm32-setup` | 体检 → 安装计划 → 确认后安装 → 自检 |
 | `/stm32-build [目录] [--clean]` | 编译（CMake + Ninja，默认 `build/Debug`），`--clean` 先全清 |
 | `/stm32-flash [目录]` | 只烧录：program + verify + reset，结束后释放探针 |
-| `/stm32-debug [目录]` | 烧录并进入调试，停在 `main`，之后可用 `stm32_debug_eval` |
+| `/stm32-debug [目录]` | 烧录并进入调试，停在 `main`，之后可用 `firmware_debug_eval` |
 | `/stm32-stop` | 关闭调试会话、释放探针，之后可在 VS Code 中按 F5 |
 
 ## 调试台（面板）
@@ -337,7 +341,7 @@ static void rtt_init(void) {
 
 ## 串口（Windows）
 
-`stm32_serial` 提供七个动作：`list` / `open` / `read` / `send` / `transact` / `status` / `close`。打开端口后由插件持有，一次一个端口，默认 115200 8N1、无流控、DTR / RTS 不拉高，回合结束时自动关闭。
+`firmware_serial` 提供七个动作：`list` / `open` / `read` / `send` / `transact` / `status` / `close`。打开端口后由插件持有，一次一个端口，默认 115200 8N1、无流控、DTR / RTS 不拉高，回合结束时自动关闭。
 
 - 平台：仅 Windows；Linux 与 macOS 返回 `unsupported-platform`。
 - 端口：`list` 枚举可用端口；端口参数按设备记忆，换 COM 号后可复用。
@@ -350,7 +354,7 @@ static void rtt_init(void) {
 ## 设计要点
 
 - **只写自有文件**：`.ioc` 走事务（计划 → 校验 → 备份 → 替换），生成区只写 `USER CODE` 块，其余生成文件不由插件修改。
-- **烧录与调试分离**：`stm32_flash` 不建立调试会话，烧完即释放探针；需要调试时才开 `stm32_debug_session`，空闲自动关闭，避免与 VS Code 抢占探针。
+- **烧录与调试分离**：`firmware_flash` 不建立调试会话，烧完即释放探针；需要调试时才开 `firmware_debug_session`，空闲自动关闭，避免与 VS Code 抢占探针。
 - **结论附证据**：失败时给出编译器 `文件:行:列`、探针错误分类、寄存器读数，而不是模糊描述。
 - **缺什么就说什么**：芯片、时钟或调试脚本不受支持时，报错直接说明缺哪一项，不猜测、不静默跳过。
 - **只改工程里的文本**：面板的编辑器写的是工程内的文本文件（512 KB 以内、写前备份、保留原换行），不碰宿主自身状态，也不做 Git 操作。
@@ -418,7 +422,7 @@ DSH 设置内的「STM32 工具链」页提供三张卡片：
 
 工具参数与上述变量等价：烧录与调试类接受 `binDirs`、`elfPath`、`buildDir`、`configFile`、`adapterSpeed`；生成与建工程类接受 `cubeMxRoots`、`firmwarePackage`。
 
-工具链位置通常无需配置：未指定 `binDirs` / `STM32_BIN_DIRS` 时，插件会在常见位置查找并追加候选——`<盘>/msys64`、`<盘>/msys2`、`<盘>/app/msys64`、`<盘>/tools/msys64`、`%LOCALAPPDATA%/Programs/msys64` 下的 `ucrt64/bin`、`mingw64/bin`、`clang64/bin`，以及 `STM32CubeMX_PATH` 环境变量、CubeMX 卸载登记项、`Program Files\STMicroelectronics\STM32Cube` 等位置下的 CubeMX。找不到时，错误与 `stm32_doctor` 会列出已检查的目录。
+工具链位置通常无需配置：未指定 `binDirs` / `STM32_BIN_DIRS` 时，插件会在常见位置查找并追加候选——`<盘>/msys64`、`<盘>/msys2`、`<盘>/app/msys64`、`<盘>/tools/msys64`、`%LOCALAPPDATA%/Programs/msys64` 下的 `ucrt64/bin`、`mingw64/bin`、`clang64/bin`，以及 `STM32CubeMX_PATH` 环境变量、CubeMX 卸载登记项、`Program Files\STMicroelectronics\STM32Cube` 等位置下的 CubeMX。找不到时，错误与 `firmware_doctor` 会列出已检查的目录。
 
 ### openocd.cfg（工程内优先）
 
@@ -467,11 +471,11 @@ source [find target/stm32f1x.cfg]
 | 插件未加载 | profile 的 `dsh.profile.bundles` 未包含 `dsh-firmware`，或未重启 | 重装并重启 DSH；用 `dsh plugin --profile desktop why dsh-firmware` 校验 |
 | 修改代码后行为未变 | 用 `file:` 安装，宿主读取的是拷贝 | 改用 `link:`，重新 `npm run build` 并重启 DSH |
 | 报缺工具链 | 未安装或路径未收录 | 先跑 `/stm32-env` 看缺什么，再 `/stm32-setup` 安装；或手工设置 `binDirs` |
-| 烧录报探针占用 | 其他调试器（VS Code、残留 openocd）持有探针 | `/stm32-stop`，关闭其他调试器后重试；`stm32_doctor` 会列出残留进程 |
+| 烧录报探针占用 | 其他调试器（VS Code、残留 openocd）持有探针 | `/stm32-stop`，关闭其他调试器后重试；`firmware_doctor` 会列出残留进程 |
 | 烧录后 SWD 失联 | `.ioc` 未启用 Serial Wire | 用 `stm32_ioc_plan` 的 `serialWire: true` 补齐后重新生成并烧录 |
 | 生成后外设被丢弃 | `.ioc` 键与外设推导不一致 | 用 `stm32_ioc_verify` 让 CubeMX 诊断 |
 | 面板空白或数据不更新 | 服务端改动未重启，或 `lib` 比进程新 | 完全退出 DSH 再启动；面板状态条会提示「有新构建」 |
-| 串口无数据 | 端口选择错误（如选到 DAPLink 虚拟串口） | `stm32_serial list` 确认端口；应用串口通常在 CH340 等 USB 转串口设备上 |
+| 串口无数据 | 端口选择错误（如选到 DAPLink 虚拟串口） | `firmware_serial list` 确认端口；应用串口通常在 CH340 等 USB 转串口设备上 |
 
 ## 开发与测试
 

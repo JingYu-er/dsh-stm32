@@ -6,6 +6,7 @@
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
+    "./providers": "./lib/providers/index.js",
     "./client": "./lib/client.js",
     "./package.json": "./package.json"
   },
@@ -16,6 +17,7 @@
     "assets/ioc",
     "scripts/assets/svd-f1.mjs",
     "docs/reading-guide.md",
+    "docs/providers.md",
     "cordis.patch.yml",
     "README.md",
     "README_EN.md",

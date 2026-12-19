@@ -1,5 +1,23 @@
 # 开发笔记（原 README）
 
+## 2026-12-19：Provider API v1 与选择性公共工具名（未发布）
+
+用户决策（m11078）：开始抽 public provider 接口，让现有 STM32 引擎成为第一个 provider；只有语义真正跨芯片的工具才改 `firmware_*`，`.ioc` 事务等 STM32 专用工具不改名。0.2.0 已发布到 npm，本轮改动未指定新版本号，也未发布。
+
+实现：
+
+- `src/providers/contract.ts`：`FIRMWARE_PROVIDER_API_VERSION = 1`，`FirmwareProvider` 包含稳定 `id`、展示元数据、`capabilities`、可选 `publicToolNames`、只读 `detectProject` 与 `register`。`FirmwareProjectMatch` 带 `confidence` 与可复核的 `evidence`。
+- `src/providers/stm32.ts`：首个内置 provider，集中转交原 `src/index.ts` 的 41 项工具注册，不改引擎。工程识别只认合法 `.dsh-stm32/project.json`、`dsh-stm32.conf`（置信度 1）或根目录 `.ioc`（0.9）；只有 CMakeLists 不猜测。`capabilities` 如实列出 STM32 23 项能力，不写 ESP32。
+- `src/providers/registry.ts`：id/API/元数据校验；用隔离 `tools.register` 收集器接住原生工具后再统一安装。重复 id、非法公共名、跨 provider 同名工具都拒绝；provider 注册抛错或宿主拒绝时反向调用已返回的 disposer 并回滚已占用名字。`activate` 返回每个 provider 的 `tools` 与 `dispose`，入口 `dispose` 事件统一卸载。其他 provider 不受后失败 provider 影响。
+- `src/providers/public-tools.ts`：显式 16 个公共名与 25 个 STM32 专用名单，二者并集正好是原 41 个原生工具名。`FirmwareProvider.publicToolNames` 由 provider 自己声明；registry 为每项生成 `firmware_*` 主定义（描述中的工具名同步换成公共名）与原 `stm32_*` 兼容别名（描述明确标为旧名）。两者共享同一 execute/schema，经 `instrumentContext` 后各自带事件包装。`tool-events` 默认埋点同时识别 `stm32_*` 与 `firmware_*`。
+- `src/index.ts` 只装配，不再逐个导入注册工具；根入口 re-export provider API，`package.json` 新增 `"./providers": "./lib/providers/index.js"` 并把 `docs/providers.md` 纳入发布。`src/types.ts` 的 `ToolsService` 契约不变。
+
+命名分类理由：`doctor/project_export/build/flash/debug_*/serial/wave*/pdf/datasheet*/part_search` 是通用工作流或与芯片无关的文档/串口能力；`env_install` 仍安装 MSYS2/ARM 工具链，`project_create` 是 CubeMX/HAL/寄存器脚手架，`generate` 是 CubeMX，`watch/canvas/rtt` 绑定 STM32 ELF/OpenOCD/SVD，`sch_*` 的引脚候选及对账依赖 CubeMX `.ioc`，这些以及资源缓存/DFP/下载/布局/路由/代码补丁均保持 STM32 名。当前只存在 STM32 provider；公共名直接由 STM32 提供，后续 ESP32 若要声明相同 `firmware_*` 必须先实现共享路由，registry 现在会拒绝重名，绝不静默覆盖。
+
+文档与提示：中文、英文 README 的通用工具表、示例、故障排查统一推荐 `firmware_*`，写明旧名兼容与专用名边界；内置 `stm32-workflow` skill 中 24 处通用工具引用改为公共名（专用操作与 slash command 不变）；新增 `docs/providers.md` 与 CHANGELOG「未发布」段；0.2.0 历史记录不回改。
+
+验收：新增 `test/provider-units.test.mjs` 8 项（内置 provider、唯一性与版本校验、工程识别正反例、41 原生分类覆盖、57 注册名/16 别名/25 专用不改、公共与旧名真实调用一致、抛错回滚/宿主拒绝/跨 provider 冲突、包导出）。`npm run build` 成功；完整 `npm test` **119 个离线套件、1588 项通过、0 失败**；`npm run test:pack` 全部 PASS；`npm run test:size` 包体 **2517.9 KB**、解包 9392.1 KB / **371 个文件**（原 365，+5 provider JS/+1 docs），护栏通过。`npm pack --dry-run` 核对 5 个 provider JS 与 `docs/providers.md` 均在包内。本轮不宣称 ESP32 可用。
+
 ## 2026-12-19：dsh-firmware 0.2.0 更名与兼容边界
 
 判断：仓库、npm 包与展示品牌先迁移为芯片中性的 `dsh-firmware`；当前只有 STM32 适配，因此不提前把 41 个工具改成 `firmware_*`。0.2.0 只变更对外身份，现有工具、斜杠命令、配置与工程数据保持原路径，等 ESP32 等平台落地时再统一公共工具面，避免“通用前缀包着 STM32 专用工具”以及新旧两套工具同时注册造成数量翻倍。

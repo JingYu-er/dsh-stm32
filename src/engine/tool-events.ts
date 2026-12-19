@@ -102,7 +102,7 @@ export function instrumentContext(
   ctx: DshContext,
   options: { include?: (name: string) => boolean } = {},
 ): DshContext {
-  const include = options.include ?? ((name: string) => name.startsWith("stm32_"));
+  const include = options.include ?? ((name: string) => name.startsWith("stm32_") || name.startsWith("firmware_"));
   const tools: ToolsService = {
     register(tool: ToolDefinition): () => void {
       return ctx.tools.register(include(tool.name) ? withToolEvents(tool) : tool);
