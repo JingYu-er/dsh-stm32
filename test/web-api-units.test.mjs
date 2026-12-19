@@ -243,9 +243,9 @@ test("handleWebApi：探测与安装计划的入参校验在动手之前", async
   assert.match(String(badPkg.body.error), /不能以 - 开头/u);
 });
 
-  test("WEB_API_PATHS：一百一十条路由都在前缀下，且没有重复", () => {
-    assert.equal(WEB_API_PATHS.length, 110);
-    assert.equal(new Set(WEB_API_PATHS).size, 110);
+  test("WEB_API_PATHS：一百一十二条路由都在前缀下，且没有重复", () => {
+    assert.equal(WEB_API_PATHS.length, 112);
+    assert.equal(new Set(WEB_API_PATHS).size, 112);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/probe-select"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/schematic/review"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/debug/session"), true);
@@ -258,8 +258,8 @@ test("handleWebApi：探测与安装计划的入参校验在动手之前", async
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/monitor/state"), true, "Monitor 增量采样");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/monitor/start"), true, "Monitor 开始采集");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/monitor/probe-test"), true, "Monitor 探针连接测试");
-  assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/monitor/flow"), true, "Monitor 流程工程文件持久化");
-  assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/monitor/dashboard"), true, "Monitor 仪表盘工程文件持久化");
+  assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/canvas/flow") && WEB_API_PATHS.includes(WEB_API_PREFIX + "/monitor/flow"), true, "画布流程工程文件持久化（旧路由保留兼容）");
+  assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/canvas/dashboard") && WEB_API_PATHS.includes(WEB_API_PREFIX + "/monitor/dashboard"), true, "画布仪表盘工程文件持久化（旧路由保留兼容）");
   assert.equal(WEB_API_PATHS.includes(WEB_API_PREFIX + "/monitor/targets"), true, "Monitor 列出可用目标核");
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/layout"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/static"), true, "编辑器内核从静态路由取（S249）");
@@ -428,6 +428,8 @@ test("GET /projects 同一个工程只列一次，索引里的相对路径与扫
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-web-proj-"));
   fs.mkdirSync(path.join(dir, "alpha"), { recursive: true });
   fs.writeFileSync(path.join(dir, "alpha", "alpha.ioc"), "Mcu.Name=STM32F103C8T6\n", "utf8");
+  fs.mkdirSync(path.join(dir, "vendor-only"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "vendor-only", "other.ioc"), "Mcu.Name=STM32F103C8T6\n", "utf8");
   fs.mkdirSync(path.join(dir, ".dsh-stm32"), { recursive: true });
   fs.writeFileSync(
     path.join(dir, ".dsh-stm32", "workspace.conf"),
@@ -445,6 +447,8 @@ test("GET /projects 同一个工程只列一次，索引里的相对路径与扫
   assert.equal(res.status, 200);
   const dirs = res.body.projects.entries.map((item) => item.dir.toLowerCase().replace(/\\/gu, "/"));
   assert.equal(dirs.filter((item) => item.endsWith("/alpha")).length, 1, "同一个工程只出现一次");
+  assert.equal(dirs.some((item) => item.endsWith("/vendor-only")), false, "仅凭 .ioc 的目录不进入工程选择器");
+  assert.equal(fs.existsSync(path.join(dir, "alpha", ".dsh-stm32", "project.json")), true, "旧索引登记的工程补写插件清单");
 });
 
 
@@ -1892,4 +1896,29 @@ test("一帧都解不出时也要把文本行送给控制台（S337）", () => {
   const api = fs.readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
   assert.ok(api.includes("if (frames.length === 0 && tail.lines.length === 0)"), "没有帧但有行时不能提前 return");
   assert.ok(api.indexOf("const tail = waveLines(sentLineSeq);") < api.indexOf("if (frames.length === 0 && tail.lines.length === 0)"), "先取行再判断");
+});
+
+test("新画布接口 GET/POST 均可用且保存校验 revision", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-web-api-canvas-"));
+  const deps = { subprocess: fakeSubprocess, env: { DSH_STM32_NO_CONFIG: "1" } };
+  const first = await handleWebApi({ method: "GET", path: WEB_API_PREFIX + "/canvas/flow", query: { projectDir: dir }, deps });
+  assert.equal(first.status, 200, "GET /canvas/flow 不能被 needsBody 挡成 405");
+  assert.equal(first.body.ok, true);
+  assert.equal(first.body.exists, false);
+  const saved = await handleWebApi({
+    method: "POST",
+    path: WEB_API_PREFIX + "/canvas/flow",
+    body: JSON.stringify({ projectDir: dir, expectedRevision: "", flow: { version: 3, nodes: [], edges: [], definitions: [] } }),
+    deps,
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.ok, true);
+  assert.match(saved.body.revision, /^[0-9a-f]{64}$/u);
+  const stale = await handleWebApi({
+    method: "POST",
+    path: WEB_API_PREFIX + "/canvas/flow",
+    body: JSON.stringify({ projectDir: dir, expectedRevision: "", flow: { version: 3, nodes: [], edges: [], definitions: [] } }),
+    deps,
+  });
+  assert.equal(stale.status, 409, "过期 revision 返回 409，不覆盖磁盘");
 });

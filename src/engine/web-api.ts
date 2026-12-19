@@ -37,7 +37,7 @@ import {
 } from "./event-bus.js";
 import { evidencePolicy, evidenceRoot, pruneEvidence } from "./event-log.js";
 import { runAssist, type AssistHistoryItem } from "./assist.js";
-import { readProjectConf, readWorkspaceIndex, scanWorkspaceProjects } from "./project-conf.js";
+import { ensureProjectMarker, readProjectConf, readProjectMarker, readWorkspaceIndex, scanWorkspaceProjects } from "./project-conf.js";
 import type { WorkspaceProject } from "./project-conf.js";
 import { resolveProjectLayout } from "./project-layout.js";
 import { applyIocPlan, planIocChanges } from "./ioc-plan.js";
@@ -581,8 +581,10 @@ export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/monitor/record/stop",
   WEB_API_PREFIX + "/monitor/recordings",
   WEB_API_PREFIX + "/monitor/recording",
-  WEB_API_PREFIX + "/monitor/flow",
-  WEB_API_PREFIX + "/monitor/dashboard",
+WEB_API_PREFIX + "/monitor/flow",
+WEB_API_PREFIX + "/monitor/dashboard",
+WEB_API_PREFIX + "/canvas/flow",
+WEB_API_PREFIX + "/canvas/dashboard",
   WEB_API_PREFIX + "/watch-recording",
   WEB_API_PREFIX + "/watch-recording/start",
   WEB_API_PREFIX + "/watch-recording/stop",
@@ -864,6 +866,8 @@ export async function handleWebApi(input: {
   path !== WEB_API_PREFIX + "/monitor/recording" &&
     path !== WEB_API_PREFIX + "/monitor/flow" &&
     path !== WEB_API_PREFIX + "/monitor/dashboard" &&
+    path !== WEB_API_PREFIX + "/canvas/flow" &&
+    path !== WEB_API_PREFIX + "/canvas/dashboard" &&
   path !== WEB_API_PREFIX + "/pinout" &&
     path !== WEB_API_PREFIX + "/clocks" &&
     path !== WEB_API_PREFIX + "/faults" &&
@@ -905,6 +909,8 @@ export async function handleWebApi(input: {
     path === WEB_API_PREFIX + "/watch" ||
     path === WEB_API_PREFIX + "/monitor/flow" ||
     path === WEB_API_PREFIX + "/monitor/dashboard" ||
+    path === WEB_API_PREFIX + "/canvas/flow" ||
+    path === WEB_API_PREFIX + "/canvas/dashboard" ||
     path === WEB_API_PREFIX + "/bluetooth/ble/scan" ||
   path === WEB_API_PREFIX + "/bluetooth/ble/scan/status" ||
   path === WEB_API_PREFIX + "/bluetooth/ble/disconnect" ||
@@ -1347,13 +1353,18 @@ export async function handleWebApi(input: {
       });
     }
     const index = readWorkspaceIndex(workspaceRoot);
+    // 旧版只靠工作区索引的工程是插件登记的既有工程：补写自有清单后按统一身份展示。
+    for (const item of index.projects) {
+      if (item.exists) ensureProjectMarker(item.dir);
+    }
+    const indexed = index.projects.filter((item) => item.exists && readProjectMarker(item.dir) !== null);
     const scanned = scanWorkspaceProjects(workspaceRoot);
     /* 合并时按「规范化后的绝对路径」去重（S237）：索引里写的是相对路径，
        扫描给的是绝对路径，同一个工程会因为大小写与分隔符不同被列两遍。 */
     const keyOf = (dir: string): string => resolve(dir).toLowerCase().replace(/\\/gu, "/");
     const seen = new Set<string>();
     const merged: WorkspaceProject[] = [];
-    for (const item of [...index.projects, ...scanned]) {
+    for (const item of [...indexed, ...scanned]) {
       const key = keyOf(item.dir);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -2035,7 +2046,7 @@ export async function handleWebApi(input: {
     if (!result.ok) return fail(404, result.error);
     return ok({ recording: result.data });
   }
-  if (path === WEB_API_PREFIX + "/monitor/flow") {
+  if (path === WEB_API_PREFIX + "/canvas/flow" || path === WEB_API_PREFIX + "/monitor/flow") {
     if (method === "GET") {
       const requested = typeof query["projectDir"] === "string" ? query["projectDir"] : "";
       const projectDir = firmwareProject(requested);
@@ -2049,16 +2060,20 @@ export async function handleWebApi(input: {
         document: loaded.document,
         flow: loaded.document?.flow ?? null,
         savedAt: loaded.document?.savedAt ?? "",
+        revision: loaded.revision,
       });
     }
     const requested = typeof parsed.value["projectDir"] === "string" ? parsed.value["projectDir"] : "";
     const projectDir = firmwareProject(requested);
     if (projectDir === "") return fail(400, PROJECT_DIR_REQUIRED);
-    const saved = writeProjectFlow(projectDir, parsed.value["flow"]);
-    if (!saved.ok) return fail(400, saved.error ?? "保存流程失败");
-    return ok({ document: saved.document, migrated: false, path: saved.path });
+    const expectedRevision = parsed.value["force"] === true
+      ? undefined
+      : (typeof parsed.value["expectedRevision"] === "string" ? parsed.value["expectedRevision"] : undefined);
+    const saved = writeProjectFlow(projectDir, parsed.value["flow"], expectedRevision === undefined ? undefined : { expectedRevision });
+    if (!saved.ok) return fail(saved.conflict === true ? 409 : 400, saved.error ?? "保存流程失败");
+    return ok({ document: saved.document, migrated: false, path: saved.path, revision: saved.revision ?? "" });
   }
-  if (path === WEB_API_PREFIX + "/monitor/dashboard") {
+  if (path === WEB_API_PREFIX + "/canvas/dashboard" || path === WEB_API_PREFIX + "/monitor/dashboard") {
     if (method === "GET") {
       const requested = typeof query["projectDir"] === "string" ? query["projectDir"] : "";
       const projectDir = firmwareProject(requested);

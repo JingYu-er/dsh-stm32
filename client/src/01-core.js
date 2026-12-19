@@ -76,7 +76,7 @@
         payload !== null && typeof payload === "object" && typeof payload.error === "string" && payload.error !== ""
           ? payload.error
           : "接口返回失败（HTTP " + String(response.status) + "）";
-      return { ok: false, error: message };
+      return { ok: false, error: message, status: response.status };
     }
 
     /* ------------------------------ 小工具 ------------------------------ */
@@ -963,15 +963,16 @@
   ".d32-app { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--d32-bg); color: var(--d32-text); }",
   ".d32-workbench { display: flex; flex-direction: row; flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; }",
   /* 按钮与输入：VS Code 的形状是 2px 直角感 */
-  ".d32-page button { font-family: var(--d32-font); font-size: 12px; color: var(--d32-text); background: var(--d32-raise); border: 1px solid var(--d32-line-2); border-radius: var(--d32-r); padding: 3px 10px; cursor: pointer; }",
-  ".d32-page button:hover:not(:disabled) { background: var(--d32-hover); }",
-  ".d32-page button:active:not(:disabled) { background: var(--d32-line); }",
-  ".d32-page button:disabled { opacity: 0.45; cursor: default; }",
-  ".d32-page button[data-variant=\"primary\"] { background: var(--d32-accent); border-color: var(--d32-accent); color: #ffffff; }",
-  ".d32-page button[data-variant=\"primary\"]:hover:not(:disabled) { filter: brightness(1.08); }",
-  ".d32-page button:focus-visible { outline: 1px solid var(--d32-accent); outline-offset: 1px; }",
-  ".d32-page input:not([class*=\"cm-\"]), .d32-page textarea:not([class*=\"cm-\"]), .d32-page select { font-family: var(--d32-font); font-size: 12px; color: var(--d32-text); background: var(--d32-raise); border: 1px solid var(--d32-line-2); border-radius: var(--d32-r); padding: 3px 8px; }",
-  ".d32-page input:not([class*=\"cm-\"]):focus, .d32-page textarea:not([class*=\"cm-\"]):focus, .d32-page select:focus { outline: none; border-color: var(--d32-accent); }",
+  /* 这里只是无类控件的缺省皮肤。整条选择器放进零优先级的 :where，任何组件的类样式（端口圆点、节点关闭钮、图表按钮等）都应能覆盖它，不能反过来按元素权重压掉组件规则。 */
+  ":where(.d32-page button) { font-family: var(--d32-font); font-size: 12px; color: var(--d32-text); background: var(--d32-raise); border: 1px solid var(--d32-line-2); border-radius: var(--d32-r); padding: 3px 10px; cursor: pointer; }",
+  ":where(.d32-page button:hover:not(:disabled)) { background: var(--d32-hover); }",
+  ":where(.d32-page button:active:not(:disabled)) { background: var(--d32-line); }",
+  ":where(.d32-page button:disabled) { opacity: 0.45; cursor: default; }",
+  ":where(.d32-page button[data-variant=\"primary\"]) { background: var(--d32-accent); border-color: var(--d32-accent); color: #ffffff; }",
+  ":where(.d32-page button[data-variant=\"primary\"]:hover:not(:disabled)) { filter: brightness(1.08); }",
+  ":where(.d32-page button:focus-visible) { outline: 1px solid var(--d32-accent); outline-offset: 1px; }",
+  ":where(.d32-page input:not([class*=\"cm-\"]), .d32-page textarea:not([class*=\"cm-\"]), .d32-page select) { font-family: var(--d32-font); font-size: 12px; color: var(--d32-text); background: var(--d32-raise); border: 1px solid var(--d32-line-2); border-radius: var(--d32-r); padding: 3px 8px; }",
+  ":where(.d32-page input:not([class*=\"cm-\"]):focus, .d32-page textarea:not([class*=\"cm-\"]):focus, .d32-page select:focus) { outline: none; border-color: var(--d32-accent); }",
   ".d32-page [data-clickable-row]:hover { background: var(--d32-hover); }",
   /* 探针选择：自绘下拉，避免 Windows 原生 select 的白色弹层与 DSH 深色界面不一致。 */
   ".d32-page .d32-probe-select { position: relative; flex: 1 1 auto; min-width: 0; }",
@@ -1461,56 +1462,56 @@
   ".d32-page ::-webkit-scrollbar-thumb, .d32-page .d32-app ::-webkit-scrollbar-thumb { background: var(--d32-line-2); border: 3px solid transparent; background-clip: content-box; }",
   ".d32-page ::-webkit-scrollbar-thumb:hover, .d32-page .d32-app ::-webkit-scrollbar-thumb:hover { background: var(--d32-text-3); background-clip: content-box; border: 3px solid transparent; }",
   /* Monitor（非侵入变量监视）：左侧变量选择，右侧实时曲线与数值卡。 */
-  ".d32-monitor { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--d32-bg); }",
-  ".d32-monitor-head { flex: 0 0 40px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--d32-line); white-space: nowrap; overflow-x: auto; }",
-  ".d32-monitor-head-title { flex: 0 0 auto; white-space: nowrap; font-family: var(--d32-font); font-size: 12px; color: var(--d32-text-2); letter-spacing: 0.02em; }",
-  ".d32-monitor-head-meta { flex: 1 1 80px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 11px; color: var(--d32-text-3); }",
-  ".d32-monitor-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }",
-  ".d32-monitor-status { display: flex; align-items: center; gap: 7px; font-family: var(--d32-font); font-size: 11px; color: var(--d32-text-2); }",
-  ".d32-monitor-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--d32-text-3); flex: 0 0 auto; }",
-  ".d32-monitor-dot[data-on='1'] { background: #4ec9b0; }",
-  ".d32-monitor-dot[data-paused='1'] { background: var(--d32-warn); }",
-  ".d32-monitor-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }",
-  ".d32-monitor-card { min-width: 0; padding: 10px 12px; border: 1px solid var(--d32-line); border-radius: 8px; background: var(--d32-panel); }",
-  ".d32-monitor-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--d32-font-code); font-size: 11.5px; color: var(--d32-text-2); }",
-  ".d32-monitor-card-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-  ".d32-monitor-card-type { flex: 0 1 auto; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--d32-text-3); font-size: 10.5px; }",
-  ".d32-monitor-card-value { margin-top: 5px; font-family: var(--d32-font-code); font-size: 22px; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--d32-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-  ".d32-monitor-card-sub { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-family: var(--d32-font-code); font-size: 10.5px; color: var(--d32-text-3); font-variant-numeric: tabular-nums; }",
-  ".d32-monitor-card-spark { margin-left: auto; flex: 0 0 auto; opacity: 0.9; }",
-  ".d32-monitor-chart-wrap { padding: 10px 12px 8px; border: 1px solid var(--d32-line); border-radius: 8px; background: var(--d32-panel); }",
-  ".d32-monitor-chart-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }",
-  ".d32-monitor-chart-title { font-family: var(--d32-font); font-size: 12px; color: var(--d32-text-2); }",
-  ".d32-monitor-chart-note { font-family: var(--d32-font); font-size: 11px; color: var(--d32-text-3); }",
-  ".d32-monitor-chart { display: block; width: 100%; height: 290px; }",
-  ".d32-monitor-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 220px; padding: 24px; text-align: center; border: 1px dashed var(--d32-line-2); border-radius: 8px; color: var(--d32-text-3); font-size: 12px; line-height: 1.7; }",
-  ".d32-monitor-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-family: var(--d32-font-code); font-size: 10.5px; color: var(--d32-text-3); }",
-  ".d32-monitor-error { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-err) 45%, transparent); border-radius: 6px; color: var(--d32-err); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
-  ".d32-monitor-notice { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-accent) 45%, transparent); border-radius: 6px; color: var(--d32-text-2); background: color-mix(in srgb, var(--d32-accent) 8%, transparent); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
-  ".d32-monitor-conflict { margin: 0 0 8px; padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-warn) 55%, transparent); border-radius: 6px; color: var(--d32-text-2); background: color-mix(in srgb, var(--d32-warn) 9%, transparent); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
-  ".d32-monitor-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-family: var(--d32-font); }",
-  ".d32-monitor-side-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }",
-  ".d32-monitor-side-label { font-size: 11px; color: var(--d32-text-3); }",
-  ".d32-monitor-side input[type='search'] { width: 100%; height: 26px; padding: 0 7px; box-sizing: border-box; color: var(--d32-text); background: var(--d32-bg); border: 1px solid var(--d32-line-2); border-radius: 5px; font-family: var(--d32-font); font-size: 11.5px; }",
-  ".d32-monitor-var { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 3px 5px; border-radius: 4px; cursor: pointer; }",
-  ".d32-monitor-var:hover { background: var(--d32-hover); }",
-  ".d32-monitor-var[data-disabled='1'] { opacity: 0.45; cursor: not-allowed; }",
-  ".d32-monitor-var[data-disabled='1']:hover { background: transparent; }",
-  ".d32-monitor-var input { flex: 0 0 auto; margin: 0; accent-color: var(--d32-accent); }",
-  ".d32-monitor-var-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }",
-  ".d32-monitor-var-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 11.5px; color: var(--d32-text); }",
-  ".d32-monitor-var-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 10px; color: var(--d32-text-3); }",
-  ".d32-monitor-var-addr { flex: 0 0 auto; font-family: var(--d32-font-code); font-size: 10px; color: var(--d32-text-3); }",
-  ".d32-monitor-list { display: flex; flex-direction: column; gap: 1px; }",
-  ".d32-monitor-var-scroll { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px 2px 0; border-top: 1px solid var(--d32-line); border-bottom: 1px solid var(--d32-line); scrollbar-width: thin; scrollbar-color: var(--d32-line-2) transparent; }",
-  ".d32-monitor-note { font-size: 11px; line-height: 1.6; color: var(--d32-text-3); }",
+  ".d32-canvas { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--d32-bg); }",
+  ".d32-canvas-head { flex: 0 0 40px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--d32-line); white-space: nowrap; overflow-x: auto; }",
+  ".d32-canvas-head-title { flex: 0 0 auto; white-space: nowrap; font-family: var(--d32-font); font-size: 12px; color: var(--d32-text-2); letter-spacing: 0.02em; }",
+  ".d32-canvas-head-meta { flex: 1 1 80px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 11px; color: var(--d32-text-3); }",
+  ".d32-canvas-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }",
+  ".d32-canvas-status { display: flex; align-items: center; gap: 7px; font-family: var(--d32-font); font-size: 11px; color: var(--d32-text-2); }",
+  ".d32-canvas-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--d32-text-3); flex: 0 0 auto; }",
+  ".d32-canvas-dot[data-on='1'] { background: #4ec9b0; }",
+  ".d32-canvas-dot[data-paused='1'] { background: var(--d32-warn); }",
+  ".d32-canvas-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }",
+  ".d32-canvas-card { min-width: 0; padding: 10px 12px; border: 1px solid var(--d32-line); border-radius: 8px; background: var(--d32-panel); }",
+  ".d32-canvas-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--d32-font-code); font-size: 11.5px; color: var(--d32-text-2); }",
+  ".d32-canvas-card-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+  ".d32-canvas-card-type { flex: 0 1 auto; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--d32-text-3); font-size: 10.5px; }",
+  ".d32-canvas-card-value { margin-top: 5px; font-family: var(--d32-font-code); font-size: 22px; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--d32-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+  ".d32-canvas-card-sub { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-family: var(--d32-font-code); font-size: 10.5px; color: var(--d32-text-3); font-variant-numeric: tabular-nums; }",
+  ".d32-canvas-card-spark { margin-left: auto; flex: 0 0 auto; opacity: 0.9; }",
+  ".d32-canvas-chart-wrap { padding: 10px 12px 8px; border: 1px solid var(--d32-line); border-radius: 8px; background: var(--d32-panel); }",
+  ".d32-canvas-chart-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }",
+  ".d32-canvas-chart-title { font-family: var(--d32-font); font-size: 12px; color: var(--d32-text-2); }",
+  ".d32-canvas-chart-note { font-family: var(--d32-font); font-size: 11px; color: var(--d32-text-3); }",
+  ".d32-canvas-chart { display: block; width: 100%; height: 290px; }",
+  ".d32-canvas-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 220px; padding: 24px; text-align: center; border: 1px dashed var(--d32-line-2); border-radius: 8px; color: var(--d32-text-3); font-size: 12px; line-height: 1.7; }",
+  ".d32-canvas-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-family: var(--d32-font-code); font-size: 10.5px; color: var(--d32-text-3); }",
+  ".d32-canvas-error { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-err) 45%, transparent); border-radius: 6px; color: var(--d32-err); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
+  ".d32-canvas-notice { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-accent) 45%, transparent); border-radius: 6px; color: var(--d32-text-2); background: color-mix(in srgb, var(--d32-accent) 8%, transparent); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
+  ".d32-canvas-conflict { margin: 0 0 8px; padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-warn) 55%, transparent); border-radius: 6px; color: var(--d32-text-2); background: color-mix(in srgb, var(--d32-warn) 9%, transparent); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
+  ".d32-canvas-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-family: var(--d32-font); }",
+  ".d32-canvas-side-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }",
+  ".d32-canvas-side-label { font-size: 11px; color: var(--d32-text-3); }",
+  ".d32-canvas-side input[type='search'] { width: 100%; height: 26px; padding: 0 7px; box-sizing: border-box; color: var(--d32-text); background: var(--d32-bg); border: 1px solid var(--d32-line-2); border-radius: 5px; font-family: var(--d32-font); font-size: 11.5px; }",
+  ".d32-canvas-var { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 3px 5px; border-radius: 4px; cursor: pointer; }",
+  ".d32-canvas-var:hover { background: var(--d32-hover); }",
+  ".d32-canvas-var[data-disabled='1'] { opacity: 0.45; cursor: not-allowed; }",
+  ".d32-canvas-var[data-disabled='1']:hover { background: transparent; }",
+  ".d32-canvas-var input { flex: 0 0 auto; margin: 0; accent-color: var(--d32-accent); }",
+  ".d32-canvas-var-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }",
+  ".d32-canvas-var-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 11.5px; color: var(--d32-text); }",
+  ".d32-canvas-var-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 10px; color: var(--d32-text-3); }",
+  ".d32-canvas-var-addr { flex: 0 0 auto; font-family: var(--d32-font-code); font-size: 10px; color: var(--d32-text-3); }",
+  ".d32-canvas-list { display: flex; flex-direction: column; gap: 1px; }",
+  ".d32-canvas-var-scroll { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px 2px 0; border-top: 1px solid var(--d32-line); border-bottom: 1px solid var(--d32-line); scrollbar-width: thin; scrollbar-color: var(--d32-line-2) transparent; }",
+  ".d32-canvas-note { font-size: 11px; line-height: 1.6; color: var(--d32-text-3); }",
   /* Monitor FLOW：节点画布、端口连线、属性面板。 */
   ".d32-flow-body { flex: 1 1 auto; min-height: 0; display: flex; min-width: 0; position: relative; }",
-  ".d32-monitor-head > .d32-btn { flex: 0 0 auto; white-space: nowrap; }",
-  ".d32-monitor-head .d32-monitor-status { flex: 0 0 auto; white-space: nowrap; }",
+  ".d32-canvas-head > .d32-btn { flex: 0 0 auto; white-space: nowrap; }",
+  ".d32-canvas-head .d32-canvas-status { flex: 0 0 auto; white-space: nowrap; }",
   ".d32-flow-canvas { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; position: relative; cursor: grab; background-color: var(--d32-bg); background-image: radial-gradient(circle, var(--d32-line) 1px, transparent 1px); background-size: 18px 18px; }",
   ".d32-flow-canvas[data-panning='1'] { cursor: grabbing; }",
-  ".d32-flow-world { position: relative; min-width: 100%; min-height: 100%; }",
+    ".d32-flow-world { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; transform-origin: 0 0; }",
   ".d32-flow-node { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--d32-line-2); border-radius: 6px; background: var(--d32-panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); color: var(--d32-text); }",
   ".d32-flow-node { cursor: default; }",
   ".d32-flow-node[data-selected='1'] { border-color: var(--d32-accent); box-shadow: 0 0 0 1px var(--d32-accent), 0 4px 14px rgba(0, 0, 0, 0.22); }",
@@ -1519,7 +1520,8 @@
   ".d32-flow-node-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font); font-size: 11.5px; color: var(--d32-text); }",
   ".d32-flow-node-close { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0 !important; border: 0; background: transparent; color: var(--d32-text-3); cursor: pointer; font-size: 13px; line-height: 1; }",
   ".d32-flow-node-close:hover { color: var(--d32-err); background: transparent; }",
-  ".d32-flow-node-body { flex: 1 1 auto; min-height: 0; padding: 4px 0 6px; overflow: auto; display: flex; flex-direction: column; }",
+  /* 端口本来就骑在节点边界上，不能把这点外伸算成横向滚动内容；只在纵向放不下时滚动。 */
+  ".d32-flow-node-body { flex: 1 1 auto; min-height: 0; padding: 4px 0 6px; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; }",
   ".d32-flow-node-resize { position: absolute; z-index: 1; touch-action: none; }",
   ".d32-flow-node-resize:hover { background: color-mix(in srgb, var(--d32-accent) 45%, transparent); }",
   ".d32-flow-node-resize-e { top: 6px; right: 0; bottom: 6px; width: 6px; cursor: ew-resize; }",
@@ -1578,10 +1580,10 @@
   ".d32-flow-node-legend span + span::before { content: ' · '; color: var(--d32-text-3); }",
   ".d32-flow-node-bool { font-size: 15px; font-weight: 600; color: var(--d32-accent); }",
   ".d32-flow-node-error { max-height: 3em; overflow: hidden; }",
-  ".d32-monitor-table-wrap { container-type: inline-size; }",
-  "@container (max-width: 620px) { .d32-monitor-table .d32-monitor-col-addr, .d32-monitor-table .d32-monitor-col-type, .d32-monitor-table .d32-monitor-col-raw, .d32-monitor-table .d32-monitor-col-rms { display: none; } }",
-  "@container (max-width: 480px) { .d32-monitor-table .d32-monitor-col-mean, .d32-monitor-table .d32-monitor-col-max { display: none; } }",
-  "@container (max-width: 360px) { .d32-monitor-table .d32-monitor-col-min, .d32-monitor-table .d32-monitor-col-delta { display: none; } .d32-monitor-table th, .d32-monitor-table td { padding: 5px 6px !important; font-size: 11px; } }",
+  ".d32-canvas-table-wrap { container-type: inline-size; }",
+  "@container (max-width: 620px) { .d32-canvas-table .d32-canvas-col-addr, .d32-canvas-table .d32-canvas-col-type, .d32-canvas-table .d32-canvas-col-raw, .d32-canvas-table .d32-canvas-col-rms { display: none; } }",
+  "@container (max-width: 480px) { .d32-canvas-table .d32-canvas-col-mean, .d32-canvas-table .d32-canvas-col-max { display: none; } }",
+  "@container (max-width: 360px) { .d32-canvas-table .d32-canvas-col-min, .d32-canvas-table .d32-canvas-col-delta { display: none; } .d32-canvas-table th, .d32-canvas-table td { padding: 5px 6px !important; font-size: 11px; } }",
   ".d32-flow-edge { fill: none; stroke: var(--d32-accent); stroke-width: 1.5; pointer-events: none; }",
   ".d32-flow-edge[data-selected='1'] { stroke: #f5c542; stroke-width: 2.2; }",
   ".d32-flow-edge-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; }",
@@ -1596,10 +1598,17 @@
   ".d32-flow-pending-hint { position: absolute; left: 10px; top: 10px; padding: 4px 8px; border-radius: 4px; background: var(--d32-panel); border: 1px solid var(--d32-line-2); color: var(--d32-text-3); font-family: var(--d32-font); font-size: 10.5px; z-index: 5; }",
   ".d32-flow-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-family: var(--d32-font); }",
   ".d32-flow-section-title { font-family: var(--d32-font); font-size: 11px; color: var(--d32-text-3); margin: 2px 0 0; }",
-  ".d32-flow-palette { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }",
-  ".d32-flow-palette button { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 6px; border: 1px solid var(--d32-line); border-radius: 4px; background: var(--d32-panel); color: var(--d32-text-2); font-family: var(--d32-font); font-size: 11px; text-align: left; cursor: pointer; }",
-  ".d32-flow-palette button:hover { border-color: var(--d32-line-2); color: var(--d32-text); }",
-  ".d32-flow-palette button .codicon { font-size: 13px; }",
+    ".d32-flow-palette { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }",
+    ".d32-flow-palette button { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 6px; border: 1px solid var(--d32-line); border-radius: 4px; background: var(--d32-panel); color: var(--d32-text-2); font-family: var(--d32-font); font-size: 11px; text-align: left; cursor: pointer; }",
+    ".d32-flow-palette button:hover { border-color: var(--d32-line-2); color: var(--d32-text); }",
+    ".d32-flow-palette button .codicon { font-size: 13px; }",
+    ".d32-flow-palette-tree { display: flex; flex-direction: column; gap: 6px; }",
+    ".d32-flow-palette-group { border: 1px solid var(--d32-line); border-radius: 4px; overflow: hidden; background: var(--d32-panel); }",
+    ".d32-flow-palette-group-head { display: flex; align-items: center; gap: 5px; width: 100%; height: 27px; padding: 0 7px; border: 0; background: var(--d32-raise); color: var(--d32-text); font-family: var(--d32-font); font-size: 11.5px; font-weight: 600; text-align: left; cursor: pointer; }",
+    ".d32-flow-palette-group-head:hover { color: var(--d32-accent); }",
+    ".d32-flow-palette-group-label { flex: 1 1 auto; min-width: 0; }",
+    ".d32-flow-palette-group-count { flex: 0 0 auto; color: var(--d32-text-3); font-size: 10px; font-weight: 400; }",
+    ".d32-flow-palette-group > .d32-flow-palette { padding: 5px; border-top: 1px solid var(--d32-line); }",
   ".d32-flow-var { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 4px; border-radius: 4px; }",
   ".d32-flow-var:hover { background: var(--d32-hover); }",
   ".d32-flow-var-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }",
@@ -10866,13 +10875,14 @@ function waveRobustRange(rows, channelCount) {
       const [activity, setActivity] = useState(() => {
         try {
           const saved = window.localStorage.getItem(ACTIVITY_KEY);
-          if (saved === "files" || saved === "status" || saved === "channels" || saved === "watch" || saved === "monitor") return saved;
+          if (saved === "monitor") return "canvas";
+          if (saved === "files" || saved === "status" || saved === "channels" || saved === "watch" || saved === "canvas") return saved;
         } catch (error) {
           /* 隐私模式下读不到就回默认 */
         }
         return "files";
       });
-      const [monitorViewMode, setMonitorViewMode] = useState("flow");
+      const [canvasViewMode, setCanvasViewMode] = useState("flow");
       useEffect(() => {
         try {
           window.localStorage.setItem(ACTIVITY_KEY, activity);
@@ -10954,10 +10964,10 @@ function waveRobustRange(rows, channelCount) {
       const flow = useFlow(projectDir);
         const flowConfig = flowMonitorConfig(flow.flow);
         const monitor = useMonitor(projectDir, flowConfig);
-        const monitorRecording = useMonitorRecording(projectDir, monitor);
-        const flowChannelSources = useFlowChannelSources(flow, activity === "monitor");
         const [flowChannelRunning, setFlowChannelRunning] = React.useState(false);
         const [flowChannelPaused, setFlowChannelPaused] = React.useState(false);
+        const flowChannelCollecting = activity === "canvas" && flowChannelRunning && !flowChannelPaused;
+        const flowChannelSources = useFlowChannelSources(flow, activity === "canvas", flowChannelCollecting);
         const flowChannelRuntime = {
           data: flowChannelSources,
           running: flowChannelRunning,
@@ -10968,16 +10978,16 @@ function waveRobustRange(rows, channelCount) {
             setFlowChannelRunning(true);
           },
           stop: () => {
-            setFlowChannelRunning(false);
-            setFlowChannelPaused(false);
-            flowChannelSources.reset();
+            /* 停止只冻结当前曲线：保留会话缓存，继续采集时从原图接着画；只有清空采样才丢历史。 */
+            if (flowChannelRunning) setFlowChannelPaused(true);
           },
           pause: () => setFlowChannelPaused(true),
           resume: () => setFlowChannelPaused(false),
           clear: () => flowChannelSources.reset(),
         };
         React.useEffect(() => {
-          if (activity !== "monitor") return;
+          /* 只有真正采集时才按在线列数同步端口；待机页面的旧通道缓存不能覆盖用户配置。 */
+          if (activity !== "canvas" || flowChannelRunning !== true || flowChannelPaused === true) return;
           for (const node of flow.flow.nodes) {
             if (FLOW_CHANNEL_TYPES.indexOf(node.type) < 0) continue;
             const count = flowChannelSources.channelsByNode !== null && typeof flowChannelSources.channelsByNode === "object"
@@ -10987,7 +10997,7 @@ function waveRobustRange(rows, channelCount) {
               flow.updateConfig(node.id, { channels: count });
             }
           }
-        }, [activity, flowChannelSources.version, flow.flow.nodes, flow.updateConfig]);
+        }, [activity, flowChannelRunning, flowChannelPaused, flowChannelSources.version, flow.flow.nodes, flow.updateConfig]);
         React.useEffect(() => {
           if (flowChannelRunning !== true) return;
           if (flow.flow.nodes.some((node) => FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0)) return;
@@ -11307,7 +11317,7 @@ function waveRobustRange(rows, channelCount) {
       const sideTitle =
         activity === "channels"
           ? "通道配置"
-          : activity === "monitor"
+          : activity === "canvas"
             ? "画布"
           : activity === "files"
             ? "工程文件"
@@ -11335,8 +11345,8 @@ function waveRobustRange(rows, channelCount) {
                 onToggle: toggleWaveChannel,
               }),
             })
-          : activity === "monitor"
-        ? e(FlowSidebar, { key: "monitor-side", monitor: monitor, flow: flow, recording: monitorRecording, channelRuntime: flowChannelRuntime, viewMode: monitorViewMode, setViewMode: setMonitorViewMode })
+          : activity === "canvas"
+        ? e(FlowSidebar, { key: "canvas-side", monitor: monitor, flow: flow, channelRuntime: flowChannelRuntime, viewMode: canvasViewMode, setViewMode: setCanvasViewMode })
           : activity === "debug"
           ? e(DebugPage, { key: "debug-page", projectDir: (typeof files.rootDir === "string" && files.rootDir !== "" ? files.rootDir : projectDir) })
           : activity === "files"
@@ -11423,7 +11433,7 @@ function waveRobustRange(rows, channelCount) {
               { key: "status", label: "状态", title: "连接、会话、探针、构建", icon: "pulse" },
               { key: "channels", label: "通道", title: "串口波形工作台：配置、画布、发送", icon: "pulse" },
               { key: "debug", label: "调试", title: "构建、调试、烧录", icon: "debug" },
-        { key: "monitor", label: "画布", title: "流程画布：变量节点、运算、曲线与 CSV", icon: "graph-line" },
+            { key: "canvas", label: "画布", title: "流程画布：变量节点、运算、曲线与 CSV", icon: "graph-line" },
             ],
           }),
           e(
@@ -11524,8 +11534,8 @@ function waveRobustRange(rows, channelCount) {
 
             },
             [
-            activity === "monitor"
-        ? e(MonitorPage, { key: "monitor-page", monitor: monitor, flow: flow, recording: monitorRecording, channelRuntime: flowChannelRuntime, viewMode: monitorViewMode, setViewMode: setMonitorViewMode })
+            activity === "canvas"
+        ? e(CanvasPage, { key: "canvas-page", monitor: monitor, flow: flow, channelRuntime: flowChannelRuntime, viewMode: canvasViewMode, setViewMode: setCanvasViewMode })
               : activity === "channels"
               ? e(WaveCanvas, { viewKey: waveViewKey,
                   key: "wave",

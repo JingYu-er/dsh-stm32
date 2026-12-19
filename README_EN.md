@@ -4,7 +4,7 @@
 [![license](https://img.shields.io/github/license/JingYu-er/dsh-stm32)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4a6cf7)](#known-limitations)
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#known-limitations)
-[![version](https://img.shields.io/badge/version-0.1.12-orange)](https://github.com/JingYu-er/dsh-stm32/releases)
+[![version](https://img.shields.io/badge/version-0.1.16-orange)](https://github.com/JingYu-er/dsh-stm32/releases)
 
 Full-chain STM32 tooling distributed as a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin: 40 tools, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel.
 
@@ -59,7 +59,7 @@ dsh plugin --profile desktop add dsh-stm32
 
 `dsh plugin` runs `pnpm add` inside the profile directory and appends `dsh-stm32` to that profile's `dsh.profile.bundles`. Exit DSH completely and start it again afterwards; bundle layers load at process start only.
 
-- Verify: `dsh plugin --profile desktop why dsh-stm32` prints `0.1.12`
+- Verify: `dsh plugin --profile desktop why dsh-stm32` prints `0.1.16`
 - Uninstall: `dsh plugin --profile desktop remove dsh-stm32`, then restart DSH
 - Web profile: replace `desktop` with `web`
 
@@ -224,6 +224,7 @@ This plugin keeps only the five read-only schematic tools above plus the `.ioc` 
 | `stm32_watch` | Registers and samples expressions (with deltas); `kind=write/read/access` installs hardware watchpoints, limited by the chip's watchpoint count |
 | `stm32_rtt` | RTT channel: firmware keeps the control block in RAM, the host reads it through openocd, output carries level and timestamp |
 | `stm32_serial` | Serial interaction (Windows): `list` / `open` / `read` / `send` / `transact` / `status` / `close` |
+| `stm32_canvas` | Operates the Canvas page: `get` reads a summary or searches ELF symbols; `apply` declares nodes, edges, auto-layout and saves with revision concurrency protection; `undo` reverts the last Agent write. It does not start sampling |
 
 ### RTT on the firmware side (shortest example)
 
@@ -297,7 +298,7 @@ The right pane shares one history with the chat tab: it reads the session's even
 Saving only touches text files inside the project (up to 512 KB, original line endings kept) and backs the file up to `~/.dsh-stm32/file-backups/` first. For files carrying `USER CODE` markers (main.c and friends) an edit outside the markers is reported in the breadcrumb — the next CubeMX regeneration will overwrite it — but saving is not blocked.
 
 The event timeline, failure attribution, pin and clock tables, artifact list and `.ioc` changes are not in the panel: an AI reads them faster than a person does, and the conversation has already reported every one of them. Ask the AI for a summary when you need it.
-Project directories are resolved by convention, and the locations can be set explicitly: firmware lives in `program/`, `firmware/`, `app/`, `user/`, `fw/`, `code/`, or the project root; when none of them match, `*.ioc` is scanned two levels deep and its parent directory becomes the firmware directory (the name is yours to choose); the KiCad project lives in `hardware/`, `kicad/`, `hw/`, or `pcb/` (otherwise `*.kicad_pro` is scanned); configuration and baselines stay in `.dsh-stm32/` at the project root. Both locations can be written to `dsh-stm32.conf` (`firmware=` / `hardware=`), and an `ioc=` entry wins over all conventions. The workspace index always lives in `<workspace>/.dsh-stm32/workspace.conf` and the project description in the project root; `stm32_layout_fix` moves misplaced files (backing them up first).
+Project identity comes only from the plugin's own manifest, **`<project root>/.dsh-stm32/project.json`** (`schema: 1`, `kind: "dsh-stm32.project"`, name and creation time). HAL, register-level, KiCad, and future chip projects are all discovered through this manifest; `.ioc`, `CMakeLists.txt`, `.kicad_pro`, and `program/` only describe the internal layout of an already identified project and are no longer used to guess whether a directory is a dsh-stm32 project. The manifest is written when a project is created or first used by the plugin, and an existing valid manifest is left unchanged. Within a known project, firmware lives in `program/`, `firmware/`, `app/`, `user/`, `fw/`, `code/`, or the project root; when none match, `*.ioc` is scanned two levels deep and its parent becomes the firmware directory. The KiCad project lives in `hardware/`, `kicad/`, `hw/`, or `pcb/` (otherwise `*.kicad_pro` is scanned); configuration and baselines stay in `.dsh-stm32/` at the project root. Both locations can be written to `dsh-stm32.conf` (`firmware=` / `hardware=`), and an `ioc=` entry wins over all conventions. The workspace index always lives in `<workspace>/.dsh-stm32/workspace.conf` and the project description in the project root; `stm32_layout_fix` moves misplaced files (backing them up first).
 
 Opening the panel first loads the most recent records for the session, then appends live. Events are written every 30 seconds to `~/.dsh-stm32/evidence/<date>/<session>/` for replay and export, retained for 7 days and the last 20 sessions by default, all configurable. The panel shows only this session's project and debug session: in a session from another workspace, the panel stays empty instead of borrowing another session's project or debug output.
 

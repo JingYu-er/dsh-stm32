@@ -42,10 +42,54 @@ test("F1：旧版 v1 流程文档迁移到 v2 并规范化节点/连线", () => 
 test("F2：未来版本与损坏文档被明确拒绝", () => {
   const future = migrateProjectFlow({ version: 99, flow: { nodes: [], edges: [] } });
   assert.equal(future.document, null);
-  assert.match(future.error, /版本 99 高于当前支持的版本 2/);
+  assert.match(future.error, /版本 99 高于当前支持的版本 \d+/);
   const broken = migrateProjectFlow({ version: 2, flow: { nodes: "x", edges: [] } });
   assert.equal(broken.document, null);
   assert.match(broken.error, /nodes\/edges 必须是数组/);
+});
+
+test("F5：v3 流程文档保留模块定义、接口、参数与内部边界节点；旧文档迁移为空模块表", () => {
+  const old = migrateProjectFlow({ version: 2, flow: { nodes: [], edges: [] } });
+  assert.deepEqual(old.document.flow.definitions, [], "v2 迁移为 v3 时补空 definitions");
+  const definition = {
+    id: "limit_alarm",
+    name: "越限比较",
+    description: "a > limit",
+    inputs: [{ id: "a", name: "信号 A", type: "number" }],
+    outputs: [{ id: "more", name: "超限", type: "number" }],
+    params: [{ name: "limit", label: "上限", type: "number", default: 80 }],
+    nodes: [
+      { id: "in", type: "sf-input", x: -200, y: 0, config: { port: "a", label: "信号 A" } },
+      { id: "p", type: "param", x: 0, y: 80, config: { name: "limit", label: "上限", type: "number", value: 80 } },
+      { id: "cmp", type: "compare", x: 0, y: 0, config: { op: "gt" } },
+      { id: "out", type: "sf-output", x: 200, y: 0, config: { port: "more", label: "超限" } },
+    ],
+    edges: [
+      { id: "e1", from: { nodeId: "in", port: "value" }, to: { nodeId: "cmp", port: "a" } },
+      { id: "e2", from: { nodeId: "p", port: "value" }, to: { nodeId: "cmp", port: "b" } },
+      { id: "e3", from: { nodeId: "cmp", port: "value" }, to: { nodeId: "out", port: "in" } },
+    ],
+  };
+  const dir = makeProject();
+  try {
+    const saved = writeProjectFlow(dir, {
+      nodes: [{ id: "inst", type: "subflow", x: 10, y: 20, config: { definitionId: "limit_alarm", params: { limit: 42 } } }],
+      edges: [],
+      definitions: [definition, { id: "bad id", name: "损坏", outputs: [], nodes: [], edges: [] }],
+    });
+    assert.equal(saved.ok, true);
+    const loaded = readProjectFlow(dir);
+    assert.equal(loaded.document.version, 3);
+    assert.equal(loaded.document.flow.nodes[0].type, "subflow");
+    assert.equal(loaded.document.flow.definitions.length, 1, "非法模块 ID 跳过");
+    assert.equal(loaded.document.flow.definitions[0].name, "越限比较");
+    assert.equal(loaded.document.flow.definitions[0].params[0].default, 80);
+    assert.equal(loaded.document.flow.definitions[0].inputs[0].name, "信号 A");
+    assert.equal(loaded.document.flow.definitions[0].nodes.find((node) => node.type === "sf-input").config.port, "a");
+    assert.equal(loaded.document.flow.definitions[0].edges.length, 3);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("F3：工程文件读写、原子替换与 .bak 备份", () => {

@@ -88,6 +88,12 @@ interface RuntimeState {
   totalSamples: number;
   dropped: number;
   lastSampleAt: number;
+  /** 上次采样时的逻辑时刻；真实 at 保留 Unix 时间，不参与暂停补偿。 */
+  lastSampleT: number;
+  /** 已累计的暂停时长（毫秒）；样本 t 扣除它，暂停时的时间轴不跳变。 */
+  pausedTotalMs: number;
+  /** 本轮暂停开始的 Unix 时刻；未暂停时为 0。 */
+  pausedAt: number;
   lastReadMs: number;
   actualIntervalMs: number;
   readCount: number;
@@ -101,6 +107,7 @@ interface RuntimeState {
   trigger: MonitorTrigger | null;
   triggerPrev: number | null;
   triggeredAt: number;
+  triggeredT: number;
   triggerArmedAt: number;
   triggerConditionSince: number;
   triggerCurrent: number | null;
@@ -150,6 +157,9 @@ function runtimeEmpty(projectDir = ""): RuntimeState {
     totalSamples: 0,
     dropped: 0,
     lastSampleAt: 0,
+    lastSampleT: 0,
+    pausedTotalMs: 0,
+    pausedAt: 0,
     lastReadMs: 0,
     actualIntervalMs: 0,
     readCount: 0,
@@ -163,6 +173,7 @@ function runtimeEmpty(projectDir = ""): RuntimeState {
     trigger: null,
     triggerPrev: null,
     triggeredAt: 0,
+    triggeredT: 0,
     triggerArmedAt: 0,
     triggerConditionSince: 0,
     triggerCurrent: null,
@@ -278,6 +289,7 @@ export class MonitorService {
         ...runtime.trigger,
         armed: runtime.armed,
         triggeredAt: runtime.triggeredAt,
+        triggeredT: runtime.triggeredT,
         triggerCount: runtime.triggerCount,
         currentValue: runtime.triggerCurrent,
         timedOut: runtime.triggerTimedOut,
@@ -566,6 +578,9 @@ export class MonitorService {
       totalSamples: 0,
       dropped: 0,
       lastSampleAt: 0,
+      lastSampleT: 0,
+      pausedTotalMs: 0,
+      pausedAt: 0,
       lastReadMs: 0,
       actualIntervalMs: 0,
       readCount: 0,
@@ -583,6 +598,7 @@ export class MonitorService {
       trigger,
       triggerPrev: null,
       triggeredAt: 0,
+      triggeredT: 0,
       triggerArmedAt: Date.now(),
       triggerConditionSince: 0,
       triggerCurrent: null,
@@ -613,6 +629,7 @@ export class MonitorService {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    runtime.pausedAt = Date.now();
     runtime.state = "paused";
     runtime.note = "已暂停采集（探针保持连接）";
     return this.status();
@@ -621,11 +638,14 @@ export class MonitorService {
   resume(): MonitorStatus {
     const runtime = this.runtime;
     if (runtime.state !== "paused") return this.status();
+    const resumedAt = Date.now();
+    if (runtime.pausedAt > 0) runtime.pausedTotalMs += Math.max(0, resumedAt - runtime.pausedAt);
+    runtime.pausedAt = 0;
     runtime.state = "running";
     runtime.note = "Monitor 继续采集";
     this.consecutiveErrors = 0;
     if (runtime.armed) {
-      runtime.triggerArmedAt = Date.now();
+      runtime.triggerArmedAt = resumedAt;
       runtime.triggerConditionSince = 0;
       runtime.triggerPreSamples = [];
     }
@@ -704,7 +724,7 @@ export class MonitorService {
     const symbol = runtime.image.symbols.find((item) => item.id === variable);
     const valueText = typeof request?.value === "string" ? request.value : String(request?.value ?? "");
     const at = Date.now();
-    const finish = (ok: boolean, message: string, raw = "", encodedText = valueText): MonitorWriteResult => {
+    const finish = (ok: boolean, message: string, raw = "", encodedText = valueText, verified = false, readRaw = ""): MonitorWriteResult => {
       const record: MonitorWriteRecord = {
         at,
         variable,
@@ -713,6 +733,8 @@ export class MonitorService {
         raw,
         ok,
         message,
+        verified,
+        readRaw,
       };
       this.writeLog.push(record);
       if (this.writeLog.length > 100) this.writeLog.splice(0, this.writeLog.length - 100);
@@ -752,12 +774,30 @@ export class MonitorService {
         return finish(false, "Monitor 已停止，写入取消");
       }
       await connection.writeMemory(symbol.address, encoded.bytes);
+      let readBack: Buffer;
+      try {
+        readBack = await connection.readMemory(symbol.address, symbol.size);
+      } catch (error) {
+        return finish(false, "写入后读回失败：" + errorMessage(error), encoded.raw, encoded.text);
+      }
+      const actual = Buffer.isBuffer(readBack) ? readBack.subarray(0, symbol.size) : Buffer.alloc(0);
+      const actualRaw = "0x" + actual.toString("hex");
+      if (actual.length !== encoded.bytes.length || !actual.equals(encoded.bytes)) {
+        return finish(
+          false,
+          "写入读回校验失败：期望 " + encoded.raw + "，读回 " + (actual.length === 0 ? "无数据" : actualRaw),
+          encoded.raw,
+          encoded.text,
+          false,
+          actualRaw,
+        );
+      }
       runtime.lastError = "";
       runtime.errorCode = "";
       runtime.errorLabel = "";
       runtime.errorAdvice = "";
-      runtime.note = "已写入 " + symbol.name + " = " + encoded.text;
-      return finish(true, "已写入 " + symbol.name + " = " + encoded.text, encoded.raw, encoded.text);
+      runtime.note = "已写入并读回确认 " + symbol.name + " = " + encoded.text;
+      return finish(true, "已写入并读回确认 " + symbol.name + " = " + encoded.text, encoded.raw, encoded.text, true, actualRaw);
     } catch (error) {
       return finish(false, errorMessage(error));
     } finally {
@@ -774,10 +814,12 @@ export class MonitorService {
     const connection = runtime.connection;
     runtime.connection = null;
     runtime.state = "idle";
+    runtime.pausedAt = 0;
     runtime.armed = false;
     runtime.trigger = null;
     runtime.triggerPrev = null;
     runtime.triggeredAt = 0;
+    runtime.triggeredT = 0;
     runtime.triggerArmedAt = 0;
     runtime.triggerConditionSince = 0;
     runtime.triggerCurrent = null;
@@ -805,10 +847,12 @@ export class MonitorService {
     const connection = runtime.connection;
     runtime.connection = null;
     runtime.state = "idle";
+    runtime.pausedAt = 0;
     runtime.armed = false;
     runtime.trigger = null;
     runtime.triggerPrev = null;
     runtime.triggeredAt = 0;
+    runtime.triggeredT = 0;
     runtime.triggerArmedAt = 0;
     runtime.triggerConditionSince = 0;
     runtime.triggerCurrent = null;
@@ -825,11 +869,16 @@ export class MonitorService {
 
   clear(): MonitorStatus {
     const runtime = this.runtime;
+    const clearedAt = Date.now();
     runtime.samples = [];
     runtime.seq = 0;
     runtime.totalSamples = 0;
     runtime.dropped = 0;
     runtime.lastSampleAt = 0;
+    runtime.lastSampleT = 0;
+    runtime.pausedTotalMs = 0;
+    runtime.pausedAt = runtime.state === "paused" ? clearedAt : 0;
+    runtime.triggeredT = 0;
     runtime.actualIntervalMs = 0;
     runtime.readCount = 0;
     runtime.readTotalMs = 0;
@@ -851,7 +900,7 @@ export class MonitorService {
       runtime.startedAt = 0;
       runtime.note = "已清空采样，重新等待触发";
     } else {
-      runtime.startedAt = runtime.state === "idle" ? 0 : Date.now();
+      runtime.startedAt = runtime.state === "idle" ? 0 : clearedAt;
       runtime.triggerPrev = null;
       runtime.triggerArmedAt = 0;
       runtime.triggerConditionSince = 0;
@@ -1015,15 +1064,17 @@ export class MonitorService {
           const preSamples = runtime.triggerPreSamples.splice(0).slice(-maxPre);
           runtime.armed = false;
           runtime.triggeredAt = triggerAt;
+          runtime.triggeredT = 0;
           runtime.triggerCount += 1;
           runtime.triggerConditionSince = 0;
           runtime.triggerTimedOut = false;
-          runtime.startedAt = triggerAt;
+          runtime.startedAt = triggerAt - runtime.pausedTotalMs;
           runtime.seq = 0;
           runtime.samples = [];
           runtime.totalSamples = 0;
           runtime.dropped = 0;
           runtime.lastSampleAt = 0;
+          runtime.lastSampleT = 0;
           runtime.actualIntervalMs = 0;
           runtime.intervalMinMs = 0;
           runtime.intervalMaxMs = 0;
@@ -1037,12 +1088,16 @@ export class MonitorService {
           }
           if (recordedPre.length > 0) this.recorder.record(recordedPre);
           const lastPre = preSamples[preSamples.length - 1];
-          if (lastPre !== undefined) runtime.lastSampleAt = lastPre.at;
+          if (lastPre !== undefined) {
+            runtime.lastSampleAt = lastPre.at;
+            runtime.lastSampleT = lastPre.at - triggerAt;
+          }
           this.consecutiveErrors = 0;
         }
       }
       runtime.seq += 1;
-      const sample: MonitorSample = { seq: runtime.seq, t: at - runtime.startedAt, at, values };
+      const sampleT = at - runtime.startedAt - runtime.pausedTotalMs;
+      const sample: MonitorSample = { seq: runtime.seq, t: sampleT, at, values };
       runtime.samples.push(sample);
       this.recorder.record([sample]);
       runtime.totalSamples += 1;
@@ -1051,12 +1106,13 @@ export class MonitorService {
         runtime.dropped += 1;
       }
       if (runtime.lastSampleAt > 0) {
-        const interval = at - runtime.lastSampleAt;
+        const interval = sampleT - runtime.lastSampleT;
         runtime.actualIntervalMs = interval;
         runtime.intervalMinMs = runtime.intervalMinMs > 0 ? Math.min(runtime.intervalMinMs, interval) : interval;
         runtime.intervalMaxMs = Math.max(runtime.intervalMaxMs, interval);
       }
       runtime.lastSampleAt = at;
+      runtime.lastSampleT = sampleT;
       runtime.lastReadMs = Date.now() - started;
       runtime.lastError = firstError;
       runtime.note = firstError === ""

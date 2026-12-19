@@ -1,10 +1,10 @@
-    function monitorDashboardKey(projectDir) {
-      return "dsh-stm32:monitor-dashboard:" + String(projectDir || "");
+    function canvasDashboardKey(projectDir) {
+      return "dsh-stm32:canvas-dashboard:" + String(projectDir || "");
     }
 
-    function readMonitorDashboardOrder(projectDir) {
+    function readCanvasDashboardOrder(projectDir) {
       try {
-        const raw = window.localStorage.getItem(monitorDashboardKey(projectDir));
+        const raw = window.localStorage.getItem(canvasDashboardKey(projectDir)) ?? window.localStorage.getItem("dsh-stm32:monitor-dashboard:" + String(projectDir || ""));
         const parsed = raw === null ? [] : JSON.parse(raw);
         return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
       } catch {
@@ -12,46 +12,46 @@
       }
     }
 
-    function monitorDashboardLayoutKey(projectDir) {
-      return "dsh-stm32:monitor-dashboard-layout:" + String(projectDir || "");
+    function canvasDashboardLayoutKey(projectDir) {
+      return "dsh-stm32:canvas-dashboard-layout:" + String(projectDir || "");
     }
 
-    const MONITOR_DASHBOARD_DEFAULT_GRID = { cols: 12, rows: 8 };
-    const MONITOR_DASHBOARD_CELL_WIDTH = 64;
-    const MONITOR_DASHBOARD_CELL_HEIGHT = 56;
+    const CANVAS_DASHBOARD_DEFAULT_GRID = { cols: 12, rows: 8 };
+    const CANVAS_DASHBOARD_CELL_WIDTH = 64;
+    const CANVAS_DASHBOARD_CELL_HEIGHT = 56;
 
-    function monitorDashboardGridKey(projectDir) {
-      return "dsh-stm32:monitor-dashboard-grid:" + String(projectDir || "");
+    function canvasDashboardGridKey(projectDir) {
+      return "dsh-stm32:canvas-dashboard-grid:" + String(projectDir || "");
     }
 
-    function clampMonitorDashboardGridSize(cols, rows) {
+    function clampCanvasDashboardGridSize(cols, rows) {
       return {
-        cols: Math.min(32, Math.max(4, Math.round(Number(cols) || MONITOR_DASHBOARD_DEFAULT_GRID.cols))),
-        rows: Math.min(32, Math.max(4, Math.round(Number(rows) || MONITOR_DASHBOARD_DEFAULT_GRID.rows))),
+        cols: Math.min(32, Math.max(4, Math.round(Number(cols) || CANVAS_DASHBOARD_DEFAULT_GRID.cols))),
+        rows: Math.min(32, Math.max(4, Math.round(Number(rows) || CANVAS_DASHBOARD_DEFAULT_GRID.rows))),
       };
     }
 
-    function readMonitorDashboardGrid(projectDir) {
+    function readCanvasDashboardGrid(projectDir) {
       try {
-        const raw = window.localStorage.getItem(monitorDashboardGridKey(projectDir));
+        const raw = window.localStorage.getItem(canvasDashboardGridKey(projectDir)) ?? window.localStorage.getItem("dsh-stm32:monitor-dashboard-grid:" + String(projectDir || ""));
         const parsed = raw === null ? {} : JSON.parse(raw);
-        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return Object.assign({}, MONITOR_DASHBOARD_DEFAULT_GRID);
-        return clampMonitorDashboardGridSize(parsed.cols, parsed.rows);
+        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return Object.assign({}, CANVAS_DASHBOARD_DEFAULT_GRID);
+        return clampCanvasDashboardGridSize(parsed.cols, parsed.rows);
       } catch {
-        return Object.assign({}, MONITOR_DASHBOARD_DEFAULT_GRID);
+        return Object.assign({}, CANVAS_DASHBOARD_DEFAULT_GRID);
       }
     }
 
-    function writeMonitorDashboardGrid(projectDir, grid) {
+    function writeCanvasDashboardGrid(projectDir, grid) {
       try {
-        window.localStorage.setItem(monitorDashboardGridKey(projectDir), JSON.stringify(clampMonitorDashboardGridSize(grid?.cols, grid?.rows)));
+        window.localStorage.setItem(canvasDashboardGridKey(projectDir), JSON.stringify(clampCanvasDashboardGridSize(grid?.cols, grid?.rows)));
       } catch {
         /* 只保留本次会话布局 */
       }
     }
 
-    function clampMonitorDashboardPlacement(rect, cols, rows) {
-      const grid = clampMonitorDashboardGridSize(cols, rows);
+    function clampCanvasDashboardPlacement(rect, cols, rows) {
+      const grid = clampCanvasDashboardGridSize(cols, rows);
       const colSpan = Math.min(grid.cols, Math.max(1, Math.round(Number(rect?.colSpan) || 1)));
       const rowSpan = Math.min(grid.rows, Math.max(1, Math.round(Number(rect?.rowSpan) || 1)));
       return {
@@ -62,12 +62,12 @@
       };
     }
 
-    function readMonitorDashboardLayout(projectDir) {
+    function readCanvasDashboardLayout(projectDir) {
       try {
-        const raw = window.localStorage.getItem(monitorDashboardLayoutKey(projectDir));
+        const raw = window.localStorage.getItem(canvasDashboardLayoutKey(projectDir)) ?? window.localStorage.getItem("dsh-stm32:monitor-dashboard-layout:" + String(projectDir || ""));
         const parsed = raw === null ? {} : JSON.parse(raw);
         if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-        const grid = readMonitorDashboardGrid(projectDir);
+        const grid = readCanvasDashboardGrid(projectDir);
         const result = {};
         for (const id of Object.keys(parsed)) {
           const item = parsed[id];
@@ -77,7 +77,7 @@
           const colSpan = Number(item.colSpan);
           const rowSpan = Number(item.rowSpan);
           if (Number.isFinite(col) && Number.isFinite(row) && Number.isFinite(colSpan) && Number.isFinite(rowSpan)) {
-            result[id] = clampMonitorDashboardPlacement({ col, row, colSpan, rowSpan }, grid.cols, grid.rows);
+            result[id] = clampCanvasDashboardPlacement({ col, row, colSpan, rowSpan }, grid.cols, grid.rows);
             continue;
           }
           const x = Number(item.x);
@@ -85,11 +85,11 @@
           const w = Number(item.w);
           const h = Number(item.h);
           if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) continue;
-          result[id] = clampMonitorDashboardPlacement({
+          result[id] = clampCanvasDashboardPlacement({
             col: Math.floor(x / 72),
             row: Math.floor(y / 56),
-            colSpan: Math.max(1, Math.round(w / MONITOR_DASHBOARD_CELL_WIDTH)),
-            rowSpan: Math.max(1, Math.round(h / MONITOR_DASHBOARD_CELL_HEIGHT)),
+            colSpan: Math.max(1, Math.round(w / CANVAS_DASHBOARD_CELL_WIDTH)),
+            rowSpan: Math.max(1, Math.round(h / CANVAS_DASHBOARD_CELL_HEIGHT)),
           }, grid.cols, grid.rows);
         }
         return result;
@@ -98,19 +98,19 @@
       }
     }
 
-    function writeMonitorDashboardLayout(projectDir, layout) {
+    function writeCanvasDashboardLayout(projectDir, layout) {
       try {
-        window.localStorage.setItem(monitorDashboardLayoutKey(projectDir), JSON.stringify(layout));
+        window.localStorage.setItem(canvasDashboardLayoutKey(projectDir), JSON.stringify(layout));
       } catch {
         /* 只保留本次会话布局 */
       }
     }
 
-    function monitorDashboardDocumentKey(projectDir) {
-      return "dsh-stm32:monitor-dashboard-v2:" + String(projectDir || "");
+    function canvasDashboardDocumentKey(projectDir) {
+      return "dsh-stm32:canvas-dashboard-v2:" + String(projectDir || "");
     }
 
-    function normalizeMonitorDashboardWidgets(rawWidgets) {
+    function normalizeCanvasDashboardWidgets(rawWidgets) {
       if (!Array.isArray(rawWidgets)) return [];
       const widgets = [];
       const ids = new Set();
@@ -141,39 +141,39 @@
       return widgets;
     }
 
-    function readMonitorDashboardDocument(projectDir) {
+    function readCanvasDashboardDocument(projectDir) {
       try {
-        const raw = window.localStorage.getItem(monitorDashboardDocumentKey(projectDir));
+        const raw = window.localStorage.getItem(canvasDashboardDocumentKey(projectDir)) ?? window.localStorage.getItem("dsh-stm32:monitor-dashboard-v2:" + String(projectDir || ""));
         if (raw === null) return null;
         const parsed = JSON.parse(raw);
         if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
         return {
           version: 2,
-          grid: clampMonitorDashboardGridSize(parsed.grid?.cols, parsed.grid?.rows),
-          widgets: normalizeMonitorDashboardWidgets(parsed.widgets),
+          grid: clampCanvasDashboardGridSize(parsed.grid?.cols, parsed.grid?.rows),
+          widgets: normalizeCanvasDashboardWidgets(parsed.widgets),
         };
       } catch {
         return null;
       }
     }
 
-    function writeMonitorDashboardDocument(projectDir, document) {
+    function writeCanvasDashboardDocument(projectDir, document) {
       try {
-        window.localStorage.setItem(monitorDashboardDocumentKey(projectDir), JSON.stringify({
+        window.localStorage.setItem(canvasDashboardDocumentKey(projectDir), JSON.stringify({
           version: 2,
-          grid: clampMonitorDashboardGridSize(document?.grid?.cols, document?.grid?.rows),
-          widgets: normalizeMonitorDashboardWidgets(document?.widgets),
+          grid: clampCanvasDashboardGridSize(document?.grid?.cols, document?.grid?.rows),
+          widgets: normalizeCanvasDashboardWidgets(document?.widgets),
         }));
       } catch {
         /* 只保留本次会话布局 */
       }
     }
 
-    function migrateLegacyMonitorDashboard(projectDir, flow) {
-      const order = readMonitorDashboardOrder(projectDir);
-      const layout = readMonitorDashboardLayout(projectDir);
-      const config = readMonitorDashConfig(projectDir);
-      const grid = readMonitorDashboardGrid(projectDir);
+    function migrateLegacyCanvasDashboard(projectDir, flow) {
+      const order = readCanvasDashboardOrder(projectDir);
+      const layout = readCanvasDashboardLayout(projectDir);
+      const config = readCanvasDashConfig(projectDir);
+      const grid = readCanvasDashboardGrid(projectDir);
       const ids = [];
       for (const id of order.concat(Object.keys(layout), Object.keys(config))) {
         if (typeof id === "string" && id !== "" && ids.indexOf(id) < 0) ids.push(id);
@@ -197,7 +197,7 @@
       return {
         version: 2,
         grid,
-        widgets: widgets.map((widget) => Object.assign({}, widget, { layout: clampMonitorDashboardPlacement(widget.layout, grid.cols, grid.rows) })),
+        widgets: widgets.map((widget) => Object.assign({}, widget, { layout: clampCanvasDashboardPlacement(widget.layout, grid.cols, grid.rows) })),
       };
     }
 
@@ -229,14 +229,20 @@
       return value === null || value === undefined || !Number.isFinite(value) ? "—" : String(Math.round(value * 1000) / 1000);
     }
 
-    function MonitorTableView(props) {
+    function CanvasTableView(props) {
       const symbols = props.symbols;
       const samples = props.samples;
+      const hiddenVariables = Array.isArray(props.hiddenVariables) ? props.hiddenVariables : [];
+      const visibleSymbols = symbols.filter((symbol) => hiddenVariables.indexOf(symbol.id) < 0);
       const latest = samples.length > 0 ? samples[samples.length - 1] : null;
       const previous = samples.length > 1 ? samples[samples.length - 2] : null;
       if (symbols.length === 0) {
-        return e("div", { className: "d32-monitor-table-empty", style: { padding: "24px", color: "var(--d32-text-3)" } },
-          "流程中还没有可监视的变量。先在左侧添加变量读取节点。");
+        return e("div", { className: "d32-canvas-table-empty", "data-table-view-state": "empty", style: { padding: "24px", color: "var(--d32-text-3)" } },
+          "还没有可显示的变量。先在变量组中勾选变量；未设置变量组时，添加变量读取节点后即可显示。");
+      }
+      if (visibleSymbols.length === 0) {
+        return e("div", { className: "d32-canvas-table-empty", "data-table-view-state": "all-hidden", "data-table-total-count": String(symbols.length), style: { padding: "24px", color: "var(--d32-text-3)" } },
+          "全部 " + String(symbols.length) + " 个变量已隐藏。选中监视表节点，在属性中勾选要显示的变量；隐藏只影响显示，不影响采样。");
       }
       const cell = { padding: "7px 10px", borderBottom: "1px solid var(--d32-border)", textAlign: "left", whiteSpace: "nowrap" };
       const head = { padding: "7px 10px", borderBottom: "1px solid var(--d32-border)", textAlign: "left", color: "var(--d32-text-3)", fontWeight: "600" };
@@ -244,19 +250,19 @@
       const columns = ["name", "value", "delta", "min", "max", "mean", "rms", "addr", "type", "raw"].map((key, index) => [key, headerLabels[index]]);
       return e(
         "div",
-        { className: "d32-monitor-table-wrap", style: { flex: "1 1 auto", overflow: "auto", padding: "16px" } },
+        { className: "d32-canvas-table-wrap", style: { flex: "1 1 auto", overflow: "auto", padding: "16px" } },
         e(
           "table",
-          { className: "d32-monitor-table", style: { width: "100%", borderCollapse: "collapse", fontSize: "12px" } },
+          { className: "d32-canvas-table", "data-table-visible-count": String(visibleSymbols.length), "data-table-total-count": String(symbols.length), style: { width: "100%", borderCollapse: "collapse", fontSize: "12px" } },
           e("thead", null, e("tr", null,
             columns.map(([key, text]) => e("th", {
               key: key,
-              className: "d32-monitor-col-" + key,
+              className: "d32-canvas-col-" + key,
               style: head,
               title: ["最小", "最大", "平均", "RMS"].includes(text) ? "基于当前缓冲区内的样本" : undefined,
             }, text)),
           )),
-          e("tbody", null, symbols.map((symbol) => {
+          e("tbody", null, visibleSymbols.map((symbol) => {
             const current = latest?.values?.[symbol.id];
             const prior = previous?.values?.[symbol.id];
             const currentNumber = monitorSampleNumber(current);
@@ -266,21 +272,61 @@
             const stats = monitorSampleStats(samples.map((sample) => monitorSampleNumber(sample.values?.[symbol.id])));
             return e(
               "tr",
-              { key: symbol.id, className: "d32-monitor-table-row" },
-              e("td", { className: "d32-monitor-col-name", style: cell, title: symbol.name }, symbol.name),
-              e("td", { className: "d32-monitor-col-value", style: { ...cell, fontWeight: "600" }, title: current?.raw ?? "" }, current?.ok === true ? current.text : (current?.error ?? "—")),
-              e("td", { className: "d32-monitor-col-delta", style: { ...cell, color: delta === 0 || delta === null ? "var(--d32-text-3)" : (delta > 0 ? "var(--d32-ok, #7ddc9b)" : "var(--d32-warn, #e6c07b)") } }, changeText),
-              e("td", { className: "d32-monitor-col-min", style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.min)),
-              e("td", { className: "d32-monitor-col-max", style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.max)),
-              e("td", { className: "d32-monitor-col-mean", style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.mean)),
-              e("td", { className: "d32-monitor-col-rms", style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.rms)),
-              e("td", { className: "d32-monitor-col-addr", style: { ...cell, color: "var(--d32-text-3)" }, title: symbol.addressHex }, symbol.addressHex),
-              e("td", { className: "d32-monitor-col-type", style: cell }, symbol.typeName),
-              e("td", { className: "d32-monitor-col-raw", style: { ...cell, color: "var(--d32-text-3)", fontFamily: "monospace" } }, current?.raw ?? "—"),
+              { key: symbol.id, className: "d32-canvas-table-row" },
+              e("td", { className: "d32-canvas-col-name", style: cell, title: symbol.name }, symbol.name),
+              e("td", { className: "d32-canvas-col-value", style: { ...cell, fontWeight: "600" }, title: current?.raw ?? "" }, current?.ok === true ? current.text : (current?.error ?? "—")),
+              e("td", { className: "d32-canvas-col-delta", style: { ...cell, color: delta === 0 || delta === null ? "var(--d32-text-3)" : (delta > 0 ? "var(--d32-ok, #7ddc9b)" : "var(--d32-warn, #e6c07b)") } }, changeText),
+              e("td", { className: "d32-canvas-col-min", style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.min)),
+              e("td", { className: "d32-canvas-col-max", style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.max)),
+              e("td", { className: "d32-canvas-col-mean", style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.mean)),
+              e("td", { className: "d32-canvas-col-rms", style: { ...cell, color: "var(--d32-text-3)" } }, monitorStatText(stats.rms)),
+              e("td", { className: "d32-canvas-col-addr", style: { ...cell, color: "var(--d32-text-3)" }, title: symbol.addressHex }, symbol.addressHex),
+              e("td", { className: "d32-canvas-col-type", style: cell }, symbol.typeName),
+              e("td", { className: "d32-canvas-col-raw", style: { ...cell, color: "var(--d32-text-3)", fontFamily: "monospace" } }, current?.raw ?? "—"),
             );
           })),
         ),
       );
+    }
+
+    /** 小地图按节点与当前视口的并集取景，不限制在固定世界尺寸内。 */
+    function flowMiniMapBounds(nodes, view, viewport) {
+      const scale = Number.isFinite(view?.scale) && view.scale > 0 ? view.scale : 1;
+      const width = Math.max(1, Number(viewport?.width) || 1);
+      const height = Math.max(1, Number(viewport?.height) || 1);
+      let minX = -view.x / scale;
+      let minY = -view.y / scale;
+      let maxX = minX + width / scale;
+      let maxY = minY + height / scale;
+      for (const node of nodes ?? []) {
+        if (!Number.isFinite(node.x) || !Number.isFinite(node.y)) continue;
+        minX = Math.min(minX, node.x);
+        minY = Math.min(minY, node.y);
+        maxX = Math.max(maxX, node.x + flowNodeWidth(node));
+        maxY = Math.max(maxY, node.y + (flowNodeHeight(node) ?? 64));
+      }
+      const span = Math.max(1, maxX - minX, maxY - minY);
+      const pad = Math.max(48, span * 0.06);
+      return { x: minX - pad, y: minY - pad, width: Math.max(1, maxX - minX) + pad * 2, height: Math.max(1, maxY - minY) + pad * 2 };
+    }
+
+    /** 连线层随节点范围扩展，负坐标与大坐标都可正常绘制。 */
+    function flowCanvasSvgBounds(nodes) {
+      let minX = 0;
+      let minY = 0;
+      let maxX = 1;
+      let maxY = 1;
+      for (const node of nodes ?? []) {
+        if (!Number.isFinite(node.x) || !Number.isFinite(node.y)) continue;
+        minX = Math.min(minX, node.x);
+        minY = Math.min(minY, node.y);
+        maxX = Math.max(maxX, node.x + flowNodeWidth(node));
+        maxY = Math.max(maxY, node.y + (flowNodeHeight(node) ?? 180));
+      }
+      const pad = 512;
+      const x = Math.floor((minX - pad) / 256) * 256;
+      const y = Math.floor((minY - pad) / 256) * 256;
+      return { x: x, y: y, width: Math.max(256, Math.ceil(maxX + pad - x)), height: Math.max(256, Math.ceil(maxY + pad - y)) };
     }
 
     function FlowMiniMap(props) {
@@ -293,12 +339,21 @@
       const vy = -view.y / view.scale;
       const vw = viewport.width / view.scale;
       const vh = viewport.height / view.scale;
+      const bounds = flowMiniMapBounds(nodes, view, viewport);
       const centerView = (event) => {
-        const rect = event.currentTarget.getBoundingClientRect();
+        const svg = event.currentTarget;
+        const matrix = typeof svg.getScreenCTM === "function" ? svg.getScreenCTM() : null;
+        if (matrix !== null && typeof svg.createSVGPoint === "function") {
+          const point = svg.createSVGPoint();
+          point.x = event.clientX;
+          point.y = event.clientY;
+          const world = point.matrixTransform(matrix.inverse());
+          props.onCenter(world.x, world.y);
+          return;
+        }
+        const rect = svg.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
-        const worldX = ((event.clientX - rect.left) / rect.width) * FLOW_WORLD.width;
-        const worldY = ((event.clientY - rect.top) / rect.height) * FLOW_WORLD.height;
-        props.onCenter(worldX, worldY);
+        props.onCenter(bounds.x + ((event.clientX - rect.left) / rect.width) * bounds.width, bounds.y + ((event.clientY - rect.top) / rect.height) * bounds.height);
       };
       return e(
         "div",
@@ -314,7 +369,9 @@
           {
             width: mapWidth,
             height: mapHeight,
-            viewBox: "0 0 " + FLOW_WORLD.width + " " + FLOW_WORLD.height,
+            viewBox: bounds.x + " " + bounds.y + " " + bounds.width + " " + bounds.height,
+            preserveAspectRatio: "xMidYMid meet",
+            "data-bounds": [bounds.x, bounds.y, bounds.width, bounds.height].join(","),
             style: { cursor: "pointer", display: "block" },
             onClick: centerView,
             onPointerDown: centerView,
@@ -343,19 +400,19 @@
       );
     }
 
-    const MONITOR_CURVE_COLORS = ["#4f8cff", "#f5c542", "#7ddc9b", "#f28b82", "#c58af9", "#5fd7d1", "#ffb86c", "#8be9fd"];
-    const MONITOR_DASH_WIDGETS = {
+    const CANVAS_CURVE_COLORS = ["#4f8cff", "#f5c542", "#7ddc9b", "#f28b82", "#c58af9", "#5fd7d1", "#ffb86c", "#8be9fd"];
+    const CANVAS_DASH_WIDGETS = {
       value: "数值", gauge: "仪表盘", switch: "开关", progress: "进度条",
       slider: "滑块", input: "输入框", button: "按钮", dropdown: "下拉", template: "模板",
     };
 
-    function monitorDashConfigKey(projectDir) {
-      return "dsh-stm32:monitor-dash-config:" + String(projectDir ?? "");
+    function canvasDashConfigKey(projectDir) {
+      return "dsh-stm32:canvas-dash-config:" + String(projectDir ?? "");
     }
 
-    function readMonitorDashConfig(projectDir) {
+    function readCanvasDashConfig(projectDir) {
       try {
-        const raw = window.localStorage.getItem(monitorDashConfigKey(projectDir));
+        const raw = window.localStorage.getItem(canvasDashConfigKey(projectDir)) ?? window.localStorage.getItem("dsh-stm32:monitor-dash-config:" + String(projectDir ?? ""));
         const parsed = raw === null ? {} : JSON.parse(raw);
         return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
       } catch {
@@ -374,47 +431,65 @@
       return "M" + start[0].toFixed(1) + " " + start[1].toFixed(1) + " A" + radius + " " + radius + " 0 " + large + " 1 " + end[0].toFixed(1) + " " + end[1].toFixed(1);
     }
 
-    const MONITOR_DASH_EMBED_TYPES = {
-      display: true, log: true, graph: true, radar: true, attitude: true, activity: true, table: true, curves: true,
+    const CANVAS_DASH_EMBED_TYPES = {
+      display: true, log: true, graph: true, radar: true, attitude: true, activity: true, led: true, notify: true, note: true, table: true, curves: true,
     };
 
-    const MONITOR_DASH_DEFAULT_SPANS = {
+    const CANVAS_DASH_DEFAULT_SPANS = {
       table: { colSpan: 8, rowSpan: 5 },
       graph: { colSpan: 6, rowSpan: 5 },
       curves: { colSpan: 6, rowSpan: 5 },
       radar: { colSpan: 5, rowSpan: 5 },
       attitude: { colSpan: 5, rowSpan: 5 },
       activity: { colSpan: 5, rowSpan: 3 },
+      led: { colSpan: 3, rowSpan: 2 },
+      notify: { colSpan: 4, rowSpan: 2 },
+      note: { colSpan: 4, rowSpan: 3 },
       log: { colSpan: 5, rowSpan: 4 },
       display: { colSpan: 4, rowSpan: 3 },
     };
 
-    function monitorFlowNodeTitle(node) {
+    function canvasFlowNodeTitle(node) {
       const label = typeof node?.label === "string" ? node.label.trim() : "";
       if (label !== "") return label;
       return FLOW_CATALOG[node?.type]?.label ?? "节点";
     }
 
-    function monitorDashboardPortConfig(node) {
+    function canvasDashboardPortConfig(node, definitions) {
       if (node === null || node === undefined || FLOW_CATALOG[node.type]?.config === true) return null;
-      if (MONITOR_DASH_EMBED_TYPES[node.type] === true) return { nodeId: node.id, port: "" };
-      const ports = flowNodeOutputs(node);
+      if (CANVAS_DASH_EMBED_TYPES[node.type] === true) return { nodeId: node.id, port: "" };
+      const ports = flowNodeOutputs(node, definitions);
       if (ports.length === 0) return null;
       return { nodeId: node.id, port: ports[0].id };
     }
 
-    function MonitorEmbeddedNodeView(props) {
+    function CanvasEmbeddedNodeView(props) {
       const node = props.node;
       const state = props.state;
       const result = props.result;
       const type = node?.type;
       const muted = { color: "var(--d32-text-3)", fontSize: "11px" };
       if (node === null || node === undefined) return e("div", { style: muted }, "节点不存在");
+      if (type === "note") {
+        return e("div", { className: "d32-dash-embedded-note", style: { height: "100%", minHeight: 0, overflow: "auto", padding: "2px" } }, e(FlowNoteView, { text: node.config?.text, fill: true }));
+      }
       if (type === "table") {
-        return e(MonitorTableView, { symbols: props.symbols ?? [], samples: props.samples ?? [] });
+        return e(CanvasTableView, { symbols: props.symbols ?? [], samples: props.samples ?? [], hiddenVariables: Array.isArray(node.config?.hiddenVariables) ? node.config.hiddenVariables : [] });
       }
       if (state === null || state === undefined) return e("div", { style: muted }, "等待采样…");
       if (state.ok !== true) return e("div", { className: "d32-flow-hint", style: { padding: "4px", color: "var(--d32-warn, #e6c07b)" } }, state.error ?? "节点未产生输出");
+      if (type === "led") {
+        return e("div", { className: "d32-dash-embedded-led", style: { display: "flex", alignItems: "center", justifyContent: "center", height: "100%", minHeight: 0 } },
+          e(FlowLedLamp, { lit: flowTruth(state) === true, color: node.config?.color, label: canvasFlowNodeTitle(node), large: true }));
+      }
+      if (type === "notify") {
+        return e("div", { className: "d32-dash-embedded-notify", style: { display: "flex", alignItems: "center", height: "100%", minHeight: 0 } },
+          e(FlowNotifyBadge, {
+            value: state.value !== null && typeof state.value === "object" ? state.value : null,
+            level: node.config?.level,
+            message: node.config?.message,
+          }));
+      }
       if (type === "display") {
         return e("div", { className: "d32-dash-embedded-display", style: { display: "flex", flexDirection: "column", gap: "4px", height: "100%", minHeight: 0 } },
           e(FlowPlotArea, { style: { minHeight: "48px" } }, (plotWidth, plotHeight) => {
@@ -444,9 +519,9 @@
         const visibleTimes = historyTimes.length === values.length ? historyTimes.slice(-visible.length) : [];
         return e("div", { className: "d32-dash-embedded-graph", style: { display: "flex", flexDirection: "column", gap: "4px", height: "100%", minHeight: 0 } },
           e(FlowCurveChart, Object.assign({
-            series: [{ id: node.id, label: monitorFlowNodeTitle(node), values: visible, times: visibleTimes }],
+            series: [{ id: node.id, label: canvasFlowNodeTitle(node), values: visible, times: visibleTimes }],
             kind: "flow-graph",
-            title: monitorFlowNodeTitle(node),
+            title: canvasFlowNodeTitle(node),
             style: { flex: "1 1 auto", minHeight: "88px" },
           }, flowChartViewProps(node.config))),
           e("div", { style: Object.assign({}, muted, { display: "flex", justifyContent: "space-between" }) },
@@ -468,7 +543,7 @@
           e(FlowCurveChart, Object.assign({
             series: chartSeries,
             kind: "flow-curves",
-            title: monitorFlowNodeTitle(node),
+            title: canvasFlowNodeTitle(node),
             style: { flex: "1 1 auto", minHeight: "88px" },
           }, flowChartViewProps(node.config))),
           e("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", fontSize: "10px", color: "var(--d32-text-3)" } },
@@ -556,7 +631,7 @@
       return e("div", { style: muted }, "暂不支持在仪表盘嵌入该节点");
     }
 
-    function MonitorDashCard(props) {
+    function CanvasDashCard(props) {
       const symbol = props.symbol;
       const latest = props.latest;
       const config = props.config !== null && typeof props.config === "object" ? props.config : {};
@@ -565,21 +640,33 @@
       const readOnly = props.readOnly === true;
       const current = latest?.values?.[symbol.id];
       const number = monitorSampleNumber(current);
+      /* 变量样本自带 text；通道端口/运算节点的输出可能只有 value 与 type。 */
+      const displayText = current?.ok === true ? (current.text ?? flowFormatValue(current.value, current.type)) : "—";
       const numbers = props.numbers;
       const low = numbers.length > 0 ? Math.min(...numbers) : 0;
       const high = numbers.length > 0 ? Math.max(...numbers) : 0;
       const inferredSwitch = symbol.scalarKind === "bool"
         || ((symbol.scalarKind === "u8" || symbol.scalarKind === "i8") && number !== null && (number === 0 || number === 1));
-      const widget = MONITOR_DASH_WIDGETS[config.widget] !== undefined ? config.widget : (inferredSwitch ? "switch" : "value");
+      const widget = CANVAS_DASH_WIDGETS[config.widget] !== undefined ? config.widget : (inferredSwitch ? "switch" : "value");
       const [draft, setDraft] = React.useState(number === null ? "" : String(number));
       const [notice, setNotice] = React.useState("");
       React.useEffect(() => {
         if (number !== null) setDraft(String(number));
-      }, [current?.text]);
+      }, [current?.text, displayText]);
       const update = (patch) => props.onConfig(Object.assign({}, config, patch));
       const write = async (value) => {
         if (readOnly) {
           setNotice("该节点只读，不支持写入");
+          return;
+        }
+        if (typeof props.onInject === "function") {
+          const number = Number(value);
+          if (!Number.isFinite(number)) {
+            setNotice("注入值必须是有限数字");
+            return;
+          }
+          props.onInject(number);
+          setNotice("已注入 " + flowFormatValue(number, "number") + "（仅本地模拟）");
           return;
         }
         if (props.monitor === null || props.monitor === undefined || typeof props.monitor.writeVariable !== "function") {
@@ -603,15 +690,15 @@
       const sliderMin = Number.isFinite(Number(config.min)) ? Number(config.min) : low;
       const sliderMax = Number.isFinite(Number(config.max)) ? Number(config.max) : (high > low ? high : 100);
       const options = String(config.options ?? "0,1,2,3").split(/[,\n]/u).map((item) => item.trim()).filter((item) => item !== "");
-      const template = String(config.text ?? "{{name}} = {{value}}").replace(/\{\{\s*name\s*\}\}/gu, symbol.name).replace(/\{\{\s*value\s*\}\}/gu, current?.text ?? "—");
+      const template = String(config.text ?? "{{name}} = {{value}}").replace(/\{\{\s*name\s*\}\}/gu, symbol.name).replace(/\{\{\s*value\s*\}\}/gu, displayText);
       const layout = props.layout !== null && typeof props.layout === "object"
         ? props.layout
         : { col: 0, row: 0, colSpan: 4, rowSpan: 4 };
       const grid = props.grid !== null && typeof props.grid === "object"
         ? props.grid
         : { cols: 12, rows: 8 };
-      const cellWidth = MONITOR_DASHBOARD_CELL_WIDTH;
-      const cellHeight = MONITOR_DASHBOARD_CELL_HEIGHT;
+      const cellWidth = CANVAS_DASHBOARD_CELL_WIDTH;
+      const cellHeight = CANVAS_DASHBOARD_CELL_HEIGHT;
       const startMove = (event) => {
         if (event.button !== 0) return;
         if (locked) return;
@@ -686,7 +773,7 @@
       };
       let body = null;
       if (widget === "value") {
-        body = e("span", { className: "d32-dash-value", style: { fontSize: "20px", fontWeight: "700" } }, current?.ok === true ? current.text : (current?.error ?? "—"));
+        body = e("span", { className: "d32-dash-value", style: { fontSize: "20px", fontWeight: "700" } }, current?.ok === true ? displayText : (current?.error ?? "—"));
       } else if (widget === "switch") {
         const on = number !== null && number !== 0;
         body = e(
@@ -706,7 +793,7 @@
               padding: "2px", cursor: "pointer", display: "flex", justifyContent: on ? "flex-end" : "flex-start",
             },
           }, e("span", { className: "d32-dash-switch-knob", style: { width: "16px", height: "16px", borderRadius: "50%", background: "#fff", display: "block" } })),
-          e("span", { style: { fontSize: "12px", color: "var(--d32-text-2)" } }, current?.ok === true ? current.text : "—"),
+          e("span", { style: { fontSize: "12px", color: "var(--d32-text-2)" } }, displayText),
         );
       } else if (widget === "progress") {
         body = e(
@@ -715,7 +802,7 @@
           e("div", { className: "d32-dash-progress", style: { height: "8px", background: "var(--d32-panel-2, #2a2a2a)", borderRadius: "3px", overflow: "hidden", marginBottom: "6px" } },
             e("div", { className: "d32-dash-progress-bar", style: { width: percent + "%", height: "100%", background: "var(--d32-accent, #3b82f6)" } }),
           ),
-          e("span", { className: "d32-dash-value", style: { fontSize: "18px", fontWeight: "700" } }, current?.ok === true ? current.text : (current?.error ?? "—")),
+          e("span", { className: "d32-dash-value", style: { fontSize: "18px", fontWeight: "700" } }, current?.ok === true ? displayText : (current?.error ?? "—")),
         );
       } else if (widget === "gauge") {
         const gaugePercent = config.range === "auto" ? percent : Math.max(0, Math.min(100, number !== null && sliderMax > sliderMin ? ((number - sliderMin) / (sliderMax - sliderMin)) * 100 : 0));
@@ -729,7 +816,7 @@
             e("path", { d: monitorArcPath(85, 82, 62, 180, Math.max(0.1, angle)), fill: "none", stroke: "var(--d32-accent)", strokeWidth: 10, strokeLinecap: "round" }),
             e("line", { x1: 85, y1: 82, x2: 85 + 46 * Math.cos(rad), y2: 82 - 46 * Math.sin(rad), stroke: "var(--d32-text)", strokeWidth: 2 }),
             e("circle", { cx: 85, cy: 82, r: 4, fill: "var(--d32-text)" }),
-            e("text", { x: 85, y: 76, textAnchor: "middle", fill: "var(--d32-text)", fontSize: "15", fontWeight: "700" }, current?.ok === true ? current.text : "—"),
+            e("text", { x: 85, y: 76, textAnchor: "middle", fill: "var(--d32-text)", fontSize: "15", fontWeight: "700" }, displayText),
           ),
           e("span", { className: "d32-dash-value", style: { fontSize: "11px", color: "var(--d32-text-3)" } }, sliderMin + " … " + sliderMax),
         );
@@ -748,7 +835,7 @@
             onMouseUp: () => { const value = Number(draft); if (Number.isFinite(value)) write(value); },
             onTouchEnd: () => { const value = Number(draft); if (Number.isFinite(value)) write(value); },
           }),
-          e("span", { style: { fontSize: "16px", fontWeight: "700" } }, current?.ok === true ? current.text : "—"),
+          e("span", { style: { fontSize: "16px", fontWeight: "700" } }, displayText),
         );
       } else if (widget === "input") {
         body = e(
@@ -758,20 +845,20 @@
             type: "text",
             className: "d32-dash-input",
             value: draft,
-            placeholder: current?.ok === true ? current.text : "写入值",
+            placeholder: current?.ok === true ? displayText : "写入值",
             style: { flex: "1 1 auto", minWidth: "0" },
             disabled: readOnly,
             onChange: (event) => setDraft(event.target.value),
           }),
-          e("button", { type: "button", className: "d32-btn d32-dash-write", style: MONITOR_BUTTON, disabled: readOnly, onClick: () => { const value = Number(draft); if (Number.isFinite(value)) write(value); else setNotice("请输入数字"); } }, "写入"),
+          e("button", { type: "button", className: "d32-btn d32-dash-write", style: CANVAS_BUTTON, disabled: readOnly, onClick: () => { const value = Number(draft); if (Number.isFinite(value)) write(value); else setNotice("请输入数字"); } }, "写入"),
         );
       } else if (widget === "button") {
         const buttonValue = Number.isFinite(Number(config.buttonValue)) ? Number(config.buttonValue) : 1;
         body = e(
           "div",
           { style: { display: "flex", alignItems: "center", gap: "8px" } },
-          e("button", { type: "button", className: "d32-btn d32-dash-button", style: MONITOR_BUTTON, disabled: readOnly, onClick: () => write(buttonValue) }, String(config.buttonText || ("写入 " + buttonValue))),
-          e("span", { style: { fontSize: "16px", fontWeight: "700" } }, current?.ok === true ? current.text : "—"),
+          e("button", { type: "button", className: "d32-btn d32-dash-button", style: CANVAS_BUTTON, disabled: readOnly, onClick: () => write(buttonValue) }, String(config.buttonText || ("写入 " + buttonValue))),
+          e("span", { style: { fontSize: "16px", fontWeight: "700" } }, displayText),
         );
       } else if (widget === "dropdown") {
         body = e(
@@ -779,7 +866,7 @@
           { style: { display: "flex", alignItems: "center", gap: "8px" } },
           e("select", {
             className: "d32-dash-select",
-            value: current?.ok === true ? String(current.text) : "",
+            value: current?.ok === true ? String(displayText) : "",
             onChange: (event) => { const value = Number(event.target.value); write(Number.isFinite(value) ? value : event.target.value); },
             style: { flex: "1 1 auto", minWidth: "0" },
             disabled: readOnly,
@@ -787,7 +874,7 @@
             e("option", { value: "" }, "选择…"),
             options.map((item) => e("option", { key: item, value: item }, item)),
           ),
-          e("span", { style: { fontSize: "14px", fontWeight: "700" } }, current?.ok === true ? current.text : "—"),
+          e("span", { style: { fontSize: "14px", fontWeight: "700" } }, displayText),
         );
       } else if (widget === "template") {
         body = e(
@@ -859,7 +946,7 @@
             title: "控件类型",
             style: { fontSize: "10px", maxWidth: "78px" },
             onChange: (event) => update({ widget: event.target.value }),
-          }, Object.keys(MONITOR_DASH_WIDGETS).map((key) => e("option", { key: key, value: key }, MONITOR_DASH_WIDGETS[key]))),
+          }, Object.keys(CANVAS_DASH_WIDGETS).map((key) => e("option", { key: key, value: key }, CANVAS_DASH_WIDGETS[key]))),
           embedded ? null : e("span", { title: symbol.addressHex }, symbol.addressHex),
         ),
         embedded
@@ -873,7 +960,7 @@
                 e("span", null, readOnly ? symbol.typeName + " · 只读" : symbol.typeName),
                 e("span", null, numbers.length > 0 ? low + " … " + high : "—"),
               ),
-              notice === "" ? null : e("div", { className: "d32-flow-hint", style: { marginTop: "4px" } }, notice),
+              notice === "" ? null : e("div", { className: "d32-flow-hint", style: { marginTop: "4px", color: notice.startsWith("写入失败") ? "var(--d32-err)" : "var(--d32-text-2)" } }, notice),
             ),
         e("div", {
           className: "d32-dash-resize",
@@ -892,21 +979,21 @@
       );
     }
 
-    function MonitorDashboardViewLegacy(props) {
+    function CanvasDashboardViewLegacy(props) {
       const symbols = props.symbols;
       const samples = props.samples;
       const order = Array.isArray(props.order) ? props.order : [];
       const projectDir = typeof props.projectDir === "string" ? props.projectDir : "";
       const pendingSymbol = typeof props.pendingSymbol === "string" ? props.pendingSymbol : "";
-      const [config, setConfig] = useState(() => readMonitorDashConfig(projectDir));
-      const [layout, setLayout] = useState(() => readMonitorDashboardLayout(projectDir));
-      const [grid, setGrid] = useState(() => readMonitorDashboardGrid(projectDir));
+      const [config, setConfig] = useState(() => readCanvasDashConfig(projectDir));
+      const [layout, setLayout] = useState(() => readCanvasDashboardLayout(projectDir));
+      const [grid, setGrid] = useState(() => readCanvasDashboardGrid(projectDir));
       const [placing, setPlacing] = useState(null);
       const surfaceRef = React.useRef(null);
       useEffect(() => {
-        setConfig(readMonitorDashConfig(projectDir));
-        setLayout(readMonitorDashboardLayout(projectDir));
-        setGrid(readMonitorDashboardGrid(projectDir));
+        setConfig(readCanvasDashConfig(projectDir));
+        setLayout(readCanvasDashboardLayout(projectDir));
+        setGrid(readCanvasDashboardGrid(projectDir));
       }, [projectDir]);
       useEffect(() => {
         if (pendingSymbol === "") {
@@ -956,7 +1043,7 @@
         for (const symbol of visibleOrdered) {
           const saved = layout[symbol.id];
           const rect = saved !== null && saved !== undefined
-            ? clampMonitorDashboardPlacement(saved, grid.cols, grid.rows)
+            ? clampCanvasDashboardPlacement(saved, grid.cols, grid.rows)
             : findSpot(occupied, grid.cols, grid.rows, width, height);
           result[symbol.id] = rect;
           occupied.push(rect);
@@ -964,30 +1051,30 @@
         return result;
       })();
       const updateLayout = (symbolId, rect) => {
-        const nextRect = clampMonitorDashboardPlacement(rect, grid.cols, grid.rows);
+        const nextRect = clampCanvasDashboardPlacement(rect, grid.cols, grid.rows);
         setLayout((previous) => {
           const next = Object.assign({}, previous, { [symbolId]: nextRect });
-          writeMonitorDashboardLayout(projectDir, next);
+          writeCanvasDashboardLayout(projectDir, next);
           return next;
         });
       };
       const changeGrid = (nextCols, nextRows) => {
-        const nextGrid = clampMonitorDashboardGridSize(nextCols, nextRows);
+        const nextGrid = clampCanvasDashboardGridSize(nextCols, nextRows);
         setGrid(nextGrid);
-        writeMonitorDashboardGrid(projectDir, nextGrid);
+        writeCanvasDashboardGrid(projectDir, nextGrid);
         setLayout((previous) => {
           const next = {};
           for (const id of Object.keys(previous)) {
-            next[id] = clampMonitorDashboardPlacement(previous[id], nextGrid.cols, nextGrid.rows);
+            next[id] = clampCanvasDashboardPlacement(previous[id], nextGrid.cols, nextGrid.rows);
           }
-          writeMonitorDashboardLayout(projectDir, next);
+          writeCanvasDashboardLayout(projectDir, next);
           return next;
         });
       };
       const updateCard = (symbolId, next) => {
         setConfig((previous) => {
           const merged = Object.assign({}, previous, { [symbolId]: next });
-          try { window.localStorage.setItem(monitorDashConfigKey(projectDir), JSON.stringify(merged)); } catch { /* 只保留内存配置 */ }
+          try { window.localStorage.setItem(canvasDashConfigKey(projectDir), JSON.stringify(merged)); } catch { /* 只保留内存配置 */ }
           return merged;
         });
       };
@@ -995,8 +1082,8 @@
         const node = surfaceRef.current;
         if (node === null || node === undefined) return { col: 0, row: 0 };
         const rect = node.getBoundingClientRect();
-        const col = Math.floor((event.clientX - rect.left) / MONITOR_DASHBOARD_CELL_WIDTH);
-        const row = Math.floor((event.clientY - rect.top) / MONITOR_DASHBOARD_CELL_HEIGHT);
+        const col = Math.floor((event.clientX - rect.left) / CANVAS_DASHBOARD_CELL_WIDTH);
+        const row = Math.floor((event.clientY - rect.top) / CANVAS_DASHBOARD_CELL_HEIGHT);
         return {
           col: Math.min(grid.cols - 1, Math.max(0, col)),
           row: Math.min(grid.rows - 1, Math.max(0, row)),
@@ -1033,12 +1120,12 @@
         window.addEventListener("pointerup", onUp);
         window.addEventListener("pointercancel", onUp);
       };
-      const width = grid.cols * MONITOR_DASHBOARD_CELL_WIDTH;
-      const height = grid.rows * MONITOR_DASHBOARD_CELL_HEIGHT;
+      const width = grid.cols * CANVAS_DASHBOARD_CELL_WIDTH;
+      const height = grid.rows * CANVAS_DASHBOARD_CELL_HEIGHT;
       return e(
         "div",
         {
-          className: "d32-monitor-dashboard",
+          className: "d32-canvas-dashboard",
           style: { flex: "1 1 auto", overflow: "hidden", padding: "0", display: "flex", flexDirection: "column", minHeight: "0" },
         },
         e(
@@ -1065,10 +1152,10 @@
           e("button", {
             type: "button",
             className: "d32-btn",
-            style: Object.assign({}, MONITOR_BUTTON, { whiteSpace: "nowrap", flex: "0 0 auto" }),
+            style: Object.assign({}, CANVAS_BUTTON, { whiteSpace: "nowrap", flex: "0 0 auto" }),
             onClick: () => {
               setLayout({});
-              try { window.localStorage.removeItem(monitorDashboardLayoutKey(projectDir)); } catch { /* 忽略 */ }
+              try { window.localStorage.removeItem(canvasDashboardLayoutKey(projectDir)); } catch { /* 忽略 */ }
             },
           }, "重置布局"),
         ),
@@ -1085,18 +1172,18 @@
                 width: width + "px",
                 height: height + "px",
                 display: "grid",
-                gridTemplateColumns: "repeat(" + grid.cols + ", " + MONITOR_DASHBOARD_CELL_WIDTH + "px)",
-                gridTemplateRows: "repeat(" + grid.rows + ", " + MONITOR_DASHBOARD_CELL_HEIGHT + "px)",
+                gridTemplateColumns: "repeat(" + grid.cols + ", " + CANVAS_DASHBOARD_CELL_WIDTH + "px)",
+                gridTemplateRows: "repeat(" + grid.rows + ", " + CANVAS_DASHBOARD_CELL_HEIGHT + "px)",
                 boxSizing: "content-box",
                 border: "1px solid var(--d32-border)",
                 backgroundImage: "linear-gradient(to right, rgba(255,255,255,0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.07) 1px, transparent 1px)",
-                backgroundSize: MONITOR_DASHBOARD_CELL_WIDTH + "px " + MONITOR_DASHBOARD_CELL_HEIGHT + "px",
+                backgroundSize: CANVAS_DASHBOARD_CELL_WIDTH + "px " + CANVAS_DASHBOARD_CELL_HEIGHT + "px",
               },
             },
             visibleOrdered.map((symbol) => {
               const numbers = samples.map((sample) => monitorSampleNumber(sample.values?.[symbol.id])).filter((value) => value !== null);
               const rect = resolvedLayout[symbol.id];
-              return e(MonitorDashCard, {
+              return e(CanvasDashCard, {
                 key: symbol.id,
                 symbol: symbol,
                 latest: latest,
@@ -1110,7 +1197,7 @@
               });
             }),
             ordered.length === 0
-              ? e("div", { className: "d32-monitor-dashboard-empty", style: { position: "absolute", inset: "0", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--d32-text-3)", pointerEvents: "none", fontSize: "12px" } },
+              ? e("div", { className: "d32-canvas-dashboard-empty", style: { position: "absolute", inset: "0", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--d32-text-3)", pointerEvents: "none", fontSize: "12px" } },
                   "仪表盘为空：在流程中右键变量节点，选择「插入到仪表盘」。")
               : null,
             pendingSymbol === ""
@@ -1128,10 +1215,10 @@
                         className: "d32-dash-place-box",
                         style: {
                           position: "absolute",
-                          left: placing.col * MONITOR_DASHBOARD_CELL_WIDTH + "px",
-                          top: placing.row * MONITOR_DASHBOARD_CELL_HEIGHT + "px",
-                          width: placing.colSpan * MONITOR_DASHBOARD_CELL_WIDTH + "px",
-                          height: placing.rowSpan * MONITOR_DASHBOARD_CELL_HEIGHT + "px",
+                          left: placing.col * CANVAS_DASHBOARD_CELL_WIDTH + "px",
+                          top: placing.row * CANVAS_DASHBOARD_CELL_HEIGHT + "px",
+                          width: placing.colSpan * CANVAS_DASHBOARD_CELL_WIDTH + "px",
+                          height: placing.rowSpan * CANVAS_DASHBOARD_CELL_HEIGHT + "px",
                           border: "2px solid var(--d32-accent)",
                           background: "rgba(79, 140, 255, 0.18)",
                           boxSizing: "border-box",
@@ -1144,7 +1231,7 @@
       );
     }
 
-    function MonitorDashboardView(props) {
+    function CanvasDashboardView(props) {
       const projectDir = typeof props.projectDir === "string" ? props.projectDir : "";
       const flow = props.flow !== null && typeof props.flow === "object" ? props.flow : { nodes: [], edges: [] };
       const flowNodes = Array.isArray(flow.nodes) ? flow.nodes : [];
@@ -1157,9 +1244,9 @@
         ? props.pending
         : null;
       const initialDocument = () => {
-        const local = readMonitorDashboardDocument(projectDir);
+        const local = readCanvasDashboardDocument(projectDir);
         if (local !== null) return local;
-        const migrated = migrateLegacyMonitorDashboard(projectDir, flow);
+        const migrated = migrateLegacyCanvasDashboard(projectDir, flow);
         return migrated !== null ? migrated : { version: 2, grid: { cols: 12, rows: 8 }, widgets: [] };
       };
       const [doc, setDocState] = useState(initialDocument);
@@ -1189,7 +1276,7 @@
         syncTimerRef.current = window.setTimeout(() => {
           syncTimerRef.current = null;
           try {
-            Promise.resolve(callApi("POST", "monitor/dashboard", {
+            Promise.resolve(callApi("POST", "canvas/dashboard", {
               projectDir: projectDir,
               dashboard: { grid: next.grid, widgets: next.widgets },
             })).then((response) => {
@@ -1198,7 +1285,7 @@
                   syncChannelRef.current.postMessage({
                     type: "dashboard-saved",
                     projectDir: projectDir,
-                    tab: DSH_MONITOR_TAB_ID,
+                    tab: DSH_CANVAS_TAB_ID,
                     savedAt: typeof response.value?.document?.savedAt === "string" ? response.value.document.savedAt : "",
                   });
                 } catch { /* 广播失败不影响保存 */ }
@@ -1219,12 +1306,12 @@
         }
         const normalized = {
           version: 2,
-          grid: clampMonitorDashboardGridSize(next?.grid?.cols, next?.grid?.rows),
-          widgets: normalizeMonitorDashboardWidgets(next?.widgets),
+          grid: clampCanvasDashboardGridSize(next?.grid?.cols, next?.grid?.rows),
+          widgets: normalizeCanvasDashboardWidgets(next?.widgets),
         };
         docRef.current = normalized;
         setDocState(normalized);
-        writeMonitorDashboardDocument(projectDir, normalized);
+        writeCanvasDashboardDocument(projectDir, normalized);
         if (opts.save !== false) scheduleBackendSave(normalized);
       };
       const pushUndo = () => {
@@ -1260,19 +1347,19 @@
         let cancelled = false;
         if (typeof callApi === "function") {
           try {
-            Promise.resolve(callApi("GET", "monitor/dashboard?projectDir=" + encodeURIComponent(projectDir))).then((response) => {
+            Promise.resolve(callApi("GET", "canvas/dashboard?projectDir=" + encodeURIComponent(projectDir))).then((response) => {
               if (cancelled || response === null || response === undefined || response.ok !== true) return;
               const value = response.value ?? {};
               if (value.exists !== true || value.document === null || value.document === undefined) return;
               const dashboard = value.document.dashboard ?? value.document;
               const remote = {
                 version: 2,
-                grid: clampMonitorDashboardGridSize(dashboard?.grid?.cols, dashboard?.grid?.rows),
-                widgets: normalizeMonitorDashboardWidgets(dashboard?.widgets ?? []),
+                grid: clampCanvasDashboardGridSize(dashboard?.grid?.cols, dashboard?.grid?.rows),
+                widgets: normalizeCanvasDashboardWidgets(dashboard?.widgets ?? []),
               };
               docRef.current = remote;
               setDocState(remote);
-              writeMonitorDashboardDocument(projectDir, remote);
+              writeCanvasDashboardDocument(projectDir, remote);
             }).catch(() => {});
           } catch {
             /* 后端不可用时使用本机保存 */
@@ -1284,9 +1371,9 @@
         };
       }, [projectDir]);
       useEffect(() => {
-        const channel = createMonitorSyncChannel((message) => {
+        const channel = createCanvasSyncChannel((message) => {
           if (message.projectDir !== projectDir) return;
-          if (message.type === "dashboard-saved" && message.tab !== DSH_MONITOR_TAB_ID) {
+          if (message.type === "dashboard-saved" && message.tab !== DSH_CANVAS_TAB_ID) {
             setConflict("另一个标签页已更新仪表盘" + (typeof message.savedAt === "string" && message.savedAt !== "" ? "（" + message.savedAt + "）" : "") + "。当前页自动保存已暂停。");
           }
         });
@@ -1298,7 +1385,7 @@
       }, [projectDir]);
       const reloadDashboardConflict = async () => {
         if (typeof callApi !== "function") return;
-        const response = await callApi("GET", "monitor/dashboard?projectDir=" + encodeURIComponent(projectDir));
+        const response = await callApi("GET", "canvas/dashboard?projectDir=" + encodeURIComponent(projectDir));
         if (response === null || response === undefined || response.ok !== true) {
           setNotice("重新加载仪表盘失败：" + (response?.error || "未知错误"));
           return;
@@ -1308,12 +1395,12 @@
           const dashboard = value.document.dashboard ?? value.document;
           const remote = {
             version: 2,
-            grid: clampMonitorDashboardGridSize(dashboard?.grid?.cols, dashboard?.grid?.rows),
-            widgets: normalizeMonitorDashboardWidgets(dashboard?.widgets ?? []),
+            grid: clampCanvasDashboardGridSize(dashboard?.grid?.cols, dashboard?.grid?.rows),
+            widgets: normalizeCanvasDashboardWidgets(dashboard?.widgets ?? []),
           };
           docRef.current = remote;
           setDocState(remote);
-          writeMonitorDashboardDocument(projectDir, remote);
+          writeCanvasDashboardDocument(projectDir, remote);
           undoRef.current = [];
           redoRef.current = [];
           setHistoryVersion((count) => count + 1);
@@ -1389,16 +1476,25 @@
         left.col < right.col + right.colSpan && left.col + left.colSpan > right.col
         && left.row < right.row + right.rowSpan && left.row + left.rowSpan > right.row
       );
+      const layoutsOverlap = (layouts) => {
+        const rects = Object.values(layouts ?? {});
+        for (let i = 0; i < rects.length; i += 1) {
+          for (let j = i + 1; j < rects.length; j += 1) {
+            if (rectClash(rects[i], rects[j])) return true;
+          }
+        }
+        return false;
+      };
       const resolveLayouts = (widgets, grid) => {
         const map = {};
         const occupied = [];
         for (const widget of widgets) {
           if (!nodeById.has(widget.nodeId)) continue;
           const node = nodeById.get(widget.nodeId);
-          const defaults = MONITOR_DASH_DEFAULT_SPANS[node.type] ?? { colSpan: 4, rowSpan: 4 };
+          const defaults = CANVAS_DASH_DEFAULT_SPANS[node.type] ?? { colSpan: 4, rowSpan: 4 };
           let rect;
           if (widget.layout !== null && widget.layout !== undefined) {
-            rect = clampMonitorDashboardPlacement(widget.layout, grid.cols, grid.rows);
+            rect = clampCanvasDashboardPlacement(widget.layout, grid.cols, grid.rows);
             if (occupied.some((item) => rectClash(item, rect))) {
               rect = findSpot(occupied, grid.cols, grid.rows, rect.colSpan, rect.rowSpan);
             }
@@ -1416,7 +1512,7 @@
       const latest = samples.length > 0 ? samples[samples.length - 1] : null;
       const updateWidgetLayout = (widgetId, rect) => {
         const current = docRef.current;
-        const nextRect = clampMonitorDashboardPlacement(rect, grid.cols, grid.rows);
+        const nextRect = clampCanvasDashboardPlacement(rect, grid.cols, grid.rows);
         const otherLayouts = resolveLayouts(current.widgets.filter((widget) => widget.id !== widgetId), grid);
         if (Object.values(otherLayouts).some((item) => rectClash(item, nextRect))) return;
         const next = {
@@ -1453,7 +1549,7 @@
         const source = current.widgets.find((widget) => widget.id === widgetId);
         if (source === undefined) return;
         const node = nodeById.get(source.nodeId);
-        const defaults = MONITOR_DASH_DEFAULT_SPANS[node?.type] ?? { colSpan: 4, rowSpan: 4 };
+        const defaults = CANVAS_DASH_DEFAULT_SPANS[node?.type] ?? { colSpan: 4, rowSpan: 4 };
         const occupied = Object.values(resolveLayouts(current.widgets, grid));
         const span = source.layout ?? defaults;
         const spot = findSpot(occupied, grid.cols, grid.rows, Math.min(grid.cols, span.colSpan ?? defaults.colSpan), Math.min(grid.rows, span.rowSpan ?? defaults.rowSpan));
@@ -1473,17 +1569,27 @@
         setNotice("已复制卡片");
       };
       const changeGrid = (nextCols, nextRows) => {
-        const nextGrid = clampMonitorDashboardGridSize(nextCols, nextRows);
+        const nextGrid = clampCanvasDashboardGridSize(nextCols, nextRows);
         const current = docRef.current;
         const resolved = resolveLayouts(current.widgets, nextGrid);
+        /* findSpot 找不到位置时会回退到原点；这里必须拦住重叠结果，不能悄悄覆盖现有布局。 */
+        if (layoutsOverlap(resolved)) {
+          setNotice("网格空间不足，无法调整行列；请先移除部分卡片或增大行列");
+          return;
+        }
         const widgets = current.widgets.map((widget) => resolved[widget.id] !== undefined ? { ...widget, layout: resolved[widget.id] } : widget);
         applyDocument({ ...current, grid: nextGrid, widgets: widgets }, { history: true, save: true });
       };
       const resetLayout = () => {
         const current = docRef.current;
+        const resetWidgets = current.widgets.map((widget) => ({ ...widget, layout: null }));
+        if (layoutsOverlap(resolveLayouts(resetWidgets, current.grid))) {
+          setNotice("网格空间不足，无法重置布局；请先移除部分卡片或增大行列");
+          return;
+        }
         applyDocument({
           ...current,
-          widgets: current.widgets.map((widget) => ({ ...widget, layout: null })),
+          widgets: resetWidgets,
         }, { history: true, save: true });
         setNotice("已重置布局，卡片自动排列");
       };
@@ -1516,8 +1622,8 @@
             if (dashboard === null || !Array.isArray(dashboard.widgets)) throw new Error("missing widgets");
             const next = {
               version: 2,
-              grid: clampMonitorDashboardGridSize(dashboard.grid?.cols, dashboard.grid?.rows),
-              widgets: normalizeMonitorDashboardWidgets(dashboard.widgets),
+              grid: clampCanvasDashboardGridSize(dashboard.grid?.cols, dashboard.grid?.rows),
+              widgets: normalizeCanvasDashboardWidgets(dashboard.widgets),
             };
             applyDocument(next, { history: true, save: true });
             setNotice("已导入仪表盘：" + String(next.widgets.length) + " 个卡片");
@@ -1603,7 +1709,7 @@
             locked: false,
           };
           applyDocument({ ...docRef.current, widgets: docRef.current.widgets.concat([nextWidget]) }, { history: true, save: true });
-          setNotice("已插入节点：" + monitorFlowNodeTitle(nodeById.get(pending.nodeId)));
+          setNotice("已插入节点：" + canvasFlowNodeTitle(nodeById.get(pending.nodeId)));
           setPlacementNotice("");
           if (typeof props.onPlaced === "function") props.onPlaced();
       };
@@ -1620,11 +1726,11 @@
         if (typeof props.onAddPaletteNode !== "function") return;
         const nodeId = props.onAddPaletteNode(type);
         if (typeof nodeId !== "string" || nodeId === "") return;
-        const defaults = MONITOR_DASH_DEFAULT_SPANS[type] ?? { colSpan: 4, rowSpan: 4 };
+        const defaults = CANVAS_DASH_DEFAULT_SPANS[type] ?? { colSpan: 4, rowSpan: 4 };
         const width = Math.min(grid.cols, defaults.colSpan);
         const height = Math.min(grid.rows, defaults.rowSpan);
         const cell = cellAt(event);
-        let rect = clampMonitorDashboardPlacement({ col: cell.col, row: cell.row, colSpan: width, rowSpan: height }, grid.cols, grid.rows);
+        let rect = clampCanvasDashboardPlacement({ col: cell.col, row: cell.row, colSpan: width, rowSpan: height }, grid.cols, grid.rows);
         const occupied = Object.values(resolveLayouts(docRef.current.widgets, grid));
         if (occupied.some((item) => rectClash(item, rect))) {
           rect = findSpot(occupied, grid.cols, grid.rows, width, height);
@@ -1634,7 +1740,7 @@
           return;
         }
         const createdNode = flow.flow.nodes.find((item) => item.id === nodeId);
-        const port = MONITOR_DASH_EMBED_TYPES[type] === true ? "" : (createdNode === undefined ? "" : (flowNodeOutputs(createdNode)[0]?.id ?? ""));
+        const port = CANVAS_DASH_EMBED_TYPES[type] === true ? "" : (createdNode === undefined ? "" : (flowNodeOutputs(createdNode, flow.flow.definitions)[0]?.id ?? ""));
         const widget = {
           id: "w-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
           nodeId: nodeId,
@@ -1646,28 +1752,35 @@
         applyDocument({ ...docRef.current, widgets: docRef.current.widgets.concat([widget]) }, { history: true, save: true });
         setNotice("已从节点库拖入：" + (FLOW_CATALOG[type]?.label ?? type));
       };
-      const width = grid.cols * MONITOR_DASHBOARD_CELL_WIDTH;
-      const height = grid.rows * MONITOR_DASHBOARD_CELL_HEIGHT;
+      const width = grid.cols * CANVAS_DASHBOARD_CELL_WIDTH;
+      const height = grid.rows * CANVAS_DASHBOARD_CELL_HEIGHT;
       const renderWidgetCard = (widget) => {
         const node = nodeById.get(widget.nodeId);
         if (node === undefined) return null;
         const rect = resolvedLayouts[widget.id];
-        const state = result.values?.[node.id];
-        const history = Array.isArray(result.nodeHistories?.[node.id]) ? result.nodeHistories[node.id] : [];
-        const embedded = MONITOR_DASH_EMBED_TYPES[node.type] === true;
+        const nodeState = result.values?.[node.id];
+        const channelPort = FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0 && typeof widget.port === "string" && widget.port !== "";
+        const state = channelPort && nodeState?.ok === true
+          ? (nodeState.outputs?.[widget.port] ?? { ok: false, error: "通道端口不存在" })
+          : nodeState;
+        const history = channelPort
+          ? (Array.isArray(result.portHistories?.[node.id]?.[widget.port]) ? result.portHistories[node.id][widget.port] : [])
+          : (Array.isArray(result.nodeHistories?.[node.id]) ? result.nodeHistories[node.id] : []);
+        const embedded = CANVAS_DASH_EMBED_TYPES[node.type] === true;
         const variableSymbol = node.type === "variable"
           ? imageSymbols.find((item) => item.id === String(node.config?.symbolId ?? ""))
           : undefined;
         const symbol = embedded
-          ? { id: node.id, name: monitorFlowNodeTitle(node), scalarKind: "u32", addressHex: FLOW_CATALOG[node.type]?.label ?? node.type, typeName: state?.type ?? node.type, selectable: false }
-          : (variableSymbol ?? { id: "node:" + node.id, name: monitorFlowNodeTitle(node), scalarKind: state?.type === "bool" ? "bool" : "u32", addressHex: "节点", typeName: state?.type ?? "number", selectable: false });
+          ? { id: node.id, name: canvasFlowNodeTitle(node), scalarKind: "u32", addressHex: FLOW_CATALOG[node.type]?.label ?? node.type, typeName: state?.type ?? node.type, selectable: false }
+          : (variableSymbol ?? { id: "node:" + node.id, name: canvasFlowNodeTitle(node), scalarKind: state?.type === "bool" ? "bool" : "u32", addressHex: "节点", typeName: state?.type ?? "number", selectable: false });
         const latestForCard = { values: { [symbol.id]: state } };
         const numbers = history.slice();
-        const readOnly = !embedded && (variableSymbol === undefined || variableSymbol.selectable !== true);
+        const injectNode = node.type === "inject";
+        const readOnly = !embedded && !injectNode && (variableSymbol === undefined || variableSymbol.selectable !== true);
         const embeddedNode = embedded
-          ? e(MonitorEmbeddedNodeView, { node: node, state: state, result: result, symbols: symbols, samples: samples })
+          ? e(CanvasEmbeddedNodeView, { node: node, state: state, result: result, symbols: symbols, samples: samples })
           : null;
-        return e(MonitorDashCard, {
+        return e(CanvasDashCard, {
           key: widget.id,
           symbol: symbol,
           latest: latestForCard,
@@ -1676,9 +1789,10 @@
           monitor: props.monitor ?? null,
           layout: rect,
           grid: grid,
-          title: monitorFlowNodeTitle(node),
+          title: canvasFlowNodeTitle(node),
           embedded: embeddedNode,
           readOnly: readOnly,
+          onInject: injectNode ? (value) => flow.updateConfig(node.id, { value: value }) : null,
           locked: widget.locked === true,
           onLayoutStart: pushUndo,
           onLayout: (next) => updateWidgetLayout(widget.id, next),
@@ -1701,7 +1815,7 @@
       }, label);
       return e(
         "div",
-        { className: "d32-monitor-dashboard", style: { flex: "1 1 auto", overflow: "hidden", padding: "0", display: "flex", flexDirection: "column", minHeight: "0" } },
+        { className: "d32-canvas-dashboard", style: { flex: "1 1 auto", overflow: "hidden", padding: "0", display: "flex", flexDirection: "column", minHeight: "0" } },
         e(
           "div",
           { className: "d32-dash-toolbar", style: { flex: "0 0 auto", display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px", padding: "8px 12px", borderBottom: "1px solid var(--d32-border)", color: "var(--d32-text-3)", fontSize: "11px" } },
@@ -1709,8 +1823,8 @@
             ? e("span", { style: { color: "var(--d32-accent)", fontWeight: "600" } }, "在缩略网格中框选放置位置，Esc 取消")
             : e("span", null, notice !== "" ? notice : "右键流程节点 → 插入到仪表盘；拖动卡片标题/右下角调整；右键卡片更多操作"),
           e("span", { style: { flex: "1 1 auto" } }),
-          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "撤销仪表盘操作 (Ctrl+Z)", disabled: undoRef.current.length === 0, onClick: undo }, "撤销"),
-          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "重做仪表盘操作 (Ctrl+Y)", disabled: redoRef.current.length === 0, onClick: redo }, "重做"),
+          e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, title: "撤销仪表盘操作 (Ctrl+Z)", disabled: undoRef.current.length === 0, onClick: undo }, "撤销"),
+          e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, title: "重做仪表盘操作 (Ctrl+Y)", disabled: redoRef.current.length === 0, onClick: redo }, "重做"),
           e("label", { title: "仪表盘列数", style: { display: "flex", alignItems: "center", gap: "4px" } },
             "列",
             e("input", { type: "number", min: 4, max: 32, value: grid.cols, style: { width: "48px" }, onChange: (event) => changeGrid(event.target.value, grid.rows) }),
@@ -1719,13 +1833,13 @@
             "行",
             e("input", { type: "number", min: 4, max: 32, value: grid.rows, style: { width: "48px" }, onChange: (event) => changeGrid(grid.cols, event.target.value) }),
           ),
-          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: resetLayout }, "重置布局"),
-          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: () => { if (importInputRef.current !== null) importInputRef.current.click(); } }, "导入"),
-          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: exportDashboard }, "导出"),
+          e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, onClick: resetLayout }, "重置布局"),
+          e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, onClick: () => { if (importInputRef.current !== null) importInputRef.current.click(); } }, "导入"),
+          e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, onClick: exportDashboard }, "导出"),
           e("input", { type: "file", accept: ".json,application/json", style: { display: "none" }, ref: importInputRef, onChange: importDashboard }),
         ),
         conflict !== ""
-          ? e("div", { style: { flex: "0 0 auto", padding: "8px 12px 0" } }, e(MonitorConflictBanner, {
+          ? e("div", { style: { flex: "0 0 auto", padding: "8px 12px 0" } }, e(CanvasConflictBanner, {
               flow: { conflict: conflict, reloadConflict: reloadDashboardConflict, keepConflict: keepDashboardConflict },
             }))
           : null,
@@ -1751,17 +1865,17 @@
                 width: width + "px",
                 height: height + "px",
                 display: "grid",
-                gridTemplateColumns: "repeat(" + grid.cols + ", " + MONITOR_DASHBOARD_CELL_WIDTH + "px)",
-                gridTemplateRows: "repeat(" + grid.rows + ", " + MONITOR_DASHBOARD_CELL_HEIGHT + "px)",
+                gridTemplateColumns: "repeat(" + grid.cols + ", " + CANVAS_DASHBOARD_CELL_WIDTH + "px)",
+                gridTemplateRows: "repeat(" + grid.rows + ", " + CANVAS_DASHBOARD_CELL_HEIGHT + "px)",
                 boxSizing: "content-box",
                 border: "1px solid var(--d32-border)",
                 backgroundImage: "linear-gradient(to right, rgba(255,255,255,0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.07) 1px, transparent 1px)",
-                backgroundSize: MONITOR_DASHBOARD_CELL_WIDTH + "px " + MONITOR_DASHBOARD_CELL_HEIGHT + "px",
+                backgroundSize: CANVAS_DASHBOARD_CELL_WIDTH + "px " + CANVAS_DASHBOARD_CELL_HEIGHT + "px",
               },
             },
             visibleWidgets.map(renderWidgetCard),
             visibleWidgets.length === 0
-              ? e("div", { className: "d32-monitor-dashboard-empty", style: { position: "absolute", inset: "0", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--d32-text-3)", pointerEvents: "none", fontSize: "12px", textAlign: "center", padding: "16px" } },
+              ? e("div", { className: "d32-canvas-dashboard-empty", style: { position: "absolute", inset: "0", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--d32-text-3)", pointerEvents: "none", fontSize: "12px", textAlign: "center", padding: "16px" } },
                   "仪表盘为空：在流程中右键任意数据/显示节点，选择「插入到仪表盘」并框选放置区域。")
               : null,
           ),
@@ -1787,7 +1901,7 @@
             e(
               "div",
               { style: { display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" } },
-              e("strong", { style: { flex: "1 1 auto" } }, "插入到仪表盘 · " + monitorFlowNodeTitle(nodeById.get(pending.nodeId))),
+              e("strong", { style: { flex: "1 1 auto" } }, "插入到仪表盘 · " + canvasFlowNodeTitle(nodeById.get(pending.nodeId))),
             ),
             e("div", { style: { marginBottom: "8px", color: "var(--d32-text-3)", fontSize: "11px" } }, "拖动框选空闲格子；灰色区域已被占用，确认后插入"),
             e(
@@ -1812,7 +1926,7 @@
                 const rect = resolvedLayouts[widget.id];
                 const node = nodeById.get(widget.nodeId);
                 if (rect === undefined || node === undefined) return null;
-                const title = monitorFlowNodeTitle(node);
+                const title = canvasFlowNodeTitle(node);
                 return e(
                   "div",
                   {
@@ -1874,14 +1988,14 @@
               e("button", {
                 type: "button",
                 className: "d32-btn d32-dash-place-confirm",
-                style: Object.assign({}, MONITOR_BUTTON, { borderColor: "var(--d32-accent)", color: "var(--d32-text)", fontWeight: 600 }),
+                style: Object.assign({}, CANVAS_BUTTON, { borderColor: "var(--d32-accent)", color: "var(--d32-text)", fontWeight: 600 }),
                 disabled: placing === null || placingClash,
                 onClick: confirmPlacement,
               }, "确定"),
               e("button", {
                 type: "button",
                 className: "d32-btn",
-                style: MONITOR_BUTTON,
+                style: CANVAS_BUTTON,
                 onClick: () => {
                   setPlacing(null);
                   setPlacementNotice("");
@@ -1908,10 +2022,10 @@
           { className: "d32-dash-prop-panel", style: { position: "fixed", right: "12px", top: "110px", width: "210px", zIndex: 84, padding: "10px", background: "var(--d32-panel)", border: "1px solid var(--d32-border)", borderRadius: "3px", boxShadow: "0 8px 24px rgba(0,0,0,0.4)", fontSize: "11px", color: "var(--d32-text-2)" } },
           e("div", { style: { display: "flex", alignItems: "center", marginBottom: "8px" } },
             e("strong", { style: { flex: "1 1 auto", color: "var(--d32-text)" } }, "卡片属性"),
-            e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: () => setPropWidgetId("") }, "关闭"),
+            e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, onClick: () => setPropWidgetId("") }, "关闭"),
           ),
-          e("div", { style: { marginBottom: "6px" } }, "节点：" + monitorFlowNodeTitle(propNode)),
-          e("div", { style: { marginBottom: "6px" } }, "类型：" + (MONITOR_DASH_EMBED_TYPES[propNode?.type] === true ? FLOW_CATALOG[propNode.type]?.label : (propWidget.config?.widget ?? "value"))),
+          e("div", { style: { marginBottom: "6px" } }, "节点：" + canvasFlowNodeTitle(propNode)),
+          e("div", { style: { marginBottom: "6px" } }, "类型：" + (CANVAS_DASH_EMBED_TYPES[propNode?.type] === true ? FLOW_CATALOG[propNode.type]?.label : (propWidget.config?.widget ?? "value"))),
           e("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", marginBottom: "6px" } },
             e("label", null, "列", e("input", { type: "number", min: 1, max: grid.cols, value: resolvedLayouts[propWidget.id]?.col + 1 ?? 1, style: { width: "56px" }, onChange: (event) => { const rect = resolvedLayouts[propWidget.id]; if (rect) updateWidgetLayout(propWidget.id, { ...rect, col: Number(event.target.value) - 1 }); } })),
             e("label", null, "行", e("input", { type: "number", min: 1, max: grid.rows, value: resolvedLayouts[propWidget.id]?.row + 1 ?? 1, style: { width: "56px" }, onChange: (event) => { const rect = resolvedLayouts[propWidget.id]; if (rect) updateWidgetLayout(propWidget.id, { ...rect, row: Number(event.target.value) - 1 }); } })),
@@ -1919,24 +2033,24 @@
             e("label", null, "高", e("input", { type: "number", min: 1, max: grid.rows, value: resolvedLayouts[propWidget.id]?.rowSpan ?? 1, style: { width: "56px" }, onChange: (event) => { const rect = resolvedLayouts[propWidget.id]; if (rect) updateWidgetLayout(propWidget.id, { ...rect, rowSpan: Number(event.target.value) }); } })),
           ),
           e("div", { style: { display: "flex", gap: "6px" } },
-            e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: () => updateWidgetPatch(propWidget.id, { locked: propWidget.locked !== true }) }, propWidget.locked === true ? "解锁" : "锁定"),
-            e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: () => duplicateWidget(propWidget.id) }, "复制"),
-            e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: () => removeWidget(propWidget.id) }, "移除"),
+            e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, onClick: () => updateWidgetPatch(propWidget.id, { locked: propWidget.locked !== true }) }, propWidget.locked === true ? "解锁" : "锁定"),
+            e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, onClick: () => duplicateWidget(propWidget.id) }, "复制"),
+            e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, onClick: () => removeWidget(propWidget.id) }, "移除"),
           ),
         ),
       );
     }
 
-function MonitorDashboardPlaceModal(props) {
+function CanvasDashboardPlaceModal(props) {
   const projectDir = typeof props.projectDir === "string" ? props.projectDir : "";
   const flow = props.flow !== null && typeof props.flow === "object" ? props.flow : { nodes: [], edges: [] };
   const flowNodes = Array.isArray(flow.nodes) ? flow.nodes : [];
   const nodeById = new Map(flowNodes.map((node) => [node.id, node]));
   const pending = props.pending !== null && typeof props.pending === "object" && typeof props.pending.nodeId === "string" ? props.pending : null;
   const initialDocument = () => {
-    const local = readMonitorDashboardDocument(projectDir);
+    const local = readCanvasDashboardDocument(projectDir);
     if (local !== null) return local;
-    const migrated = migrateLegacyMonitorDashboard(projectDir, flow);
+    const migrated = migrateLegacyCanvasDashboard(projectDir, flow);
     return migrated !== null ? migrated : { version: 2, grid: { cols: 12, rows: 8 }, widgets: [] };
   };
   const [doc, setDoc] = useState(initialDocument);
@@ -1970,10 +2084,10 @@ function MonitorDashboardPlaceModal(props) {
     for (const widget of widgets) {
       if (!nodeById.has(widget.nodeId)) continue;
       const node = nodeById.get(widget.nodeId);
-      const defaults = MONITOR_DASH_DEFAULT_SPANS[node.type] ?? { colSpan: 4, rowSpan: 4 };
+      const defaults = CANVAS_DASH_DEFAULT_SPANS[node.type] ?? { colSpan: 4, rowSpan: 4 };
       let rect;
       if (widget.layout !== null && widget.layout !== undefined) {
-        rect = clampMonitorDashboardPlacement(widget.layout, grid.cols, grid.rows);
+        rect = clampCanvasDashboardPlacement(widget.layout, grid.cols, grid.rows);
         if (occupied.some((item) => rectClash(item, rect))) {
           rect = findSpot(occupied, grid.cols, grid.rows, rect.colSpan, rect.rowSpan);
         }
@@ -2020,19 +2134,19 @@ function MonitorDashboardPlaceModal(props) {
     let cancelled = false;
     try {
       if (typeof callApi === "function") {
-        Promise.resolve(callApi("GET", "monitor/dashboard?projectDir=" + encodeURIComponent(projectDir))).then((response) => {
+        Promise.resolve(callApi("GET", "canvas/dashboard?projectDir=" + encodeURIComponent(projectDir))).then((response) => {
           if (cancelled || response === null || response === undefined || response.ok !== true) return;
           const value = response.value ?? {};
           if (value.exists !== true || value.document === null || value.document === undefined) return;
           const dashboard = value.document.dashboard ?? value.document;
           const remote = {
             version: 2,
-            grid: clampMonitorDashboardGridSize(dashboard?.grid?.cols, dashboard?.grid?.rows),
-            widgets: normalizeMonitorDashboardWidgets(dashboard?.widgets ?? []),
+            grid: clampCanvasDashboardGridSize(dashboard?.grid?.cols, dashboard?.grid?.rows),
+            widgets: normalizeCanvasDashboardWidgets(dashboard?.widgets ?? []),
           };
           docRef.current = remote;
           setDoc(remote);
-          writeMonitorDashboardDocument(projectDir, remote);
+          writeCanvasDashboardDocument(projectDir, remote);
         }).catch(() => {});
       }
     } catch { /* 后端不可用时使用本机文档 */ }
@@ -2102,21 +2216,21 @@ function MonitorDashboardPlaceModal(props) {
       const nextDoc = {
         version: 2,
         grid: grid,
-        widgets: normalizeMonitorDashboardWidgets(docRef.current.widgets.concat([nextWidget])),
+        widgets: normalizeCanvasDashboardWidgets(docRef.current.widgets.concat([nextWidget])),
       };
       docRef.current = nextDoc;
       setDoc(nextDoc);
-      writeMonitorDashboardDocument(projectDir, nextDoc);
+      writeCanvasDashboardDocument(projectDir, nextDoc);
       try {
         if (typeof callApi === "function") {
-          Promise.resolve(callApi("POST", "monitor/dashboard", {
+          Promise.resolve(callApi("POST", "canvas/dashboard", {
             projectDir: projectDir,
             dashboard: { grid: nextDoc.grid, widgets: nextDoc.widgets },
           })).catch(() => {});
         }
       } catch { /* 工程文件写入失败时仍保留本机布局 */ }
       setPlacementNotice("");
-      if (typeof props.onInserted === "function") props.onInserted(monitorFlowNodeTitle(nodeById.get(pending.nodeId)));
+      if (typeof props.onInserted === "function") props.onInserted(canvasFlowNodeTitle(nodeById.get(pending.nodeId)));
       if (typeof props.onDone === "function") props.onDone();
   };
   if (pending === null) return null;
@@ -2136,7 +2250,7 @@ function MonitorDashboardPlaceModal(props) {
       e(
         "div",
         { style: { display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" } },
-        e("strong", { style: { flex: "1 1 auto" } }, "插入到仪表盘 · " + monitorFlowNodeTitle(nodeById.get(pending.nodeId))),
+        e("strong", { style: { flex: "1 1 auto" } }, "插入到仪表盘 · " + canvasFlowNodeTitle(nodeById.get(pending.nodeId))),
       ),
       e("div", { style: { marginBottom: "8px", color: "var(--d32-text-3)", fontSize: "11px" } }, "拖动框选空闲格子；灰色区域已被占用，确认后插入"),
       e(
@@ -2161,7 +2275,7 @@ function MonitorDashboardPlaceModal(props) {
           const rect = resolvedLayouts[widget.id];
           const node = nodeById.get(widget.nodeId);
           if (rect === undefined || node === undefined) return null;
-          const title = monitorFlowNodeTitle(node);
+          const title = canvasFlowNodeTitle(node);
           return e(
             "div",
             {
@@ -2223,23 +2337,22 @@ function MonitorDashboardPlaceModal(props) {
         e("button", {
           type: "button",
           className: "d32-btn d32-dash-place-confirm",
-          style: Object.assign({}, MONITOR_BUTTON, { borderColor: "var(--d32-accent)", color: "var(--d32-text)", fontWeight: 600 }),
+          style: Object.assign({}, CANVAS_BUTTON, { borderColor: "var(--d32-accent)", color: "var(--d32-text)", fontWeight: 600 }),
           disabled: placing === null || placingClash,
           onClick: confirmPlacement,
         }, "确定"),
-        e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: cancel }, "取消"),
+        e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, onClick: cancel }, "取消"),
       ),
     ),
   );
 }
 
-function MonitorPage(props) {
+function CanvasPage(props) {
       const monitor = props.monitor;
       const flow = props.flow;
+      const flowDefinitions = Array.isArray(flow.flow.definitions) ? flow.flow.definitions : [];
       const image = monitor.image ?? null;
-      const recording = props.recording ?? null;
       const channelRuntime = props.channelRuntime ?? null;
-      const replay = recording !== null ? recording.replay : null;
       const viewMode = typeof props.viewMode === "string" ? props.viewMode : "flow";
       const setViewMode = typeof props.setViewMode === "function" ? props.setViewMode : () => {};
       const dashboardProjectDir = typeof monitor.projectDir === "string" ? monitor.projectDir : "";
@@ -2247,44 +2360,65 @@ function MonitorPage(props) {
       useEffect(() => {
         if (viewMode !== "dashboard") setDashboardPending(null);
       }, [viewMode]);
-      const replayImage = React.useMemo(() => {
-        if (replay === null) return null;
-        const header = replay.data.header ?? {};
-        return {
-          provider: header.provider ?? "elf-dwarf",
-          elfPath: header.elfPath ?? "",
-          elfMtimeMs: header.elfMtimeMs ?? 0,
-          elfSize: header.elfSize ?? 0,
-          pointerSize: header.pointerSize ?? 4,
-          endian: header.endian ?? "little",
-          symbols: Array.isArray(header.symbols) ? header.symbols : [],
-        };
-      }, [replay?.data]);
-      const replaySamples = React.useMemo(
-        () => (replay === null ? null : replay.data.samples.slice(0, Math.max(0, replay.cursor))),
-        [replay?.data, replay?.cursor],
-      );
-      const displaySamples = replay !== null && replaySamples !== null ? replaySamples : monitor.samples;
+      const displaySamples = monitor.samples;
       const channelSourceNodes = flow.flow.nodes.filter((node) => FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0);
-      const channelActive = channelRuntime !== null && channelRuntime.running === true && channelRuntime.paused !== true;
+      /* 暂停只冻结输入；图表继续显示暂停前已有的通道样本，继续后再显示新样本。 */
+      const channelActive = channelRuntime !== null && channelRuntime.running === true;
       const channelDataVersion = channelRuntime !== null && channelRuntime.data !== null && typeof channelRuntime.data === "object"
         ? channelRuntime.data.version
         : 0;
       const evalSamples = React.useMemo(() => {
-        const base = displaySamples.slice(-FLOW_HISTORY_LIMIT);
-        if (replay !== null || !channelActive || channelRuntime === null || channelRuntime.data === null || typeof channelRuntime.data !== "object") return base;
-        if (channelSourceNodes.length === 0) return base;
         const hasVariables = flow.flow.nodes.some((node) => node.type === "variable");
+        /* 纯通道流程不消费 Monitor 样本，不能拿上一个变量流程残留的缓存来求值。 */
+        const base = hasVariables ? displaySamples.slice(-FLOW_HISTORY_LIMIT) : [];
+        if (!channelActive || channelRuntime === null || channelRuntime.data === null || typeof channelRuntime.data !== "object") return base;
+        if (channelSourceNodes.length === 0) return base;
         return flowMergeChannelSamples(base, channelRuntime.data.rowsByNode, channelSourceNodes, hasVariables && base.length > 0);
-      }, [displaySamples, replay, channelActive, channelDataVersion, flow.flow.nodes]);
+      }, [displaySamples, channelActive, channelDataVersion, flow.flow.nodes]);
       const result = React.useMemo(
         () => evaluateFlow(
           flow.flow,
           evalSamples,
-          replay !== null && replayImage !== null ? replayImage : image,
+          image,
         ),
-        [flow.flow, evalSamples, image, replay, replayImage],
+        [flow.flow, evalSamples, image],
       );
+      const [alerts, setAlerts] = useState([]);
+      const notifiedRef = React.useRef({});
+      const syntheticSeqRef = React.useRef(0);
+      React.useEffect(() => {
+        const fresh = [];
+        for (const node of flow.flow.nodes) {
+          if (node.type !== "notify") continue;
+          const state = result.values?.[node.id];
+          const info = state !== null && state !== undefined && state.ok === true && state.value !== null && typeof state.value === "object" ? state.value : null;
+          if (info?.synthetic === true) {
+            if (info.on !== true) {
+              delete notifiedRef.current[node.id];
+              continue;
+            }
+            if (notifiedRef.current[node.id] !== undefined) continue;
+            const token = "sim-" + String(++syntheticSeqRef.current);
+            notifiedRef.current[node.id] = token;
+            const level = FLOW_NOTIFY_LEVELS[info.level] !== undefined ? info.level : "warn";
+            const message = typeof info.message === "string" && info.message.trim() !== "" ? info.message.trim() : "触发告警";
+            fresh.push({ id: node.id + "-" + token, nodeId: node.id, message: message, level: level, at: 0, synthetic: true });
+            continue;
+          }
+          const stamp = Number(info?.lastTriggeredAt ?? 0);
+          if (!(stamp > 0) || notifiedRef.current[node.id] === stamp) continue;
+          notifiedRef.current[node.id] = stamp;
+          const level = FLOW_NOTIFY_LEVELS[info?.level] !== undefined ? info.level : "warn";
+          const message = typeof info?.message === "string" && info.message.trim() !== "" ? info.message.trim() : "触发告警";
+          fresh.push({ id: node.id + "-" + String(stamp), nodeId: node.id, message: message, level: level, at: stamp, synthetic: false });
+        }
+        if (fresh.length > 0) setAlerts((previous) => previous.concat(fresh).slice(-4));
+      }, [result, flow.flow.nodes]);
+      React.useEffect(() => {
+        if (alerts.length === 0) return undefined;
+        const timer = setTimeout(() => setAlerts((previous) => previous.slice(1)), 6000);
+        return () => clearTimeout(timer);
+      }, [alerts]);
       const [pending, setPending] = useState(null);
       const pendingRef = React.useRef(null);
       const worldRef = React.useRef(null);
@@ -2303,11 +2437,11 @@ function MonitorPage(props) {
       const connectRef = React.useRef(flow.connect);
       connectRef.current = flow.connect;
       const toWorld = (clientX, clientY) => {
-        const node = worldRef.current;
-        if (node === null || node === undefined) return { x: 0, y: 0 };
-        const rect = node.getBoundingClientRect();
-        const scale = rect.width > 0 ? rect.width / FLOW_WORLD.width : 1;
-        return { x: (clientX - rect.left) / scale, y: (clientY - rect.top) / scale };
+        const canvas = canvasRef.current;
+        const scale = Number.isFinite(view.scale) && view.scale > 0 ? view.scale : 1;
+        if (canvas === null || canvas === undefined) return { x: 0, y: 0 };
+        const rect = canvas.getBoundingClientRect();
+        return { x: (clientX - rect.left - view.x) / scale, y: (clientY - rect.top - view.y) / scale };
       };
       const flowPaletteDragOver = (event) => {
         try {
@@ -2427,21 +2561,39 @@ function MonitorPage(props) {
       function resetView() {
         setView({ x: 0, y: 0, scale: 1 });
       }
+      function measureFlowNodeBoxes() {
+        const sizes = {};
+        const world = worldRef.current;
+        if (world === null || world === undefined) return sizes;
+        world.querySelectorAll("[data-flow-node]").forEach((element) => {
+          const id = element.getAttribute("data-flow-node");
+          const width = element.offsetWidth;
+          const height = element.offsetHeight;
+          if (id !== null && id !== "" && width > 0 && height > 0) sizes[id] = { width: width, height: height };
+        });
+        return sizes;
+      }
       function fitFlowView(nodesArg) {
         const nodes = Array.isArray(nodesArg) ? nodesArg : flow.flow.nodes;
         if (nodes.length === 0) {
           resetView();
           return;
         }
+        const sizes = measureFlowNodeBoxes();
         let minX = Infinity;
         let minY = Infinity;
         let maxX = -Infinity;
         let maxY = -Infinity;
         for (const node of nodes) {
+          const measured = sizes[node.id];
+          const width = Number.isFinite(measured?.width) && measured.width > 0 ? measured.width : flowNodeWidth(node);
+          const height = Number.isFinite(measured?.height) && measured.height > 0
+            ? measured.height
+            : (flowNodeHeight(node) ?? 180);
           minX = Math.min(minX, node.x);
           minY = Math.min(minY, node.y);
-          maxX = Math.max(maxX, node.x + flowNodeWidth(node));
-          maxY = Math.max(maxY, node.y + 110);
+          maxX = Math.max(maxX, node.x + width);
+          maxY = Math.max(maxY, node.y + height);
         }
         const padding = 48;
         const width = Math.max(1, maxX - minX);
@@ -2459,36 +2611,7 @@ function MonitorPage(props) {
       function autoLayoutFlow() {
         const nodes = flow.flow.nodes;
         if (nodes.length === 0) return;
-        const levels = new Map();
-        for (const node of nodes) levels.set(node.id, 0);
-        const nodeIds = new Set(nodes.map((node) => node.id));
-        for (let round = 0; round < nodes.length; round += 1) {
-          let changed = false;
-          for (const edge of flow.flow.edges) {
-            if (!nodeIds.has(edge.from.nodeId) || !nodeIds.has(edge.to.nodeId)) continue;
-            const next = Math.min(nodes.length - 1, (levels.get(edge.from.nodeId) ?? 0) + 1);
-            if (next > (levels.get(edge.to.nodeId) ?? 0)) {
-              levels.set(edge.to.nodeId, next);
-              changed = true;
-            }
-          }
-          if (!changed) break;
-        }
-        const grouped = new Map();
-        for (const node of nodes) {
-          const level = levels.get(node.id) ?? 0;
-          if (!grouped.has(level)) grouped.set(level, []);
-          grouped.get(level).push(node);
-        }
-        const nextNodes = nodes.map((node) => {
-          const level = levels.get(node.id) ?? 0;
-          const list = grouped.get(level) ?? [];
-          const row = list.findIndex((item) => item.id === node.id);
-          return Object.assign({}, node, {
-            x: 48 + level * 276,
-            y: 48 + row * 128,
-          });
-        });
+        const nextNodes = flowAutoLayoutNodes(nodes, flow.flow.edges, measureFlowNodeBoxes());
         flow.load({ nodes: nextNodes, edges: flow.flow.edges });
         setMultiSelected([]);
         fitFlowView(nextNodes);
@@ -2503,9 +2626,10 @@ function MonitorPage(props) {
         if (node === null || node === undefined) return undefined;
         const onWheel = (event) => {
           const target = event.target;
-          /* 节点与连线同样响应滚轮缩放；仅跳过面板控件，避免与输入控件滚动冲突。 */
+          /* 节点、连线与工具栏按钮都响应滚轮缩放；只跳过可输入控件，避免与数值/文本选择滚动冲突。
+             不能跳过 button：点「整理」后指针通常还停在按钮上，若让按钮截断冒泡前的判定，滚轮就会表现为失效。 */
           if (target !== null && target !== undefined && target.closest !== undefined
-            && target.closest("button, input, select, textarea") !== null) return;
+            && target.closest("input, select, textarea") !== null) return;
           event.preventDefault();
           if (event.deltaY === 0) return;
           const rect = node.getBoundingClientRect();
@@ -2601,7 +2725,7 @@ function MonitorPage(props) {
           if (event.key === "Delete" || event.key === "Backspace") {
             event.preventDefault();
             if (multiSelected.length > 0) {
-              for (const id of multiSelected) flow.removeNode(id);
+              flow.removeNodes(multiSelected);
               setMultiSelected([]);
               return;
             }
@@ -2614,7 +2738,7 @@ function MonitorPage(props) {
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-      }, [flow.selected, flow.flow, flow.removeNode, flow.removeEdge, flow.setSelected, flow.undo, flow.redo, flow.save, multiSelected]);
+      }, [flow.selected, flow.flow, flow.removeNode, flow.removeNodes, flow.removeEdge, flow.setSelected, flow.undo, flow.redo, flow.save, multiSelected]);
       const startDrag = (event, node) => {
         if (event.button !== 0) return;
         const target = event.target;
@@ -2622,16 +2746,14 @@ function MonitorPage(props) {
         event.preventDefault();
         event.stopPropagation();
         flow.setSelected({ kind: "node", id: node.id });
-        const world = worldRef.current;
-        const worldRect = world === null || world === undefined ? null : world.getBoundingClientRect();
-        const dragScale = worldRect !== null && worldRect.width > 0 ? worldRect.width / FLOW_WORLD.width : 1;
+        const dragScale = Number.isFinite(view.scale) && view.scale > 0 ? view.scale : 1;
         const origin = { x: event.clientX, y: event.clientY, nodeX: node.x, nodeY: node.y };
         let latest = null;
         let moved = false;
         const onMove = (moveEvent) => {
           latest = {
-            x: Math.max(0, origin.nodeX + (moveEvent.clientX - origin.x) / dragScale),
-            y: Math.max(0, origin.nodeY + (moveEvent.clientY - origin.y) / dragScale),
+            x: origin.nodeX + (moveEvent.clientX - origin.x) / dragScale,
+            y: origin.nodeY + (moveEvent.clientY - origin.y) / dragScale,
           };
           moved = true;
           flow.updateNode(node.id, latest);
@@ -2642,7 +2764,7 @@ function MonitorPage(props) {
           if (moved && latest !== null) {
       const finalX = Math.round(latest.x / FLOW_SNAP_GRID) * FLOW_SNAP_GRID;
       const finalY = Math.round(latest.y / FLOW_SNAP_GRID) * FLOW_SNAP_GRID;
-            flow.updateNode(node.id, { x: Math.max(0, finalX), y: Math.max(0, finalY) });
+            flow.updateNode(node.id, { x: finalX, y: finalY });
           }
         };
         window.addEventListener("pointermove", onMove);
@@ -2764,7 +2886,7 @@ function MonitorPage(props) {
         if (event.button !== 0) return;
         event.preventDefault();
         event.stopPropagation();
-        const position = flowPortPosition(node, "output", port.id);
+        const position = flowPortPosition(node, "output", port.id, flowDefinitions);
         if (position === null) return;
         const value = {
           from: { nodeId: node.id, port: port.id },
@@ -2786,7 +2908,7 @@ function MonitorPage(props) {
       };
       const connectedInputs = new Set(flow.flow.edges.map((edge) => edge.to.nodeId + ":" + edge.to.port));
       const connectedOutputs = new Set(flow.flow.edges.map((edge) => edge.from.nodeId + ":" + edge.from.port));
-      const displayImage = replay !== null && replayImage !== null ? replayImage : image;
+      const displayImage = image;
       const symbolById = new Map((displayImage?.symbols ?? []).map((symbol) => [symbol.id, symbol]));
       const sourceSymbols = (displayImage?.symbols ?? []).filter((symbol) => flowBuildVariables(flow.flow).indexOf(symbol.id) >= 0);
       const nodeById = new Map(flow.flow.nodes.map((node) => [node.id, node]));
@@ -2836,21 +2958,42 @@ function MonitorPage(props) {
       };
       const clearCanvas = () => {
         if (flow.flow.nodes.length === 0) return;
-        if (!window.confirm("清空当前流程？节点和连线将被删除，未保存修改会丢失。")) return;
+        if (!window.confirm("清空当前流程？节点和连线将被删除，只保留默认的探针配置与 ELF 配置节点，未保存修改会丢失。")) return;
         flow.clear();
         setNotice("");
       };
+      const editingModule = flow.editingDefinitionId !== "";
+      const createModuleFromSelection = () => {
+        if (editingModule) return;
+        const ids = multiSelected.length > 0 ? multiSelected : (flow.selected !== null && flow.selected.kind === "node" ? [flow.selected.id] : []);
+        if (ids.length === 0) {
+          setNotice("先框选运算/逻辑节点，或选中一个带输出的节点，再点「存为模块」。");
+          return;
+        }
+        const name = window.prompt("模块名称（内部只放纯运算/逻辑节点）", "我的计算模块");
+        if (name === null) return;
+        const result = flow.createSubflow(ids, name);
+        if (result?.ok !== true) {
+          setNotice(result?.error || "创建模块失败");
+          return;
+        }
+        setMultiSelected([]);
+        setPending(null);
+        setNotice("已创建可复用模块，并在原位置留下一个子流程实例。选中实例可在检查器中编辑模块内部。");
+      };
       const state = monitor.status !== null && typeof monitor.status.state === "string" ? monitor.status.state : "idle";
-      const triggerStatus = replay === null && monitor.status !== null && monitor.status.trigger !== null && monitor.status.trigger !== undefined
+      const channelRunning = channelRuntime !== null && channelRuntime.running === true;
+      const channelPaused = channelRunning && channelRuntime.paused === true;
+      const hasChannelFlow = flow.flow.nodes.some((node) => FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0);
+      const monitorRunning = monitor.status !== null && monitor.status.active === true;
+      const triggerStatus = monitor.status !== null && monitor.status.trigger !== null && monitor.status.trigger !== undefined
         ? monitor.status.trigger
         : null;
       const chartSamples = displaySamples.slice(-FLOW_HISTORY_LIMIT);
       const triggerIndex = triggerStatus !== null && triggerStatus.triggeredAt > 0
         ? chartSamples.findIndex((sample) => Number(sample.t) >= 0)
         : -1;
-      const stateText = replay !== null
-        ? "回放"
-        : state === "running"
+      const stateText = state === "running"
         ? (monitor.status !== null && monitor.status.reconnecting === true
         ? "重连中"
         : (monitor.status !== null && monitor.status.armed === true ? "等待触发" : "运行中"))
@@ -2859,13 +3002,14 @@ function MonitorPage(props) {
         ? (channelRuntime.paused === true ? "已暂停" : "运行中（通道）")
         : (triggerStatus !== null && triggerStatus.timedOut === true ? "触发超时" : "未开始");
       const elfName = image !== null && typeof image.elfPath === "string" ? image.elfPath.split(/[\\/]/u).pop() : "";
+      const canvasSvgBounds = flowCanvasSvgBounds(flow.flow.nodes);
       const edgesSvg = [];
       for (const edge of flow.flow.edges) {
         const fromNode = nodeById.get(edge.from.nodeId);
         const toNode = nodeById.get(edge.to.nodeId);
         if (fromNode === undefined || toNode === undefined) continue;
-        const fromPos = flowPortPosition(fromNode, "output", edge.from.port);
-        const toPos = flowPortPosition(toNode, "input", edge.to.port);
+        const fromPos = flowPortPosition(fromNode, "output", edge.from.port, flowDefinitions);
+        const toPos = flowPortPosition(toNode, "input", edge.to.port, flowDefinitions);
         if (fromPos === null || toPos === null) continue;
         const bend = Math.max(36, Math.abs(toPos.x - fromPos.x) * 0.45);
         const d = "M" + fromPos.x.toFixed(1) + " " + fromPos.y.toFixed(1) + " C" + (fromPos.x + bend).toFixed(1) + " " + fromPos.y.toFixed(1) + " " + (toPos.x - bend).toFixed(1) + " " + toPos.y.toFixed(1) + " " + toPos.x.toFixed(1) + " " + toPos.y.toFixed(1);
@@ -2879,7 +3023,7 @@ function MonitorPage(props) {
       if (pending !== null) {
         const fromPos = (() => {
           const fromNode = nodeById.get(pending.from.nodeId);
-          return fromNode === undefined ? null : flowPortPosition(fromNode, "output", pending.from.port);
+          return fromNode === undefined ? null : flowPortPosition(fromNode, "output", pending.from.port, flowDefinitions);
         })();
         if (fromPos !== null) {
           const bend = Math.max(30, Math.abs(pending.cursor.x - fromPos.x) * 0.45);
@@ -2893,7 +3037,7 @@ function MonitorPage(props) {
       const contextSymbolId = contextNode !== undefined && contextNode.type === "variable"
         ? String(contextNode.config?.symbolId ?? "")
         : "";
-      const contextPort = contextNode === undefined ? null : monitorDashboardPortConfig(contextNode);
+      const contextPort = contextNode === undefined ? null : canvasDashboardPortConfig(contextNode, flowDefinitions);
       const contextVariableSampled = contextNode === undefined || contextNode.type !== "variable" || (contextSymbolId !== "" && sourceSymbols.some((symbol) => symbol.id === contextSymbolId));
       const contextInsertHint = contextNode === undefined || contextNode.type !== "variable"
         ? ""
@@ -2920,30 +3064,62 @@ function MonitorPage(props) {
         null,
         { label: "导入流程…", hint: "", disabled: false, run: () => { if (fileInputRef.current !== null) fileInputRef.current.click(); } },
         { label: "导出流程 JSON", hint: "", disabled: false, run: exportFlow },
-        { label: "导出采样 CSV", hint: "", disabled: monitor.samples.length === 0 || sourceSymbols.length === 0, run: () => exportMonitorCsv(monitor.samples, sourceSymbols) },
+        { label: "导出采样 CSV", hint: "", disabled: monitor.samples.length === 0 || sourceSymbols.length === 0, run: () => exportCanvasCsv(monitor.samples, sourceSymbols) },
       ];
       return e(
         "div",
-        { className: "d32-monitor" },
-        e(MonitorConflictBanner, { flow: flow }),
+        { className: "d32-canvas", style: { position: "relative" } },
+        e(CanvasConflictBanner, { flow: flow }),
         e(
           "div",
-          { className: "d32-monitor-head" },
-          e("span", { className: "d32-monitor-head-title" }, "流程画布"),
-          e("span", { className: "d32-monitor-status" },
-            e("span", { className: "d32-monitor-dot", "data-on": state === "running" || replay !== null ? "1" : "0", "data-paused": state === "paused" ? "1" : "0" }),
+          { className: "d32-canvas-head" },
+          e("span", { className: "d32-canvas-head-title" }, "流程画布"),
+          e("span", { className: "d32-canvas-status" },
+            e("span", {
+              className: "d32-canvas-dot",
+              "data-on": state === "running" || (state === "idle" && channelRunning) ? "1" : "0",
+              "data-paused": state === "paused" || (state === "idle" && channelPaused) ? "1" : "0",
+            }),
             stateText,
           ),
-          e("span", { className: "d32-monitor-head-meta", title: image !== null ? String(image.elfPath) : "" },
+          e("span", { className: "d32-canvas-head-meta", title: image !== null ? String(image.elfPath) : "" },
             elfName === "" ? "" : elfName + " · ",
             monitor.status !== null && monitor.status.active === true ? "周期 " + String(monitor.status.intervalMs) + " ms · " + String(monitor.status.lastReadMs) + " ms/次" : "流程式实时监视",
             " · ",
             flow.saving === true ? "自动保存中…" : flow.dirty === true ? "待自动保存" : "已自动保存",
           ),
         ),
+        alerts.length === 0
+          ? null
+          : e(
+              "div",
+              { className: "d32-canvas-alerts", role: "region", "aria-label": "告警通知", style: { position: "absolute", top: "74px", right: "14px", zIndex: 8000, display: "flex", flexDirection: "column", gap: "8px", width: "min(360px, calc(100% - 28px))", pointerEvents: "none" } },
+              alerts.map((alert) => {
+                const color = FLOW_NOTIFY_COLORS[alert.level] ?? FLOW_NOTIFY_COLORS.warn;
+                return e(
+                  "div",
+                  { key: alert.id, className: "d32-canvas-alert", "data-level": alert.level, role: "alert", style: { pointerEvents: "auto", display: "flex", alignItems: "flex-start", gap: "8px", padding: "10px 12px", border: "1px solid " + color, borderLeft: "4px solid " + color, borderRadius: "4px", background: "var(--d32-panel, #252526)", boxShadow: "0 8px 24px rgba(0,0,0,0.4)", color: "var(--d32-text, #ddd)", fontSize: "12px" } },
+                  e("span", { style: { flex: "0 0 auto", fontWeight: "700", color: color } }, FLOW_NOTIFY_LEVELS[alert.level] ?? "告警"),
+                  e(
+                    "span",
+                    { style: { flex: "1 1 auto", minWidth: "0", whiteSpace: "pre-wrap", wordBreak: "break-word" } },
+                    e("span", { style: { display: "block" } }, alert.message),
+                    e("span", { style: { display: "block", marginTop: "3px", fontSize: "10px", color: "var(--d32-text-3)" } }, alert.synthetic === true ? "本地模拟" : new Date(alert.at).toLocaleTimeString("zh-CN", { hour12: false })),
+                  ),
+                  e("button", {
+                    type: "button",
+                    "aria-label": "关闭告警",
+                    "data-alert-close": "1",
+                    title: "关闭告警",
+                    onClick: () => setAlerts((previous) => previous.filter((item) => item.id !== alert.id)),
+                    style: { flex: "0 0 auto", border: "0", padding: "0 2px", background: "transparent", color: "var(--d32-text-3)", cursor: "pointer", fontSize: "16px", lineHeight: "1" },
+                  }, "×"),
+                );
+              }),
+            ),
         e("input", { type: "file", accept: ".json,application/json", style: { display: "none" }, ref: fileInputRef, onChange: importFlow }),
         viewMode !== "dashboard" && dashboardPending !== null
-          ? e(MonitorDashboardPlaceModal, {
+          ? e(CanvasDashboardPlaceModal, {
               projectDir: dashboardProjectDir,
               flow: flow.flow,
               pending: dashboardPending,
@@ -2953,13 +3129,13 @@ function MonitorPage(props) {
             })
           : null,
         viewMode === "dashboard"
-          ? e(MonitorDashboardView, {
+          ? e(CanvasDashboardView, {
               projectDir: dashboardProjectDir,
               flow: flow.flow,
               result: result,
               symbols: sourceSymbols,
               samples: displaySamples,
-              image: replay !== null && replayImage !== null ? replayImage : image,
+              image: image,
               monitor: monitor,
               pending: dashboardPending,
               onPlaced: () => setDashboardPending(null),
@@ -3008,11 +3184,17 @@ function MonitorPage(props) {
                 className: "d32-flow-toolbar",
                 style: { position: "absolute", left: "10px", top: "10px", zIndex: 3, display: "flex", flexWrap: "wrap", gap: "4px", maxWidth: "calc(100% - 20px)" },
               },
-              e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "缩小画布", onClick: () => zoomViewBy(1 / 1.2) }, "缩小"),
-              e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "放大画布", onClick: () => zoomViewBy(1.2) }, "放大"),
-              e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "适应全部节点", onClick: fitFlowView }, "适应"),
-              e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "重置到 100% 并回到原点", onClick: resetView }, "100%"),
-              e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "自动整理流程布局", onClick: autoLayoutFlow }, "整理"),
+              editingModule
+                ? e("button", { type: "button", className: "d32-btn", style: Object.assign({}, CANVAS_BUTTON, { borderColor: "var(--d32-accent)" }), title: "完成模块内部编辑并回到主流程", onClick: flow.endEditDefinition }, "← 返回主流程")
+                : e("button", { type: "button", className: "d32-btn", style: Object.assign({}, CANVAS_BUTTON, { borderColor: "var(--d32-accent)" }), title: "将框选或选中的纯计算节点封装为可复用模块", onClick: createModuleFromSelection }, "存为模块"),
+              editingModule
+                ? e("span", { "data-module-editor-badge": "1", style: { alignSelf: "center", padding: "2px 7px", border: "1px solid var(--d32-warn)", borderRadius: "3px", color: "var(--d32-warn)", fontSize: "11px", whiteSpace: "nowrap" } }, "模块编辑：" + String(flow.editingDefinitionName || flow.editingDefinitionId))
+                : null,
+              e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, title: "缩小画布", onClick: () => zoomViewBy(1 / 1.2) }, "缩小"),
+              e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, title: "放大画布", onClick: () => zoomViewBy(1.2) }, "放大"),
+              e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, title: "适应全部节点", onClick: fitFlowView }, "适应"),
+              e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, title: "重置到 100% 并回到原点", onClick: resetView }, "100%"),
+              e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, title: "自动整理流程布局", onClick: autoLayoutFlow }, "整理"),
             ),
             marquee === null
               ? null
@@ -3044,19 +3226,26 @@ function MonitorPage(props) {
                 }),
             e(
               "div",
-              { className: "d32-flow-world", ref: worldRef, style: { width: FLOW_WORLD.width + "px", height: FLOW_WORLD.height + "px", transform: "translate(" + view.x + "px, " + view.y + "px) scale(" + view.scale + ")", transformOrigin: "0 0" } },
+              { className: "d32-flow-world", ref: worldRef, style: { transform: "translate(" + view.x + "px, " + view.y + "px) scale(" + view.scale + ")", transformOrigin: "0 0" } },
               e(
                 "svg",
-                { width: FLOW_WORLD.width, height: FLOW_WORLD.height, viewBox: "0 0 " + FLOW_WORLD.width + " " + FLOW_WORLD.height, style: { position: "absolute", left: 0, top: 0, overflow: "visible", pointerEvents: "none" } },
+                {
+                  width: canvasSvgBounds.width,
+                  height: canvasSvgBounds.height,
+                  viewBox: [canvasSvgBounds.x, canvasSvgBounds.y, canvasSvgBounds.width, canvasSvgBounds.height].join(" "),
+                  style: { position: "absolute", left: canvasSvgBounds.x + "px", top: canvasSvgBounds.y + "px", overflow: "visible", pointerEvents: "none" },
+                },
                 edgesSvg,
                 pendingSvg,
               ),
               flow.flow.nodes.map((node) => e(FlowNodeCard, {
                 key: node.id,
                 node: node,
+                definitions: flowDefinitions,
                 selected: (flow.selected !== null && flow.selected.kind === "node" && flow.selected.id === node.id)
                   || multiSelected.indexOf(node.id) >= 0,
                 state: result.values[node.id] ?? null,
+                onInjectValue: node.type === "inject" ? (value) => flow.updateConfig(node.id, { value: value }) : undefined,
                 history: result.histories[node.id] ?? [],
                 historyTimes: result.historyTimes?.[node.id] ?? [],
                 logs: result.logs?.[node.id] ?? [],
@@ -3107,7 +3296,17 @@ function MonitorPage(props) {
             : e(
                 "div",
                 { className: "d32-flow-inspector-column" },
-                e(FlowInspector, { flow: flow, monitor: monitor }),
+                e(FlowInspector, { flow: flow, monitor: monitor, onEditDefinition: (id) => {
+                  if ((monitor.status !== null && monitor.status.active === true) || (channelRuntime !== null && channelRuntime.running === true)) {
+                    setNotice("先停止当前运行，再编辑模块内部。");
+                    return;
+                  }
+                  if (flow.beginEditDefinition(id)) {
+                    setNotice("");
+                    setMultiSelected([]);
+                    setPending(null);
+                  }
+                } }),
               ),
         ),
         e(
@@ -3115,7 +3314,7 @@ function MonitorPage(props) {
           { className: "d32-flow-status" },
           "节点 " + String(flow.flow.nodes.length) + " · 连线 " + String(flow.flow.edges.length),
           "缩放 " + String(Math.round(view.scale * 100)) + "%",
-          monitor.status !== null && monitor.status.active === true
+          monitorRunning
             ? [
                 "缓冲 " + String(monitor.status.sampleCount ?? monitor.samples.length) + " 条",
                 "累计 " + String(monitor.status.totalSamples ?? 0) + " 条",
@@ -3126,7 +3325,9 @@ function MonitorPage(props) {
                 "丢弃 " + String(monitor.status.dropped ?? 0) + " 条",
                 "后端 " + String(monitor.status.backend ?? ""),
               ].map((text, index) => e("span", { key: "flow-foot-" + String(index) }, text))
-            : [e("span", { key: "flow-foot-idle" }, "未运行")],
+            : channelRunning
+              ? [e("span", { key: "flow-foot-channel" }, channelPaused ? "已暂停（通道）" : "运行中（通道）")]
+              : [e("span", { key: "flow-foot-idle" }, "未运行")],
           e("span", { style: { flex: "1 1 auto" } }),
           flow.dirty === true
             ? e("span", { key: "flow-foot-dirty", style: { color: "var(--d32-warn)" }, title: "流程有未保存修改，Ctrl+S 保存" }, "未保存修改")
@@ -3135,10 +3336,14 @@ function MonitorPage(props) {
             ? e("span", { key: "flow-foot-error", style: { color: "var(--d32-err)" }, title: flow.flowError }, "工程流程异常")
             : null,
           e("span", { key: "flow-foot-note" },
-            (monitor.status !== null && monitor.status.mode === "snapshot" ? "快照读取 · 读取时短暂暂停目标" : "非侵入读取 · 不暂停目标")
-            + (monitor.status !== null && typeof monitor.status.targetName === "string" && monitor.status.targetName !== ""
-              ? " · 目标 " + monitor.status.targetName
-              : "")
+            (monitorRunning
+              ? (monitor.status.mode === "snapshot" ? "快照读取 · 读取时短暂暂停目标" : "非侵入读取 · 不暂停目标")
+                + (typeof monitor.status.targetName === "string" && monitor.status.targetName !== ""
+                  ? " · 目标 " + monitor.status.targetName
+                  : "")
+              : channelRunning
+                ? (channelPaused ? "通道采集已暂停" : "通道采集") + " · 采样来自数据源节点"
+                : hasChannelFlow ? "通道流程未运行" : "非侵入读取 · 不暂停目标")
             + " · 空白拖拽平移 · 滚轮缩放 · Delete 删除选中"),
         ),
         flowMenu === null

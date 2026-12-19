@@ -678,3 +678,100 @@ test("M11：JSON/map 附加符号提供器解析与注册", () => {
   assert.equal(map[0].name, "g_work_loops");
   assert.ok(getMonitorSymbolProvider("json-symbols"), "json-symbols 提供器已注册");
 });
+
+test("M12：暂停不计入逻辑采样时间，继续后 t 连续增长而真实 at 保留墙钟", async () => {
+  const projectDir = mkdtempSync(join(tmpdir(), "dsh-monitor-clock-"));
+  try {
+    mkdirSync(join(projectDir, "build", "Debug"), { recursive: true });
+    writeFileSync(join(projectDir, "CMakeLists.txt"), "cmake_minimum_required(VERSION 3.20)\n");
+    writeFileSync(join(projectDir, "build", "Debug", "CMakeCache.txt"), "CMAKE_PROJECT_NAME:STATIC=demo\n");
+    writeFileSync(join(projectDir, "build", "Debug", "demo.elf"), "fake elf");
+    let counter = 0;
+    registerMonitorSymbolProvider({
+      id: "test-provider-clock",
+      label: "Test ELF Clock",
+      async load(elfPath) {
+        return {
+          provider: "test-provider-clock",
+          elfPath,
+          elfMtimeMs: statSync(elfPath).mtimeMs,
+          elfSize: statSync(elfPath).size,
+          pointerSize: 4,
+          endian: "little",
+          symbols: [
+            { id: "g_counter", name: "g_counter", address: 0x20000000, addressHex: "0x20000000", size: 4, typeName: "uint32_t", kind: "scalar", scalarKind: "u32", selectable: true },
+          ],
+        };
+      },
+    });
+    registerMonitorBackend({
+      id: "test-backend-clock",
+      label: "Test Backend Clock",
+      async open(context) {
+        return {
+          backend: "test-backend-clock",
+          target: context.projectDir,
+          async readMemory() { return Buffer.alloc(0); },
+          async readRegions() {
+            const buffer = Buffer.alloc(4);
+            buffer.writeUInt32LE(counter++);
+            return new Map([["g_counter", buffer]]);
+          },
+          isAlive() { return true; },
+          async close() {},
+        };
+      },
+    });
+    monitorService.configure({ spawn() { throw new Error("not used"); }, async resolveExecutable() { return ""; } }, []);
+    const waitFor = async (predicate, timeoutMs = 2000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (predicate()) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.fail("等待采样超时");
+    };
+    const started = await monitorService.start({ projectDir, variables: ["g_counter"], intervalMs: 50, provider: "test-provider-clock", backend: "test-backend-clock" });
+    assert.equal(started.ok, true, started.error);
+    await waitFor(() => monitorService.state(0).samples.length >= 3);
+    monitorService.pause();
+    const pausedAt = Date.now();
+    const before = monitorService.state(0).samples.at(-1);
+    const seqAtPause = monitorService.status().seq;
+    await new Promise((resolve) => setTimeout(resolve, 240));
+    const afterPause = monitorService.state(0);
+    assert.equal(afterPause.status.state, "paused");
+    assert.equal(afterPause.status.seq, seqAtPause, "暂停期间不再产生样本");
+    assert.equal(afterPause.samples.at(-1).seq, before.seq);
+    monitorService.resume();
+    await waitFor(() => monitorService.status().seq > seqAtPause);
+    const after = monitorService.state(0);
+    const next = after.samples.find((sample) => sample.seq > before.seq);
+    assert.ok(next !== undefined);
+    const pausedWallMs = Date.now() - pausedAt;
+    const wallGap = next.at - before.at;
+    const logicalGap = next.t - before.t;
+    assert.ok(wallGap >= 220, "真实 at 仍按墙钟前进");
+    assert.ok(wallGap > pausedWallMs - 40);
+    assert.ok(wallGap - logicalGap >= 200, "暂停期间的墙钟跳变已从逻辑时间 t 中扣除");
+    assert.ok(logicalGap < wallGap / 2, "继续后的逻辑时间不应出现暂停空段");
+    assert.ok(after.status.actualIntervalMs <= logicalGap + 2 && after.status.maxIntervalMs < wallGap, "采样间隔/抖动统计也按逻辑时间计算");
+    monitorService.pause();
+    await new Promise((resolve) => setTimeout(resolve, 130));
+    monitorService.clear();
+    const cleared = monitorService.status();
+    assert.equal(cleared.paused, true);
+    assert.equal(cleared.seq, 0);
+    const clearedAt = Date.now();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    monitorService.resume();
+    await waitFor(() => monitorService.state(0).samples.length >= 1);
+    const restarted = monitorService.state(0).samples[0];
+    assert.ok(restarted.at >= clearedAt + 100, "清空后的真实 at 不变");
+    assert.ok(restarted.t < (Date.now() - clearedAt) / 2 + 80, "暂停时清空后，逻辑时钟从清空时刻重新计时");
+    await monitorService.stop("clock test done");
+  } finally {
+    await monitorService.stop("clock test cleanup");
+    rmSync(projectDir, { recursive: true, force: true });
+  }
+});

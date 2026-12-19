@@ -1,15 +1,16 @@
     /** 与宿主一致的竖分隔线：1px，不靠阴影。 */
     const WORKBENCH_SPLIT = { flex: "0 0 300px", minWidth: 0, overflow: "auto", padding: "12px", borderRight: D32_HAIR };
 
-    const MONITOR_COLORS = ["#4ea1ff", "#f5c542", "#58d68d", "#ff7a7a", "#b58cff", "#f09f5b", "#5fd0d8", "#d16dd1"];
-    const MONITOR_INTERVAL_OPTIONS = [50, 100, 200, 500, 1000];
-    const MONITOR_INTERVAL_KEY = "dsh-stm32:monitor-interval";
-    const MONITOR_BUTTON = Object.assign({}, D32_BUTTON, { height: "24px", padding: "0 9px", fontSize: "11.5px" });
+    const CANVAS_COLORS = ["#4ea1ff", "#f5c542", "#58d68d", "#ff7a7a", "#b58cff", "#f09f5b", "#5fd0d8", "#d16dd1"];
+    const CANVAS_INTERVAL_OPTIONS = [50, 100, 200, 500, 1000];
+const CANVAS_INTERVAL_KEY = "dsh-stm32:canvas-interval";
+const CANVAS_INTERVAL_LEGACY_KEY = "dsh-stm32:monitor-interval";
+    const CANVAS_BUTTON = Object.assign({}, D32_BUTTON, { height: "24px", padding: "0 9px", fontSize: "11.5px" });
     const FLOW_STORAGE_PREFIX = "dsh-stm32:flow:";
-    const FLOW_VERSION = 1;
-const FLOW_WORLD = { width: 2200, height: 1400 };
-const FLOW_ZOOM_MIN = 0.4;
-    const FLOW_ZOOM_MAX = 2.5;
+    const FLOW_VERSION = 3;
+    /* 无限画布没有固定世界边界；坐标由节点位置与当前视图共同决定。 */
+    const FLOW_ZOOM_MIN = 0.1;
+    const FLOW_ZOOM_MAX = 4;
     const FLOW_SNAP_GRID = 16;
 const FLOW_HEADER_H = 28;
     const FLOW_BORDER = 1;
@@ -22,13 +23,17 @@ const FLOW_HEADER_H = 28;
     const FLOW_GRAPH_WINDOW_DEFAULT = 5000;
     const FLOW_GRAPH_WINDOW_MAX = FLOW_HISTORY_LIMIT;
     const FLOW_CHANNEL_ROW_LIMIT = FLOW_HISTORY_LIMIT;
-    const MONITOR_SAMPLE_LIMIT = FLOW_HISTORY_LIMIT;
+    const CANVAS_SAMPLE_LIMIT = FLOW_HISTORY_LIMIT;
     const FLOW_MATH_OPS = { add: "A + B", sub: "A − B", mul: "A × B", div: "A ÷ B", min: "min(A, B)", max: "max(A, B)" };
     const FLOW_FUNC_OPS = { sin: "sin(x)", cos: "cos(x)", abs: "abs(x)", clamp: "clamp(x, 下限, 上限)" };
     const FLOW_TRIGGER_MODES = { rising: "上升沿", falling: "下降沿" };
     const FLOW_COMPARE_OPS = { gt: "A > B", gte: "A ≥ B", lt: "A < B", lte: "A ≤ B", eq: "A = B", ne: "A ≠ B" };
     const FLOW_LOGIC_OPS = { and: "A 与 B", or: "A 或 B", xor: "A 异或 B" };
-    const FLOW_STATS_OPS = { avg: "窗口平均", min: "窗口最小", max: "窗口最大", rms: "窗口 RMS", p2p: "峰峰值", last: "最新值" };
+    const FLOW_STATS_OPS = { avg: "窗口平均", min: "窗口最小", max: "窗口最大", rms: "窗口 RMS", std: "窗口标准差", p2p: "峰峰值", last: "最新值" };
+    const FLOW_TIMING_MODES = { delay: "固定延时", debounce: "输入去抖", stretch: "脉冲展宽" };
+    const FLOW_LED_COLORS = { green: "#22c55e", red: "#ef4444", amber: "#f59e0b", blue: "#3b82f6" };
+    const FLOW_NOTIFY_LEVELS = { info: "提示", warn: "警告", error: "错误" };
+    const FLOW_NOTIFY_COLORS = { info: "#3b82f6", warn: "#f59e0b", error: "#ef4444" };
     const FLOW_GRAPH_TYPES = { line: "波形", bar: "条形图", histogram: "直方图", spectrum: "频域" };
     const FLOW_CHART_BUCKET_OPTIONS = [8, 16, 24, 32, 48, 64];
     const FLOW_CHART_FFT_SIZE_OPTIONS = [256, 512, 1024, 2048, 4096];
@@ -103,6 +108,14 @@ const FLOW_HEADER_H = 28;
         inputs: [],
         outputs: [{ id: "value", label: "值", type: "number" }],
       },
+      inject: {
+        label: "手动注入",
+        icon: "debug-alt",
+        hint: "无硬件模拟输入：在节点或仪表盘上填写数值，本地立即注入流程",
+        inputs: [],
+        outputs: [{ id: "value", label: "值", type: "number" }],
+        width: 224,
+      },
       constant: {
         label: "常量",
         icon: "symbol-number",
@@ -127,7 +140,7 @@ const FLOW_HEADER_H = 28;
       stats: {
         label: "统计",
         icon: "graph",
-        hint: "窗口平均值/最小/最大/RMS/峰峰值/最新值",
+        hint: "窗口平均值/最小/最大/RMS/总体标准差/峰峰值/最新值",
         inputs: [{ id: "in", label: "输入", type: "number" }],
         outputs: [{ id: "value", label: "统计值", type: "number" }],
       },
@@ -156,6 +169,20 @@ const FLOW_HEADER_H = 28;
         label: "平滑滤波",
         icon: "pulse",
         hint: "一阶指数平滑滤波：alpha 越小越平滑",
+        inputs: [{ id: "in", label: "输入", type: "number" }],
+        outputs: [{ id: "value", label: "结果", type: "number" }],
+      },
+      rbe: {
+        label: "变化检测",
+        icon: "arrow-swap",
+        hint: "死区变化检测（RBE）：变化量超过死区才置位 changed，其余样本保持上次有效值",
+        inputs: [{ id: "in", label: "输入", type: "number" }],
+        outputs: [{ id: "value", label: "值", type: "number" }, { id: "changed", label: "变化", type: "bool" }],
+      },
+      timing: {
+        label: "延时与定时",
+        icon: "clock",
+        hint: "固定延时、输入去抖与脉冲展宽；按样本的逻辑时间计算",
         inputs: [{ id: "in", label: "输入", type: "number" }],
         outputs: [{ id: "value", label: "结果", type: "number" }],
       },
@@ -254,10 +281,34 @@ const FLOW_HEADER_H = 28;
         inputs: [{ id: "in", label: "输入", type: "number" }],
         outputs: [],
       },
+      led: {
+        label: "LED 状态灯",
+        icon: "circle-filled",
+        hint: "输入非零或为真时点亮，零或假时熄灭；可嵌入仪表盘",
+        width: 210,
+        inputs: [{ id: "in", label: "输入", type: "number" }],
+        outputs: [],
+      },
+      notify: {
+        label: "告警提示",
+        icon: "bell",
+        hint: "输入由假变真时触发一次页面通知，可设置消息和级别",
+        width: 242,
+        inputs: [{ id: "in", label: "输入", type: "number" }],
+        outputs: [],
+      },
+      note: {
+        label: "注释",
+        icon: "note",
+        hint: "停留在画布上的说明便签，不参与采样与计算",
+        width: 260,
+        inputs: [],
+        outputs: [],
+      },
       table: {
         label: "监视表",
         icon: "table",
-        hint: "以表格显示流程中所有变量的当前值、变化、最小/最大/平均/RMS、地址、类型与原始字节",
+        hint: "默认以表格显示变量组中的全部变量，可在节点属性中逐项勾选是否显示；包含当前值、变化、最小/最大/平均/RMS、地址、类型与原始字节",
         width: 520,
         inputs: [],
         outputs: [],
@@ -272,21 +323,116 @@ const FLOW_HEADER_H = 28;
         ],
         outputs: [],
       },
+      subflow: {
+        label: "子流程",
+        icon: "vm-outline",
+        hint: "可复用模块的一个实例；端口和参数来自模块定义，每个实例拥有独立运行状态",
+        width: 220,
+        inputs: [],
+        outputs: [],
+      },
+      "sf-input": {
+        label: "模块输入",
+        icon: "plug",
+        hint: "模块边界：外部值从 in 送入内部 value，仅可在模块编辑器中使用",
+        width: 184,
+        inputs: [{ id: "in", label: "外部值", type: "any" }],
+        outputs: [{ id: "value", label: "值", type: "any" }],
+      },
+      "sf-output": {
+        label: "模块输出",
+        icon: "output",
+        hint: "模块边界：将内部结果暴露给实例对应的输出端口，仅可在模块编辑器中使用",
+        width: 184,
+        inputs: [{ id: "in", label: "结果", type: "any" }],
+        outputs: [],
+      },
+      param: {
+        label: "模块参数",
+        icon: "settings-gear",
+        hint: "输出当前实例绑定的参数值，仅可在模块编辑器中使用",
+        width: 196,
+        inputs: [],
+        outputs: [{ id: "value", label: "值", type: "any" }],
+      },
     };
+    const FLOW_INTERNAL_TYPES = ["sf-input", "sf-output", "param"];
+    const FLOW_DEFINITION_TYPES = ["constant", "math", "formula", "stats", "func", "map", "filter", "rbe", "limit", "compare", "invert", "logic", "select", "trigger", "timing", "subflow"].concat(FLOW_INTERNAL_TYPES);
+    const FLOW_MAX_DEFINITIONS = 64;
+    const FLOW_MAX_DEFINITION_NODES = 200;
+    const FLOW_MAX_DEFINITION_EDGES = 800;
+    const FLOW_MAX_MODULE_DEPTH = 8;
+    const FLOW_MAX_EXPANDED_NODES = 4000;
+    const FLOW_MAX_EXPANDED_EDGES = 12000;
+    const FLOW_DEFINITION_PORT_TYPES = ["number", "boolean", "string", "any"];
+    const FLOW_DEFINITION_PARAM_TYPES = ["number", "boolean", "string"];
+
+    function flowDefinitionById(definitions, id) {
+      if (!Array.isArray(definitions)) return undefined;
+      const wanted = String(id ?? "");
+      if (wanted === "") return undefined;
+      return definitions.find((item) => item !== null && item !== undefined && String(item.id) === wanted);
+    }
+
+    /** 把模块定义的接口转换成节点端口；实例节点不再使用静态目录的端口。 */
+    function flowNodeInputs(node, definitions) {
+      if (node?.type === "subflow") {
+        const definition = flowDefinitionById(definitions, node.config?.definitionId);
+        if (definition === undefined || !Array.isArray(definition.inputs)) return [];
+        return definition.inputs.map((port) => ({ id: String(port.id), label: String(port.name || port.id), type: String(port.type || "any") }));
+      }
+      const catalog = FLOW_CATALOG[node?.type];
+      return catalog !== undefined && Array.isArray(catalog.inputs) ? catalog.inputs : [];
+    }
+
+    function flowDefaultParamValue(type) {
+      return type === "boolean" ? false : (type === "string" ? "" : 0);
+    }
+
+    function flowNormalizeParamValue(type, value) {
+      if (type === "boolean") return value === true || value === 1 || value === "true" || value === "1";
+      if (type === "string") return typeof value === "string" ? value : String(value ?? "");
+      const number = Number(value);
+      return Number.isFinite(number) ? number : 0;
+    }
     /* 多曲线使用单个输入口承载多路连接；兼容旧版 v1–v8 独立输入口。 */
-    function flowResolveInputPort(nodeType, portId) {
+    function flowResolveInputPort(nodeOrType, portId, definitions) {
+      const nodeType = typeof nodeOrType === "string" ? nodeOrType : String(nodeOrType?.type ?? "");
       const catalog = FLOW_CATALOG[nodeType];
       if (catalog === undefined) return null;
       const raw = String(portId ?? "");
       const direct = catalog.inputs.find((port) => port.id === raw);
       if (direct !== undefined) return direct;
+      if (nodeType === "subflow" && typeof nodeOrType === "object" && nodeOrType !== null) {
+        return flowNodeInputs(nodeOrType, definitions).find((port) => port.id === raw) ?? null;
+      }
       if (nodeType === "curves" && /^v[1-8]$/u.test(raw)) {
         return catalog.inputs.find((port) => port.id === "in") ?? null;
       }
       return null;
     }
     const FLOW_CONFIG_TYPES = ["probe", "elf", "group"];
-    const FLOW_PALETTE_ORDER = ["serial", "bt", "wifi", "rtt", "variable", "constant", "math", "formula", "stats", "func", "map", "filter", "limit", "compare", "invert", "logic", "select", "trigger", "display", "log", "graph", "radar", "attitude", "activity", "table", "curves"];
+    const FLOW_PALETTE_ORDER = ["serial", "bt", "wifi", "rtt", "variable", "inject", "constant", "math", "formula", "stats", "func", "map", "filter", "rbe", "limit", "compare", "invert", "logic", "select", "trigger", "timing", "display", "log", "graph", "radar", "attitude", "activity", "led", "notify", "note", "table", "curves"];
+    const FLOW_PALETTE_GROUPS = [
+      { id: "source", label: "数据源", types: ["serial", "bt", "wifi", "rtt", "variable", "inject"] },
+      { id: "math", label: "运算与处理", types: ["constant", "math", "formula", "stats", "func", "map", "filter", "rbe"] },
+      { id: "logic", label: "逻辑与控制", types: ["limit", "compare", "invert", "logic", "select", "trigger", "timing"] },
+      { id: "view", label: "可视化", types: ["display", "log", "graph", "radar", "attitude", "activity", "led", "notify", "note", "table", "curves"] },
+    ];
+    const FLOW_PALETTE_OPEN_KEY = "dsh-stm32:flow-palette-open";
+    function readFlowPaletteOpen() {
+      const open = {};
+      for (const group of FLOW_PALETTE_GROUPS) open[group.id] = true;
+      try {
+        const stored = JSON.parse(window.localStorage.getItem(FLOW_PALETTE_OPEN_KEY) || "{}");
+        if (stored !== null && typeof stored === "object") {
+          for (const group of FLOW_PALETTE_GROUPS) {
+            if (typeof stored[group.id] === "boolean") open[group.id] = stored[group.id];
+          }
+        }
+      } catch { /* 存储不可用时保持全部展开 */ }
+      return open;
+    }
 
     /** 通道类数据源节点按检测到的通道数生成动态输出口（CH1、CH2…）。 */
     function flowChannelCount(node) {
@@ -294,7 +440,7 @@ const FLOW_HEADER_H = 28;
       return Number.isInteger(raw) && raw > 0 ? Math.min(64, raw) : 0;
     }
 
-    function flowNodeOutputs(node) {
+    function flowNodeOutputs(node, definitions) {
       const catalog = FLOW_CATALOG[node?.type];
       if (FLOW_CHANNEL_TYPES.indexOf(node?.type) >= 0) {
         const count = flowChannelCount(node);
@@ -303,6 +449,11 @@ const FLOW_HEADER_H = 28;
           label: "CH" + String(index + 1),
           type: "number",
         }));
+      }
+      if (node?.type === "subflow") {
+        const definition = flowDefinitionById(definitions, node.config?.definitionId);
+        if (definition === undefined || !Array.isArray(definition.outputs)) return [];
+        return definition.outputs.map((port) => ({ id: String(port.id), label: String(port.name || port.id), type: String(port.type || "any") }));
       }
       return catalog !== undefined && Array.isArray(catalog.outputs) ? catalog.outputs : [];
     }
@@ -396,11 +547,27 @@ const FLOW_HEADER_H = 28;
      * 通道类流程数据源：按节点配置连接 wave/stream SSE，缓存每个数据源的通道数与最近行。
      * 只在 Monitor 页面活动时保持连接，离开即断开；配置变化由签名触发重连。
      */
-    function useFlowChannelSources(flow, active) {
+    function useFlowChannelSources(flow, active, collecting) {
       const [snapshot, setSnapshot] = React.useState({ version: 0, channelsByNode: {}, rowsByNode: {}, statusByNode: {} });
       const stateRef = React.useRef({ channelsByNode: {}, rowsByNode: {}, statusByNode: {}, controllers: {} });
       const versionRef = React.useRef(0);
       const timerRef = React.useRef(null);
+      const cutoffRef = React.useRef(0);
+      const collectingRef = React.useRef(false);
+      const clockRef = React.useRef({ pausedTotalMs: 0, pausedAt: 0 });
+      const collectingNow = collecting === true;
+      if (collectingNow && collectingRef.current !== true) {
+        const clock = clockRef.current;
+        if (clock.pausedAt > 0) {
+          clock.pausedTotalMs += Math.max(0, Date.now() - clock.pausedAt);
+          clock.pausedAt = 0;
+          /* 暂停期间即使读流缓冲或补发了旧帧，也不能把它们带进继续后的时间轴。 */
+          cutoffRef.current = Math.max(cutoffRef.current, Date.now());
+        }
+      } else if (!collectingNow && collectingRef.current === true) {
+        clockRef.current.pausedAt = Date.now();
+      }
+      collectingRef.current = collectingNow;
       const nodes = (flow.flow?.nodes ?? []).filter((node) => FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0 && flowChannelSourceReady(node));
       const signature = active
         ? nodes.map(flowChannelStreamSeed).join(";")
@@ -408,6 +575,10 @@ const FLOW_HEADER_H = 28;
       const reset = React.useCallback(() => {
         const state = stateRef.current;
         for (const key of Object.keys(state.rowsByNode)) state.rowsByNode[key] = [];
+        /* 已经读入 JS 缓冲、但时标早于清空动作的旧帧也不能再写回来。 */
+        cutoffRef.current = Date.now();
+        clockRef.current.pausedTotalMs = 0;
+        clockRef.current.pausedAt = collectingRef.current === true ? 0 : cutoffRef.current;
         versionRef.current += 1;
         setSnapshot({
           version: versionRef.current,
@@ -427,6 +598,8 @@ const FLOW_HEADER_H = 28;
           timerRef.current = null;
         }
         if (!active) {
+          clockRef.current.pausedTotalMs = 0;
+          clockRef.current.pausedAt = 0;
           stateRef.current.channelsByNode = {};
           stateRef.current.rowsByNode = {};
           stateRef.current.statusByNode = {};
@@ -479,10 +652,10 @@ const FLOW_HEADER_H = 28;
           const streamSource = group.source;
           const protocol = flowSourceProtocol(leader);
           let channels = group.nodes.reduce((max, node) => Math.max(max, stateRef.current.channelsByNode[node.id] ?? flowChannelCount(node)), 0);
-          let rows = Array.isArray(stateRef.current.rowsByNode[leader.id]) ? stateRef.current.rowsByNode[leader.id] : [];
+          const initialRows = Array.isArray(stateRef.current.rowsByNode[leader.id]) ? stateRef.current.rowsByNode[leader.id] : [];
           for (const node of group.nodes) {
             stateRef.current.channelsByNode[node.id] = channels;
-            stateRef.current.rowsByNode[node.id] = rows;
+            stateRef.current.rowsByNode[node.id] = initialRows;
           }
           let stopped = false;
           let controller = null;
@@ -494,7 +667,6 @@ const FLOW_HEADER_H = 28;
             schedulePublish();
           };
           const syncRows = (next) => {
-            rows = next;
             for (const node of group.nodes) stateRef.current.rowsByNode[node.id] = next;
           };
           const syncChannels = () => {
@@ -503,13 +675,18 @@ const FLOW_HEADER_H = 28;
             }
           };
           const appendFrames = (frames) => {
-            if (!Array.isArray(frames)) return;
+            if (!Array.isArray(frames) || collectingRef.current !== true) return;
             let maxChannels = channels;
-            const next = rows.slice();
+            /* 以共享缓存为准，不能再用建连时捕获的旧数组：清空后它会把旧历史重新写回来。 */
+            const current = stateRef.current.rowsByNode[leader.id];
+            const next = Array.isArray(current) ? current.slice() : [];
+            const cutoff = cutoffRef.current;
             for (const row of frames) {
               if (!Array.isArray(row) || row.length < 2) continue;
-              const t = Number(row[0]);
-              if (!Number.isFinite(t)) continue;
+              const rawT = Number(row[0]);
+              if (!Number.isFinite(rawT) || rawT < cutoff) continue;
+              /* 压缩冻结期间的墙钟跳跃，保留真实的采样间隔，不补假数据。 */
+              const t = rawT - clockRef.current.pausedTotalMs;
               const values = row.slice(1).map((value) => Number(value));
               if (values.length > maxChannels) maxChannels = values.length;
               next.push([t].concat(values));
@@ -728,9 +905,10 @@ const FLOW_HEADER_H = 28;
       return { min: low, max: high, points: points };
     }
 
-    function readMonitorInterval() {
+    function readCanvasInterval() {
       try {
-        const raw = Number(window.localStorage.getItem(MONITOR_INTERVAL_KEY));
+  const stored = window.localStorage.getItem(CANVAS_INTERVAL_KEY) ?? window.localStorage.getItem(CANVAS_INTERVAL_LEGACY_KEY);
+  const raw = Number(stored);
         if (Number.isFinite(raw) && raw >= 50 && raw <= 60000) return Math.round(raw);
       } catch (error) {
         /* 使用默认值 */
@@ -738,16 +916,16 @@ const FLOW_HEADER_H = 28;
       return 200;
     }
 
-    function writeMonitorInterval(ms) {
+    function writeCanvasInterval(ms) {
       try {
-        window.localStorage.setItem(MONITOR_INTERVAL_KEY, String(ms));
+        window.localStorage.setItem(CANVAS_INTERVAL_KEY, String(ms));
       } catch (error) {
         /* 存不下不影响采样 */
       }
     }
 
     function flowEmpty() {
-      return { nodes: [], edges: [] };
+      return { nodes: [], edges: [], definitions: [] };
     }
 
     function flowUniqueId(prefix, taken) {
@@ -768,6 +946,100 @@ const FLOW_HEADER_H = 28;
     function flowNodeHeight(node) {
       const custom = Number(node?.height);
       return Number.isFinite(custom) ? Math.min(640, Math.max(60, Math.round(custom))) : null;
+    }
+
+    function flowDefaultConfigNode(type, nodes) {
+      let id = "default-" + type;
+      let suffix = 2;
+      while (nodes.some((node) => node.id === id)) id = "default-" + type + "-" + String(suffix++);
+      return flowCreateNode(type, 0, 0, {}, id);
+    }
+
+    function flowDefaultSpot(nodes, width, height) {
+      const hits = (x, y) => nodes.some((node) => {
+        const otherWidth = flowNodeWidth(node);
+        const isConfig = node.type === "probe" || node.type === "elf";
+        const otherHeight = flowNodeHeight(node) ?? (isConfig ? 76 : 180);
+        return x < node.x + otherWidth + 24 && x + width + 24 > node.x
+          && y < node.y + otherHeight + 24 && y + height + 24 > node.y;
+      });
+      /* 优先留在左上区域：空画布并肩放，左上已有数据源时在探针下顺排，避开右上角小地图。 */
+      for (const spot of [{ x: 48, y: 48 }, { x: 304, y: 48 }, { x: 304, y: 152 }, { x: 48, y: 152 }]) {
+        if (!hits(spot.x, spot.y)) return spot;
+      }
+      /* 无限画布：占满初始位置后向下方和右侧继续排布，不设边界。 */
+      const rowStep = Math.max(168, height + 28);
+      for (let row = 0; row <= nodes.length; row += 1) {
+        for (let col = 0; col < 4; col += 1) {
+          const x = 48 + col * 300;
+          const y = 48 + row * rowStep;
+          if (!hits(x, y)) return { x: x, y: y };
+        }
+      }
+      return { x: 48, y: 48 };
+    }
+
+    function flowWithDefaultConfigNodes(flow) {
+      if (flow === null || typeof flow !== "object" || !Array.isArray(flow.nodes) || !Array.isArray(flow.edges)) return flow;
+      const nodes = flow.nodes.slice();
+      let added = false;
+      for (const type of ["probe", "elf"]) {
+        if (nodes.some((node) => node.type === type)) continue;
+        const node = flowDefaultConfigNode(type, nodes);
+        const spot = flowDefaultSpot(nodes, flowNodeWidth(node), 76);
+        nodes.push(Object.assign({}, node, spot));
+        added = true;
+      }
+      return added ? { nodes: nodes, edges: flow.edges, definitions: Array.isArray(flow.definitions) ? flow.definitions : [] } : flow;
+    }
+
+    function flowStarter() {
+      return flowWithDefaultConfigNodes(flowEmpty());
+    }
+
+    /**
+     * 按拓扑层级自动摆位。列宽取本列实际最宽节点，行高取节点实际高度，
+     * 不假设每张卡片都一样大（大曲线和 RTT/串口卡片的高度差很大）。
+     */
+    function flowAutoLayoutNodes(nodes, edges, sizes) {
+      const levels = new Map();
+      for (const node of nodes) levels.set(node.id, 0);
+      for (let round = 0; round < nodes.length; round += 1) {
+        let changed = false;
+        for (const edge of edges ?? []) {
+          if (!levels.has(edge.from.nodeId) || !levels.has(edge.to.nodeId)) continue;
+          const next = Math.min(nodes.length - 1, (levels.get(edge.from.nodeId) ?? 0) + 1);
+          if (next > (levels.get(edge.to.nodeId) ?? 0)) {
+            levels.set(edge.to.nodeId, next);
+            changed = true;
+          }
+        }
+        if (!changed) break;
+      }
+      const grouped = new Map();
+      for (const node of nodes) {
+        const level = levels.get(node.id) ?? 0;
+        if (!grouped.has(level)) grouped.set(level, []);
+        grouped.get(level).push(node);
+      }
+      const placed = new Map();
+      let columnX = 48;
+      for (const level of Array.from(grouped.keys()).sort((left, right) => left - right)) {
+        let rowY = 48;
+        let columnWidth = 0;
+        for (const node of grouped.get(level) ?? []) {
+          const measured = sizes?.[node.id];
+          const width = Number.isFinite(measured?.width) && measured.width > 0 ? measured.width : flowNodeWidth(node);
+          const height = Number.isFinite(measured?.height) && measured.height > 0
+            ? measured.height
+            : (flowNodeHeight(node) ?? 180);
+          placed.set(node.id, { x: columnX, y: rowY });
+          rowY += height + 36;
+          columnWidth = Math.max(columnWidth, width);
+        }
+        columnX += columnWidth + 56;
+      }
+      return nodes.map((node) => Object.assign({}, node, placed.get(node.id) ?? { x: 48, y: 48 }));
     }
 
     function flowNodeTitle(node) {
@@ -926,6 +1198,36 @@ const FLOW_HEADER_H = 28;
         };
       }
       if (type === "variable") return { symbolId: typeof source.symbolId === "string" ? source.symbolId : "" };
+      if (type === "inject") {
+        const value = Number(source.value);
+        return { value: Number.isFinite(value) ? value : 0 };
+      }
+      if (type === "subflow") {
+        const params = source.params !== null && typeof source.params === "object" && !Array.isArray(source.params) ? source.params : {};
+        return { definitionId: typeof source.definitionId === "string" ? source.definitionId : "", params: Object.assign({}, params) };
+      }
+      if (type === "sf-input" || type === "sf-output") {
+        return { port: typeof source.port === "string" ? source.port : "", label: typeof source.label === "string" ? source.label : "" };
+      }
+      if (type === "param") {
+        return {
+          name: typeof source.name === "string" ? source.name : "",
+          label: typeof source.label === "string" ? source.label : "",
+          type: FLOW_DEFINITION_PARAM_TYPES.indexOf(source.type) >= 0 ? source.type : "number",
+          value: source.value === undefined ? flowDefaultParamValue(source.type) : source.value,
+        };
+      }
+      if (type === "note") return { text: typeof source.text === "string" ? source.text : "在此输入说明…" };
+      if (type === "led") {
+        return { color: FLOW_LED_COLORS[source.color] !== undefined ? source.color : "green" };
+      }
+      if (type === "notify") {
+        const message = typeof source.message === "string" ? source.message.trim() : "";
+        return {
+          message: message === "" ? "触发告警" : message,
+          level: FLOW_NOTIFY_LEVELS[source.level] !== undefined ? source.level : "warn",
+        };
+      }
       if (type === "constant") {
         const value = Number(source.value);
         return { value: Number.isFinite(value) ? value : 0 };
@@ -941,6 +1243,20 @@ const FLOW_HEADER_H = 28;
       if (type === "filter") {
         const alpha = Number(source.alpha);
         return { alpha: Number.isFinite(alpha) ? Math.min(1, Math.max(0.01, alpha)) : 0.2 };
+      }
+      if (type === "rbe") {
+        const deadband = Number(source.deadband);
+        return { deadband: Number.isFinite(deadband) ? Math.max(0, deadband) : 0 };
+      }
+      if (type === "timing") {
+        const mode = FLOW_TIMING_MODES[source.mode] !== undefined ? source.mode : "delay";
+        const ms = Number(source.ms);
+        const initial = Number(source.initial);
+        return {
+          mode: mode,
+          ms: Number.isFinite(ms) ? Math.min(600000, Math.max(0, Math.round(ms))) : (mode === "delay" ? 200 : 100),
+          initial: Number.isFinite(initial) ? initial : 0,
+        };
       }
       if (type === "limit") {
         const low = Number(source.min);
@@ -984,6 +1300,12 @@ const FLOW_HEADER_H = 28;
         });
       }
       if (type === "curves") return flowChartConfig(source);
+      if (type === "table") {
+        const hidden = Array.isArray(source.hiddenVariables)
+          ? Array.from(new Set(source.hiddenVariables.filter((item) => typeof item === "string" && item !== "")))
+          : [];
+        return { hiddenVariables: hidden };
+      }
       return {};
     }
 
@@ -1006,13 +1328,99 @@ const FLOW_HEADER_H = 28;
       };
     }
 
-    function flowSanitize(raw) {
+    function flowSanitizePorts(raw) {
+      if (!Array.isArray(raw)) return [];
+      const ports = [];
+      const seen = new Set();
+      for (const item of raw) {
+        if (item === null || typeof item !== "object" || ports.length >= 32) continue;
+        const id = typeof item.id === "string" ? item.id.trim() : "";
+        const name = typeof item.name === "string" ? item.name.trim() : "";
+        if (id === "" || id.length > 64 || name === "" || name.length > 80 || seen.has(id)) continue;
+        seen.add(id);
+        ports.push({ id: id, name: name, type: FLOW_DEFINITION_PORT_TYPES.indexOf(item.type) >= 0 ? item.type : "any" });
+      }
+      return ports;
+    }
+
+    function flowSanitizeParams(raw) {
+      if (!Array.isArray(raw)) return [];
+      const params = [];
+      const seen = new Set();
+      for (const item of raw) {
+        if (item === null || typeof item !== "object" || params.length >= 16) continue;
+        const name = typeof item.name === "string" ? item.name.trim() : "";
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/u.test(name) || seen.has(name)) continue;
+        const type = FLOW_DEFINITION_PARAM_TYPES.indexOf(item.type) >= 0 ? item.type : "number";
+        seen.add(name);
+        params.push({
+          name: name,
+          label: typeof item.label === "string" && item.label.trim() !== "" ? item.label.trim().slice(0, 80) : name,
+          type: type,
+          default: flowNormalizeParamValue(type, item.default),
+        });
+      }
+      return params;
+    }
+
+    function flowSanitizeDefinition(raw, taken, definitions) {
+      if (raw === null || typeof raw !== "object") return null;
+      const id = typeof raw.id === "string" ? raw.id.trim() : "";
+      const name = typeof raw.name === "string" ? raw.name.trim().slice(0, 120) : "";
+      if (!/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/u.test(id) || name === "" || taken.has(id)) return null;
+      if (!Array.isArray(raw.nodes) || !Array.isArray(raw.edges)) return null;
+      if (raw.nodes.length > FLOW_MAX_DEFINITION_NODES || raw.edges.length > FLOW_MAX_DEFINITION_EDGES) return null;
+      const graph = flowSanitize({ nodes: raw.nodes, edges: raw.edges }, { internal: true, definitions: Array.isArray(definitions) ? definitions : [] });
+      const inputs = flowSanitizePorts(raw.inputs);
+      const outputs = flowSanitizePorts(raw.outputs);
+      const params = flowSanitizeParams(raw.params);
+      if (outputs.length === 0) return null;
+      taken.add(id);
+      return {
+        id: id,
+        name: name,
+        ...(typeof raw.description === "string" && raw.description.trim() !== "" ? { description: raw.description.trim().slice(0, 1000) } : {}),
+        inputs: inputs,
+        outputs: outputs,
+        params: params,
+        nodes: graph.nodes,
+        edges: graph.edges,
+      };
+    }
+
+    function flowSanitizeDefinitions(raw) {
+      if (!Array.isArray(raw)) return [];
+      const definitions = [];
+      const taken = new Set();
+      const rawById = new Map();
+      for (const item of raw) {
+        if (definitions.length >= FLOW_MAX_DEFINITIONS) break;
+        const definition = flowSanitizeDefinition(item, taken, []);
+        if (definition !== null) {
+          definitions.push(definition);
+          rawById.set(definition.id, item);
+        }
+      }
+      /* 第一遍先收齐所有定义接口；第二遍用完整接口表保留定义内部对其它模块的引用及连线。 */
+      return definitions.map((definition) => {
+        const item = rawById.get(definition.id);
+        const graph = flowSanitize({ nodes: item.nodes, edges: item.edges }, { internal: true, definitions: definitions });
+        return Object.assign({}, definition, { nodes: graph.nodes, edges: graph.edges });
+      });
+    }
+
+    function flowSanitize(raw, options) {
       if (raw === null || typeof raw !== "object" || !Array.isArray(raw.nodes) || !Array.isArray(raw.edges)) return flowEmpty();
+      const internal = options !== null && typeof options === "object" && options.internal === true;
+      const definitions = internal
+        ? (options !== null && typeof options === "object" && Array.isArray(options.definitions) ? options.definitions : [])
+        : flowSanitizeDefinitions(raw.definitions);
       const takenNodes = new Set();
       const nodes = [];
       for (const item of raw.nodes) {
         if (item === null || typeof item !== "object") continue;
-        if (typeof item.id !== "string" || item.id === "" || FLOW_CATALOG[item.type] === undefined) continue;
+        const allowedType = internal ? FLOW_DEFINITION_TYPES.indexOf(item.type) >= 0 : (FLOW_CATALOG[item.type] !== undefined && FLOW_INTERNAL_TYPES.indexOf(item.type) < 0);
+        if (typeof item.id !== "string" || item.id === "" || !allowedType) continue;
         if (takenNodes.has(item.id)) continue;
         if (!Number.isFinite(Number(item.x)) || !Number.isFinite(Number(item.y))) continue;
         takenNodes.add(item.id);
@@ -1033,8 +1441,8 @@ const FLOW_HEADER_H = 28;
         const fromNode = byId.get(String(from.nodeId));
         const toNode = byId.get(String(to.nodeId));
         if (fromNode === undefined || toNode === undefined || fromNode.id === toNode.id) continue;
-        if (!flowNodeOutputs(fromNode).some((port) => port.id === String(from.port))) continue;
-        const inputPort = flowResolveInputPort(toNode.type, String(to.port));
+        if (!flowNodeOutputs(fromNode, definitions).some((port) => port.id === String(from.port))) continue;
+        const inputPort = flowResolveInputPort(toNode, String(to.port), definitions);
         if (inputPort === null) continue;
         const inputKey = toNode.id + ":" + inputPort.id;
         if (inputPort.multiple === true) {
@@ -1055,44 +1463,39 @@ const FLOW_HEADER_H = 28;
           to: { nodeId: toNode.id, port: inputPort.id },
         });
       }
-      return { nodes: nodes, edges: edges };
+      return internal ? { nodes: nodes, edges: edges } : { nodes: nodes, edges: edges, definitions: definitions };
     }
 
     function readFlow(projectDir) {
       try {
         const raw = window.localStorage.getItem(FLOW_STORAGE_PREFIX + String(projectDir ?? ""));
-        if (raw === null || raw === "") return flowEmpty();
-        return flowSanitize(JSON.parse(raw));
+        if (raw === null || raw === "") return flowStarter();
+        return flowWithDefaultConfigNodes(flowSanitize(JSON.parse(raw)));
       } catch (error) {
-        return flowEmpty();
+        return flowStarter();
       }
     }
 
     function writeFlow(projectDir, flow) {
       try {
-        window.localStorage.setItem(FLOW_STORAGE_PREFIX + String(projectDir ?? ""), JSON.stringify({ version: FLOW_VERSION, nodes: flow.nodes, edges: flow.edges }));
+        window.localStorage.setItem(FLOW_STORAGE_PREFIX + String(projectDir ?? ""), JSON.stringify({ version: FLOW_VERSION, nodes: flow.nodes, edges: flow.edges, definitions: Array.isArray(flow.definitions) ? flow.definitions : [] }));
       } catch (error) {
         /* 存不下不影响本次编辑 */
       }
     }
 
-    function flowFindSpot(flow) {
-      const nodes = flow.nodes ?? [];
-      for (let index = 0; index < 60; index += 1) {
-        const x = 48 + (index % 4) * 260;
-        const y = 48 + Math.floor(index / 4) * 150;
-        if (!nodes.some((node) => Math.abs(node.x - x) < 60 && Math.abs(node.y - y) < 60)) return { x: x, y: y };
-      }
-      return { x: 48 + (nodes.length % 8) * 30, y: 48 + (nodes.length % 8) * 24 };
+    function flowFindSpot(flow, width, height) {
+      return flowDefaultSpot(flow.nodes ?? [], Number.isFinite(width) && width > 0 ? width : FLOW_NODE_W, Number.isFinite(height) && height > 0 ? height : 180);
     }
 
-    function flowPortPosition(node, side, portId) {
+    function flowPortPosition(node, side, portId, definitions) {
       const catalog = FLOW_CATALOG[node.type];
       if (catalog === undefined) return null;
-      const list = side === "input" ? catalog.inputs : flowNodeOutputs(node);
+      const inputs = flowNodeInputs(node, definitions);
+      const list = side === "input" ? inputs : flowNodeOutputs(node, definitions);
       const index = list.findIndex((port) => port.id === portId);
       if (index < 0) return null;
-      const row = side === "input" ? index : catalog.inputs.length + index;
+      const row = side === "input" ? index : inputs.length + index;
       return {
         x: node.x + (side === "input" ? 0 : flowNodeWidth(node)),
         y: node.y + FLOW_BORDER + FLOW_HEADER_H + FLOW_PORT_PAD + row * FLOW_PORT_ROW + FLOW_PORT_ROW / 2,
@@ -1125,8 +1528,138 @@ const FLOW_HEADER_H = 28;
       return { order: order, cycleIds: cycleIds };
     }
 
+    function flowValidateSubflowConfig(node, definitions) {
+      const definition = flowDefinitionById(definitions, node.config?.definitionId);
+      if (definition === undefined) return "子流程「" + flowNodeTitle(node) + "」引用的模块定义不存在";
+      for (const param of definition.params) {
+        const value = node.config?.params !== null && typeof node.config?.params === "object" && node.config.params[param.name] !== undefined ? node.config.params[param.name] : param.default;
+        if (param.type === "number" && !Number.isFinite(Number(value))) return "子流程「" + flowNodeTitle(node) + "」的参数 " + param.label + " 必须是数字";
+        if (param.type === "boolean" && typeof value !== "boolean") return "子流程「" + flowNodeTitle(node) + "」的参数 " + param.label + " 必须是布尔值";
+      }
+      return "";
+    }
+
+    function flowValidateDefinition(definition, definitions) {
+      if (!Array.isArray(definition.nodes) || !Array.isArray(definition.edges)) return "模块「" + String(definition.name || definition.id) + "」的内部图无效";
+      if (!Array.isArray(definition.outputs) || definition.outputs.length === 0) return "模块「" + String(definition.name || definition.id) + "」至少需要一个输出端口";
+      const name = String(definition.name || definition.id);
+      const inputs = Array.isArray(definition.inputs) ? definition.inputs : [];
+      const outputs = definition.outputs;
+      const params = Array.isArray(definition.params) ? definition.params : [];
+      if (definition.nodes.length > FLOW_MAX_DEFINITION_NODES || definition.edges.length > FLOW_MAX_DEFINITION_EDGES) return "模块「" + name + "」超出内部节点或连线数量上限";
+      const topo = flowTopo({ nodes: definition.nodes, edges: definition.edges });
+      if (topo.cycleIds.length > 0) return "模块「" + name + "」内部存在循环依赖";
+      for (const node of definition.nodes) {
+        if (FLOW_DEFINITION_TYPES.indexOf(node.type) < 0) return "模块「" + name + "」包含不允许的内部节点类型：" + String(node.type);
+        if (node.type === "sf-input") {
+          const port = inputs.find((item) => item.id === node.config?.port);
+          if (port === undefined) return "模块「" + name + "」的输入边界未绑定有效输入端口";
+        } else if (node.type === "sf-output") {
+          const port = outputs.find((item) => item.id === node.config?.port);
+          if (port === undefined) return "模块「" + name + "」的输出边界未绑定有效输出端口";
+        } else if (node.type === "param") {
+          const param = params.find((item) => item.name === node.config?.name);
+          if (param === undefined) return "模块「" + name + "」的参数节点未绑定有效参数";
+        }
+        if (node.type === "sf-input") continue;
+        if (node.type === "subflow") {
+          const problem = flowValidateSubflowConfig(node, definitions);
+          if (problem !== "") return "模块「" + name + "」内部：" + problem;
+        }
+        for (const port of flowNodeInputs(node, definitions)) {
+          const wired = definition.edges.some((edge) => edge.to.nodeId === node.id && (flowResolveInputPort(node, edge.to.port, definitions)?.id ?? null) === port.id);
+          if (!wired && port.optional !== true) return "模块「" + name + "」的节点「" + flowNodeTitle(node) + "」输入 " + port.label + " 未连接";
+        }
+        if (node.type === "param") {
+          const param = params.find((item) => item.name === node.config?.name);
+          if (param !== undefined) {
+            if (param.type === "number" && !Number.isFinite(Number(node.config?.value))) return "模块「" + name + "」参数 " + param.label + " 的默认值必须是数字";
+            if (param.type === "boolean" && typeof node.config?.value !== "boolean") return "模块「" + name + "」参数 " + param.label + " 的默认值必须是布尔值";
+          }
+        }
+      }
+      for (const input of inputs) {
+        const count = definition.nodes.filter((node) => node.type === "sf-input" && node.config?.port === input.id).length;
+        if (count !== 1) return "模块「" + name + "」的输入端口 " + input.name + " 必须且只能有一个输入边界节点";
+      }
+      for (const output of outputs) {
+        const count = definition.nodes.filter((node) => node.type === "sf-output" && node.config?.port === output.id).length;
+        if (count !== 1) return "模块「" + name + "」的输出端口 " + output.name + " 必须且只能有一个输出边界节点";
+      }
+      for (const param of params) {
+        const count = definition.nodes.filter((node) => node.type === "param" && node.config?.name === param.name).length;
+        if (count !== 1) return "模块「" + name + "」的参数 " + param.label + " 必须且只能有一个参数节点";
+      }
+      return "";
+    }
+
+    function flowValidateDefinitions(definitions) {
+      if (!Array.isArray(definitions)) return "";
+      const seen = new Set();
+      const byId = new Map();
+      for (const definition of definitions) {
+        const id = String(definition?.id ?? "");
+        if (id === "" || seen.has(id)) return "模块定义 ID 为空或重复：" + id;
+        seen.add(id);
+        byId.set(id, definition);
+        const problem = flowValidateDefinition(definition, definitions);
+        if (problem !== "") return problem;
+      }
+      const state = new Map();
+      const visit = (id, stack) => {
+        if (stack.length >= FLOW_MAX_MODULE_DEPTH) return "模块嵌套超过 " + String(FLOW_MAX_MODULE_DEPTH) + " 层：" + stack.concat([id]).join(" → ");
+        if (state.get(id) === 2) return "";
+        if (state.get(id) === 1) return "模块存在循环引用：" + stack.concat([id]).join(" → ");
+        state.set(id, 1);
+        const definition = byId.get(id);
+        for (const node of definition.nodes) {
+          if (node.type !== "subflow") continue;
+          const depId = String(node.config?.definitionId ?? "");
+          if (!byId.has(depId)) return "模块「" + definition.name + "」内的子流程引用了不存在的模块定义";
+          if (stack.length >= FLOW_MAX_MODULE_DEPTH) return "模块嵌套超过 " + String(FLOW_MAX_MODULE_DEPTH) + " 层：" + stack.concat([id, depId]).join(" → ");
+          const problem = visit(depId, stack.concat([id]));
+          if (problem !== "") return problem;
+        }
+        state.set(id, 2);
+        return "";
+      };
+      for (const definition of definitions) {
+        const problem = visit(definition.id, []);
+        if (problem !== "") return problem;
+      }
+      return "";
+    }
+
+    /** 在模块 owner 内插入 candidate 前，沿现有嵌套引用检查是否会直接/间接回到 owner。 */
+    function flowModuleWouldCycle(definitions, ownerId, candidateId) {
+      if (!Array.isArray(definitions) || ownerId === "" || candidateId === "") return false;
+      const seen = new Set();
+      const reachesOwner = (id) => {
+        if (id === ownerId) return true;
+        if (id === "" || seen.has(id)) return false;
+        seen.add(id);
+        const definition = definitions.find((item) => item.id === id);
+        if (definition === undefined) return false;
+        return definition.nodes.some((node) => node.type === "subflow" && reachesOwner(String(node.config?.definitionId ?? "")));
+      };
+      return reachesOwner(candidateId);
+    }
+
     function flowValidate(flow, image) {
       if (!flow || !Array.isArray(flow.nodes) || flow.nodes.length === 0) return "流程为空：先从左侧添加节点";
+      const definitions = Array.isArray(flow.definitions) ? flow.definitions : [];
+      const definitionProblem = flowValidateDefinitions(definitions);
+      if (definitionProblem !== "") return definitionProblem;
+      for (const node of flow.nodes) {
+        if (node.type !== "subflow") continue;
+        const definition = flowDefinitionById(definitions, node.config?.definitionId);
+        if (definition === undefined) return "子流程「" + flowNodeTitle(node) + "」引用的模块定义不存在";
+        for (const param of definition.params) {
+          const value = node.config?.params !== null && typeof node.config?.params === "object" && node.config.params[param.name] !== undefined ? node.config.params[param.name] : param.default;
+          if (param.type === "number" && !Number.isFinite(Number(value))) return "子流程「" + flowNodeTitle(node) + "」的参数 " + param.label + " 必须是数字";
+          if (param.type === "boolean" && typeof value !== "boolean") return "子流程「" + flowNodeTitle(node) + "」的参数 " + param.label + " 必须是布尔值";
+        }
+      }
       const configTypes = ["probe", "elf", "group"];
       for (const type of configTypes) {
         const list = flow.nodes.filter((node) => node.type === type);
@@ -1134,7 +1667,12 @@ const FLOW_HEADER_H = 28;
       }
       const variableNodes = flow.nodes.filter((node) => node.type === "variable");
       const channelNodes = flow.nodes.filter((node) => FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0);
-      if (variableNodes.length === 0 && channelNodes.length === 0) return "流程中至少需要一个「变量读取」节点，或一个串口/蓝牙/WiFi/RTT 数据源节点";
+      const tableNodes = flow.nodes.filter((node) => node.type === "table");
+      const hasInject = flow.nodes.some((node) => node.type === "inject");
+      const groupNode = flow.nodes.find((node) => node.type === "group");
+      const groupVars = groupNode === undefined ? [] : flowGroupVariables(flow);
+      const usesVariableGroup = groupNode !== undefined && (variableNodes.length > 0 || tableNodes.length > 0);
+      if (variableNodes.length === 0 && channelNodes.length === 0 && !hasInject && !usesVariableGroup) return "流程中至少需要一个「变量读取」、一个串口/蓝牙/WiFi/RTT 数据源、一个「手动注入」节点，或一个引用变量组的监视表节点";
       const channelBuckets = new Map();
       for (const node of channelNodes) {
         const problem = flowValidateChannelNode(node);
@@ -1149,11 +1687,9 @@ const FLOW_HEADER_H = 28;
             + flowChannelBucketLabel(bucket) + " 数据源接口，但端口/协议配置不一致；同一接口只能使用一套配置";
         }
       }
-      if (variableNodes.length > 0 && (image === null || image === undefined || !Array.isArray(image.symbols))) return "变量表尚未加载，先点「刷新变量」";
+      if (usesVariableGroup && (image === null || image === undefined || !Array.isArray(image.symbols))) return "变量表尚未加载，先点「刷新变量」";
       const byId = new Map((Array.isArray(image?.symbols) ? image.symbols : []).map((symbol) => [symbol.id, symbol]));
-      const groupNode = flow.nodes.find((node) => node.type === "group");
-      const groupVars = groupNode === undefined ? [] : flowGroupVariables(flow);
-      if (groupNode !== undefined && variableNodes.length > 0) {
+      if (usesVariableGroup) {
         if (groupVars.length === 0) return "变量组「" + flowNodeTitle(groupNode) + "」尚未选择变量";
         for (const symbolId of groupVars) {
           const symbol = byId.get(symbolId);
@@ -1186,9 +1722,9 @@ const FLOW_HEADER_H = 28;
       for (const node of flow.nodes) {
         const catalog = FLOW_CATALOG[node.type];
         if (catalog === undefined) continue;
-        for (const port of catalog.inputs) {
+        for (const port of flowNodeInputs(node, definitions)) {
           const wired = flow.edges.some((edge) => edge.to.nodeId === node.id
-            && (flowResolveInputPort(node.type, edge.to.port)?.id ?? null) === port.id);
+            && (flowResolveInputPort(node, edge.to.port, definitions)?.id ?? null) === port.id);
           if (!wired && port.optional !== true) return "节点「" + flowNodeTitle(node) + "」的输入 " + port.label + " 未连接";
         }
         if (node.type === "radar") {
@@ -1211,6 +1747,21 @@ const FLOW_HEADER_H = 28;
           const alpha = Number(node.config?.alpha);
           if (!Number.isFinite(alpha) || alpha <= 0 || alpha > 1) {
             return "平滑滤波「" + flowNodeTitle(node) + "」的 alpha 必须在 0–1 之间";
+          }
+        } else if (node.type === "rbe") {
+          const deadband = Number(node.config?.deadband ?? 0);
+          if (!Number.isFinite(deadband) || deadband < 0) {
+            return "变化检测「" + flowNodeTitle(node) + "」的死区必须是非负数字";
+          }
+        } else if (node.type === "timing") {
+          const mode = node.config?.mode ?? "delay";
+          const ms = Number(node.config?.ms);
+          if (FLOW_TIMING_MODES[mode] === undefined) return "延时与定时「" + flowNodeTitle(node) + "」的模式无效";
+          if (!Number.isFinite(ms) || ms < 0 || ms > 600000) {
+            return "延时与定时「" + flowNodeTitle(node) + "」的时间必须在 0–600000 ms 之间";
+          }
+          if (!Number.isFinite(Number(node.config?.initial ?? 0))) {
+            return "延时与定时「" + flowNodeTitle(node) + "」的初始值必须是有限数字";
           }
         } else if (node.type === "limit" || (node.type === "func" && node.config?.op === "clamp")) {
           const low = Number(node.config?.min);
@@ -1244,13 +1795,16 @@ const FLOW_HEADER_H = 28;
           }
         }
       }
+      const expansion = flowExpandRuntime(flow);
+      if (expansion.error !== "") return expansion.error;
       return "";
     }
 
     function flowBuildVariables(flow) {
-      if (!(flow?.nodes ?? []).some((node) => node.type === "variable")) return [];
       const groupNode = flowGroupNode(flow);
-      if (groupNode !== undefined) return flowGroupVariables(flow);
+      /* 变量读取消费采样值，监视表同样直接消费整组采样值；两者任一存在都让变量组成为有效采样来源。 */
+      if (groupNode !== undefined && (flow.nodes ?? []).some((node) => node.type === "variable" || node.type === "table")) return flowGroupVariables(flow);
+      if (!(flow?.nodes ?? []).some((node) => node.type === "variable")) return [];
       const ids = [];
       for (const node of flow.nodes ?? []) {
         if (node.type !== "variable") continue;
@@ -1352,7 +1906,181 @@ const FLOW_HEADER_H = 28;
       return String(Number(number.toPrecision(8)));
     }
 
+    /** 递归展开子流程；每层实例给内部节点加作用域名，每个样本只遍历最终虚拟图。 */
+    function flowExpandRuntime(flow) {
+      const definitions = Array.isArray(flow.definitions) ? flow.definitions : [];
+      const mainNodes = Array.isArray(flow.nodes) ? flow.nodes : [];
+      const instances = [];
+      if (!mainNodes.some((node) => node.type === "subflow")) return { flow: flow, instances: instances, error: "" };
+      const nodes = [];
+      const edges = [];
+      let budgetError = "";
+      const addFlatNode = (node) => {
+        if (budgetError !== "") return false;
+        if (nodes.length >= FLOW_MAX_EXPANDED_NODES) { budgetError = "模块展开后的节点数超过上限 " + String(FLOW_MAX_EXPANDED_NODES) + "，请减少嵌套或实例数量"; return false; }
+        nodes.push(node);
+        return true;
+      };
+      const addFlatEdge = (edge) => {
+        if (budgetError !== "") return;
+        if (edges.length >= FLOW_MAX_EXPANDED_EDGES) { budgetError = "模块展开后的连线数超过上限 " + String(FLOW_MAX_EXPANDED_EDGES); return; }
+        edges.push(edge);
+      };
+      const expandGraph = (graphNodes, graphEdges, prefix, stack, bindings, owner) => {
+        const instanceByLocalId = new Map();
+        for (const node of graphNodes) {
+          if (budgetError !== "") break;
+          const virtualId = prefix + node.id;
+          if (node.type !== "subflow") {
+            const clone = JSON.parse(JSON.stringify(node));
+            clone.id = virtualId;
+            if (clone.type === "param" && bindings !== null && bindings !== undefined) {
+              const param = bindings.definition.params.find((item) => item.name === node.config?.name);
+              const raw = param === undefined ? clone.config?.value : (bindings.params[param.name] !== undefined ? bindings.params[param.name] : param.default);
+              clone.config = Object.assign({}, clone.config, { value: param === undefined ? clone.config?.value : flowNormalizeParamValue(param.type, raw), type: param?.type ?? clone.config?.type });
+            }
+            addFlatNode(clone);
+            if (owner !== null && owner !== undefined) {
+              if (clone.type === "sf-input" && owner.inputs[node.config?.port] === undefined) owner.inputs[node.config.port] = virtualId;
+              if (clone.type === "sf-output" && owner.outputs[node.config?.port] === undefined) owner.outputs[node.config.port] = virtualId;
+            }
+            continue;
+          }
+          const definition = flowDefinitionById(definitions, node.config?.definitionId);
+          let blocked = "";
+          if (definition === undefined) blocked = "模块定义不存在";
+          else if (stack.indexOf(definition.id) >= 0) blocked = "模块存在循环引用：" + stack.concat([definition.id]).join(" → ");
+          else if (stack.length >= FLOW_MAX_MODULE_DEPTH) blocked = "模块嵌套超过 " + String(FLOW_MAX_MODULE_DEPTH) + " 层";
+          if (blocked !== "") {
+            const clone = JSON.parse(JSON.stringify(node));
+            clone.id = virtualId;
+            clone.config = Object.assign({}, clone.config, { __runtimeError: blocked });
+            addFlatNode(clone);
+            continue;
+          }
+          const instance = { nodeId: virtualId, definitionId: definition.id, definition: definition, inputs: {}, outputs: {} };
+          instances.push(instance);
+          instanceByLocalId.set(node.id, instance);
+          const boundParams = node.config?.params !== null && typeof node.config?.params === "object" && !Array.isArray(node.config.params) ? node.config.params : {};
+          expandGraph(definition.nodes, definition.edges, virtualId + "::", stack.concat([definition.id]), { definition: definition, params: boundParams }, instance);
+        }
+        for (const edge of graphEdges) {
+          if (budgetError !== "") break;
+          const fromInstance = instanceByLocalId.get(edge.from.nodeId);
+          const toInstance = instanceByLocalId.get(edge.to.nodeId);
+          let from = { nodeId: prefix + edge.from.nodeId, port: edge.from.port };
+          let to = { nodeId: prefix + edge.to.nodeId, port: edge.to.port };
+          if (fromInstance !== undefined) {
+            const boundary = fromInstance.outputs[edge.from.port];
+            if (boundary === undefined) continue;
+            from = { nodeId: boundary, port: "value" };
+          }
+          if (toInstance !== undefined) {
+            const boundary = toInstance.inputs[edge.to.port];
+            if (boundary === undefined) continue;
+            to = { nodeId: boundary, port: "in" };
+          }
+          addFlatEdge({ id: prefix + edge.id, from: from, to: to });
+        }
+        return instanceByLocalId;
+      };
+      expandGraph(mainNodes, Array.isArray(flow.edges) ? flow.edges : [], "", [], null, null);
+      return { flow: { nodes: nodes, edges: edges, definitions: [] }, instances: instances, error: budgetError };
+    }
+
+    /**
+     * 把画布上选中的纯计算节点封装成模块定义，并在原位置留下一个实例。
+     * 跨越选区边界的线自动收束为实例端口；只允许无硬件依赖、无副作用的处理类节点。
+     */
+    function flowBuildSubflow(flow, ids, rawName) {
+      const selectedIds = Array.isArray(ids) ? ids.filter((id) => typeof id === "string" && id !== "") : [];
+      const selectedSet = new Set(selectedIds);
+      const selected = flow.nodes.filter((node) => selectedSet.has(node.id));
+      if (selected.length === 0) return { ok: false, error: "先在画布上框选或按住 Shift 多选要封装成模块的节点" };
+      const unsupported = selected.find((node) => FLOW_DEFINITION_TYPES.indexOf(node.type) < 0);
+      if (unsupported !== undefined) return { ok: false, error: "「" + flowNodeTitle(unsupported) + "」不能放进可复用模块：模块内部第一版只允许无硬件依赖的运算、逻辑与时间处理节点" };
+      const definitions = Array.isArray(flow.definitions) ? flow.definitions : [];
+      if (definitions.length >= FLOW_MAX_DEFINITIONS) return { ok: false, error: "模块数量已达上限" };
+      const name = typeof rawName === "string" && rawName.trim() !== "" ? rawName.trim().slice(0, 120) : "未命名模块";
+      const takenDef = new Set(definitions.map((item) => item.id));
+      const definitionId = flowUniqueId("mod", takenDef);
+      const takenInner = new Set(selected.map((node) => node.id));
+      let boundarySeq = 1;
+      const nextInnerId = (prefix) => {
+        let id = "";
+        do { id = prefix + "-" + String(boundarySeq++); } while (takenInner.has(id));
+        takenInner.add(id);
+        return id;
+      };
+      const minX = Math.min(...selected.map((node) => node.x));
+      const minY = Math.min(...selected.map((node) => node.y));
+      const maxX = Math.max(...selected.map((node) => node.x + flowNodeWidth(node)));
+      const innerNodes = selected.map((node) => Object.assign({}, JSON.parse(JSON.stringify(node)), { x: Math.round(node.x - minX), y: Math.round(node.y - minY) }));
+      const innerEdges = flow.edges.filter((edge) => selectedSet.has(edge.from.nodeId) && selectedSet.has(edge.to.nodeId)).map((edge) => JSON.parse(JSON.stringify(edge)));
+      const inputs = [];
+      const outputs = [];
+      const mainIncoming = [];
+      const mainOutgoing = [];
+      const sourcePorts = new Map();
+      for (const edge of flow.edges) {
+        const fromInside = selectedSet.has(edge.from.nodeId);
+        const toInside = selectedSet.has(edge.to.nodeId);
+        if (fromInside === toInside) continue;
+        if (toInside) {
+          const target = selected.find((node) => node.id === edge.to.nodeId);
+          const port = flowNodeInputs(target, definitions).find((item) => item.id === edge.to.port);
+          const internalId = nextInnerId("sfi");
+          const portId = "in" + String(inputs.length + 1);
+          const label = flowNodeTitle(target) + " · " + (port?.label ?? edge.to.port);
+          inputs.push({ id: portId, name: label, type: FLOW_DEFINITION_PORT_TYPES.indexOf(port?.type) >= 0 ? port.type : "any" });
+          innerNodes.push(flowCreateNode("sf-input", -240, (inputs.length - 1) * 86, { port: portId, label: label }, internalId));
+          innerEdges.push({ id: internalId + "-wire", from: { nodeId: internalId, port: "value" }, to: { nodeId: target.id, port: edge.to.port } });
+          mainIncoming.push({ id: edge.id, from: { nodeId: edge.from.nodeId, port: edge.from.port }, to: { nodeId: "", port: portId } });
+        } else {
+          const source = selected.find((node) => node.id === edge.from.nodeId);
+          const key = source.id + ":" + edge.from.port;
+          let mapping = sourcePorts.get(key);
+          if (mapping === undefined) {
+            const port = flowNodeOutputs(source, definitions).find((item) => item.id === edge.from.port);
+            const internalId = nextInnerId("sfo");
+            const portId = "out" + String(outputs.length + 1);
+            const label = flowNodeTitle(source) + " · " + (port?.label ?? edge.from.port);
+            mapping = { portId: portId, internalId: internalId, label: label };
+            sourcePorts.set(key, mapping);
+            outputs.push({ id: portId, name: label, type: FLOW_DEFINITION_PORT_TYPES.indexOf(port?.type) >= 0 ? port.type : "any" });
+            innerNodes.push(flowCreateNode("sf-output", Math.ceil(maxX - minX) + 80, (outputs.length - 1) * 86, { port: portId, label: label }, internalId));
+            innerEdges.push({ id: internalId + "-wire", from: { nodeId: source.id, port: edge.from.port }, to: { nodeId: internalId, port: "in" } });
+          }
+          mainOutgoing.push({ edge: edge, mapping: mapping });
+        }
+      }
+      if (outputs.length === 0) return { ok: false, error: "所选节点没有通向选区外的输出连线。请至少保留一条输出连接到模块外部，再创建子流程" };
+      const instanceId = flowUniqueId("node", new Set(flow.nodes.map((node) => node.id)));
+      const definition = {
+        id: definitionId,
+        name: name,
+        inputs: inputs,
+        outputs: outputs,
+        params: [],
+        nodes: innerNodes,
+        edges: innerEdges,
+      };
+      const instance = flowCreateNode("subflow", Math.round(minX), Math.round(minY), { definitionId: definitionId, params: {}, label: name }, instanceId);
+      const untouchedEdges = flow.edges.filter((edge) => !selectedSet.has(edge.from.nodeId) && !selectedSet.has(edge.to.nodeId)).map((edge) => JSON.parse(JSON.stringify(edge)));
+      const rewiredIncoming = mainIncoming.map((edge) => Object.assign({}, edge, { to: { nodeId: instanceId, port: edge.to.port } }));
+      const rewiredOutgoing = mainOutgoing.map((item) => ({ id: item.edge.id, from: { nodeId: instanceId, port: item.mapping.portId }, to: { nodeId: item.edge.to.nodeId, port: item.edge.to.port } }));
+      return {
+        ok: true,
+        nodeId: instanceId,
+        definitionId: definitionId,
+        flow: { nodes: flow.nodes.filter((node) => !selectedSet.has(node.id)).concat([instance]), edges: untouchedEdges.concat(rewiredIncoming, rewiredOutgoing), definitions: definitions.concat([definition]) },
+      };
+    }
+
     function evaluateFlow(flow, samples, image) {
+      const runtime = flowExpandRuntime(flow);
+      flow = runtime.flow;
+      const expandedInstances = runtime.instances;
       const nodes = flow.nodes ?? [];
       const edges = flow.edges ?? [];
       const nodeById = new Map(nodes.map((node) => [node.id, node]));
@@ -1370,11 +2098,15 @@ const FLOW_HEADER_H = 28;
         }
       }
       const nodeHistories = {};
+      const portHistories = {};
       const logs = {};
       for (const node of nodes) if (node.type === "log") logs[node.id] = [];
       const filterState = {};
       const triggerState = {};
       const statsState = {};
+      const rbeState = {};
+      const timingState = {};
+      const notifyState = {};
       const radarState = {};
       const activityState = {};
       const curvesState = {};
@@ -1396,7 +2128,11 @@ const FLOW_HEADER_H = 28;
         }
         curvesInputs.set(node.id, list);
       }
-      const list = Array.isArray(samples) ? samples : [];
+      const inputSamples = Array.isArray(samples) ? samples : [];
+      /* 纯手动注入流程无需硬件采样时钟：给本地求值器一个稳定的合成样本，修改注入值即可立即看到下游结果。 */
+      const list = inputSamples.length === 0 && nodes.some((node) => node.type === "inject")
+        ? [{ seq: 0, t: 0, at: 1, synthetic: true, values: {}, channels: {} }]
+        : inputSamples;
       let latest = {};
       const readEdge = (values, edge) => {
         const source = values[edge.from.nodeId];
@@ -1429,7 +2165,19 @@ const FLOW_HEADER_H = 28;
             continue;
           }
           let output;
-          if (node.type === "variable") {
+          if (node.type === "subflow") {
+            output = { ok: false, error: String(node.config?.__runtimeError || "模块定义不存在") };
+          } else if (node.type === "sf-input" || node.type === "sf-output") {
+            output = getInput(values, node, "in");
+          } else if (node.type === "param") {
+            const value = node.config?.value;
+            if (typeof value === "boolean") output = { ok: true, value: value, type: "boolean", text: value ? "真" : "假" };
+            else if (typeof value === "string") output = { ok: true, value: value, type: "string", text: value };
+            else {
+              const number = Number(value);
+              output = Number.isFinite(number) ? { ok: true, value: number, type: "number", text: String(number) } : { ok: false, error: "模块参数不是数值" };
+            }
+          } else if (node.type === "variable") {
             const symbolId = String(node.config?.symbolId ?? "");
             const symbol = symbolById.get(symbolId);
             if (symbolId === "") output = { ok: false, error: "未选择变量" };
@@ -1445,6 +2193,11 @@ const FLOW_HEADER_H = 28;
                   : { ok: false, error: "变量值不是数值" };
               }
             }
+          } else if (node.type === "inject") {
+            const number = Number(node.config?.value);
+            output = Number.isFinite(number)
+              ? { ok: true, value: number, type: "number", text: String(number) }
+              : { ok: false, error: "注入值不是有效数值" };
           } else if (node.type === "constant") {
             const number = Number(node.config?.value);
             output = Number.isFinite(number) ? { ok: true, value: number, type: "number" } : { ok: false, error: "常量不是数值" };
@@ -1456,6 +2209,7 @@ const FLOW_HEADER_H = 28;
               output = { ok: false, error: "等待通道数据" };
             } else {
               const outputs = {};
+              const portNumericHistory = portHistories[node.id] ?? {};
               const valuesList = [];
               for (let index = 0; index < raw.length; index += 1) {
                 const value = Number(raw[index]);
@@ -1463,7 +2217,11 @@ const FLOW_HEADER_H = 28;
                 outputs["ch" + String(index + 1)] = Number.isFinite(value)
                   ? { ok: true, value: value, type: "number" }
                   : { ok: false, error: "通道值不是有效数值" };
+                const portId = "ch" + String(index + 1);
+                portNumericHistory[portId] = Array.isArray(portNumericHistory[portId]) ? portNumericHistory[portId] : [];
+                if (Number.isFinite(value)) portNumericHistory[portId].push(value);
               }
+              portHistories[node.id] = portNumericHistory;
               output = { ok: true, type: "channels", value: valuesList, outputs: outputs };
             }
           } else if (node.type === "math") {
@@ -1531,6 +2289,10 @@ const FLOW_HEADER_H = 28;
               if (op === "min") result = Math.min(...history);
               else if (op === "max") result = Math.max(...history);
               else if (op === "rms") result = Math.sqrt(history.reduce((sum, value) => sum + value * value, 0) / history.length);
+              else if (op === "std") {
+                const mean = history.reduce((sum, value) => sum + value, 0) / history.length;
+                result = Math.sqrt(history.reduce((sum, value) => sum + (value - mean) * (value - mean), 0) / history.length);
+              }
               else if (op === "p2p") result = Math.max(...history) - Math.min(...history);
               else if (op === "last") result = history[history.length - 1];
               else result = history.reduce((sum, value) => sum + value, 0) / history.length;
@@ -1594,6 +2356,73 @@ const FLOW_HEADER_H = 28;
               filterState[node.id] = next;
               output = { ok: true, value: next, type: "number" };
             }
+          } else if (node.type === "rbe") {
+            const input = getInput(values, node, "in");
+            const number = flowAsNumber(input);
+            if (input.ok !== true) output = input;
+            else if (number === null) output = { ok: false, error: "输入不是有效数值" };
+            else {
+              const rawBand = Number(node.config?.deadband);
+              const deadband = Number.isFinite(rawBand) && rawBand >= 0 ? rawBand : 0;
+              const previous = Object.prototype.hasOwnProperty.call(rbeState, node.id) ? rbeState[node.id] : null;
+              const changed = previous === null || Math.abs(number - previous) > deadband;
+              const held = changed ? number : previous;
+              rbeState[node.id] = held;
+              const valueOut = { ok: true, value: held, type: "number" };
+              output = {
+                ok: true,
+                value: held,
+                type: "number",
+                outputs: { value: valueOut, changed: { ok: true, value: changed, type: "bool" } },
+              };
+            }
+          } else if (node.type === "timing") {
+            const input = getInput(values, node, "in");
+            const number = flowAsNumber(input);
+            if (input.ok !== true) output = input;
+            else if (number === null) output = { ok: false, error: "输入不是有效数值" };
+            else {
+              const mode = FLOW_TIMING_MODES[node.config?.mode] !== undefined ? node.config.mode : "delay";
+              const rawMs = Number(node.config?.ms);
+              const ms = Number.isFinite(rawMs) ? Math.max(0, Math.min(600000, rawMs)) : (mode === "delay" ? 200 : 100);
+              const rawTime = Number(sample.t);
+              const now = Number.isFinite(rawTime) ? rawTime : sampleIndex * 100;
+              if (mode === "delay") {
+                const rawInitial = Number(node.config?.initial);
+                const state = timingState[node.id] ?? { queue: [], current: Number.isFinite(rawInitial) ? rawInitial : 0 };
+                state.queue.push({ t: now, value: number });
+                while (state.queue.length > 0 && state.queue[0].t <= now - ms) state.current = state.queue.shift().value;
+                timingState[node.id] = state;
+                output = { ok: true, value: state.current, type: "number" };
+              } else if (mode === "debounce") {
+                if (ms === 0) {
+                  output = { ok: true, value: number, type: "number" };
+                } else {
+                  let state = timingState[node.id];
+                  if (state === undefined) {
+                    state = { accepted: number, candidate: number, since: now };
+                  } else if (number === state.accepted) {
+                    state.candidate = number;
+                    state.since = now;
+                  } else if (number !== state.candidate) {
+                    state.candidate = number;
+                    state.since = now;
+                  } else if (now - state.since >= ms) {
+                    state.accepted = number;
+                    state.candidate = number;
+                    state.since = now;
+                  }
+                  timingState[node.id] = state;
+                  output = { ok: true, value: state.accepted, type: "number" };
+                }
+              } else {
+                let state = timingState[node.id];
+                if (state === undefined) state = { until: -Infinity };
+                if (number !== 0) state.until = now + ms;
+                timingState[node.id] = state;
+                output = { ok: true, value: number !== 0 || now < state.until, type: "bool" };
+              }
+            }
           } else if (node.type === "limit") {
             const input = getInput(values, node, "in");
             const number = flowAsNumber(input);
@@ -1650,6 +2479,8 @@ const FLOW_HEADER_H = 28;
               triggerState[node.id] = number;
               output = { ok: true, value: hit, type: "bool" };
             }
+          } else if (node.type === "note") {
+            output = { ok: true, type: "note", value: typeof node.config?.text === "string" ? node.config.text : "" };
           } else if (node.type === "log") {
             const input = getInput(values, node, "in");
             if (input.ok !== true) output = input;
@@ -1737,10 +2568,39 @@ const FLOW_HEADER_H = 28;
               }
               output = { ok: true, type: "activity", value: { values: history.slice(), changes: changes, latest: number } };
             }
+          } else if (node.type === "led") {
+            const input = getInput(values, node, "in");
+            const truth = flowTruth(input);
+            if (input.ok !== true) output = input;
+            else if (truth === null) output = { ok: false, error: "输入不是有效数值或布尔值" };
+            else output = { ok: true, type: "led", value: truth };
+          } else if (node.type === "notify") {
+            const input = getInput(values, node, "in");
+            const truth = flowTruth(input);
+            if (input.ok !== true) output = input;
+            else if (truth === null) output = { ok: false, error: "输入不是有效数值或布尔值" };
+            else {
+              const state = notifyState[node.id] ?? { previous: false, count: 0, lastAt: 0 };
+              if (truth && !state.previous) {
+                state.count += 1;
+                const at = Number(sample.at);
+                state.lastAt = Number.isFinite(at) ? at : (Number(sample.t) || 0);
+              }
+              state.previous = truth;
+              notifyState[node.id] = state;
+              const rawMessage = typeof node.config?.message === "string" ? node.config.message.trim() : "";
+              const level = FLOW_NOTIFY_LEVELS[node.config?.level] !== undefined ? node.config.level : "warn";
+              const message = rawMessage === "" ? "触发告警" : rawMessage;
+              output = {
+                ok: true,
+                type: "notify",
+                value: { on: truth, count: state.count, lastTriggeredAt: state.lastAt, message: message, level: level, synthetic: sample.synthetic === true },
+              };
+            }
           } else if (node.type === "curves") {
             const state = curvesState[node.id] ?? {};
             const timeState = curvesTimesState[node.id] ?? {};
-            const sampleTime = Number(sample.at ?? sample.t);
+            const sampleTime = flowSamplePlotTime(sample);
             const curveEdges = curvesInputs.get(node.id) ?? [];
             for (const item of curveEdges) {
               const input = readEdge(values, item.edge);
@@ -1802,11 +2662,28 @@ const FLOW_HEADER_H = 28;
               const history = histories[node.id];
               history.push(number);
               const times = historiesTimes[node.id];
-              const sampleTime = Number(sample.at ?? sample.t);
+              const sampleTime = flowSamplePlotTime(sample);
               const lastTime = times.length > 0 ? times[times.length - 1] : 0;
               times.push(Number.isFinite(sampleTime) ? sampleTime : lastTime + 1000);
             }
           }
+        }
+        for (const instance of expandedInstances.slice().reverse()) {
+          if (instance.definition === undefined) {
+            values[instance.nodeId] = { ok: false, error: "模块定义不存在" };
+            continue;
+          }
+          const outputs = {};
+          let firstError = "";
+          for (const port of instance.definition.outputs) {
+            const boundaryId = instance.outputs[port.id];
+            const state = boundaryId === undefined ? { ok: false, error: "模块输出边界缺失" } : values[boundaryId];
+            outputs[port.id] = state === undefined ? { ok: false, error: "模块输出未运行" } : state;
+            if (firstError === "" && (state === undefined || state.ok !== true)) firstError = state?.error || "模块输出未运行";
+          }
+          values[instance.nodeId] = firstError === ""
+            ? { ok: true, outputs: outputs, type: "object", text: "模块" }
+            : { ok: false, error: firstError, outputs: outputs };
         }
         latest = values;
       }
@@ -1829,14 +2706,22 @@ const FLOW_HEADER_H = 28;
           nodeHistories[nodeId] = nodeHistories[nodeId].slice(-FLOW_HISTORY_LIMIT);
         }
       }
+      for (const nodeId of Object.keys(portHistories)) {
+        for (const portId of Object.keys(portHistories[nodeId])) {
+          const list = portHistories[nodeId][portId];
+          if (list.length > FLOW_HISTORY_LIMIT) portHistories[nodeId][portId] = list.slice(-FLOW_HISTORY_LIMIT);
+        }
+      }
       return {
         values: latest,
         histories: histories,
         historyTimes: historiesTimes,
         nodeHistories: nodeHistories,
+        portHistories: portHistories,
         logs: logs,
         cycle: topo.cycleIds.length > 0,
         cycleIds: topo.cycleIds,
+        runtimeError: runtime.error,
       };
     }
 
@@ -1914,9 +2799,10 @@ const FLOW_HEADER_H = 28;
       const [samples, setSamples] = useState([]);
       const [error, setError] = useState("");
       const [loading, setLoading] = useState(false);
-      const [intervalMs, setIntervalMsState] = useState(readMonitorInterval);
+      const [intervalMs, setIntervalMsState] = useState(readCanvasInterval);
       const [symbolsTick, setSymbolsTick] = useState(0);
       const [pollKick, setPollKick] = useState(0);
+      const symbolRetryRef = React.useRef(0);
       const sinceRef = React.useRef(0);
       const intervalRef = React.useRef(intervalMs);
       intervalRef.current = intervalMs;
@@ -1924,10 +2810,18 @@ const FLOW_HEADER_H = 28;
         const value = Math.min(60000, Math.max(50, Math.round(Number(next) || 200)));
         setIntervalMsState(value);
         intervalRef.current = value;
-        writeMonitorInterval(value);
+        writeCanvasInterval(value);
       }, []);
       useEffect(() => {
         let cancelled = false;
+        let retryTimer = null;
+        const retryAfterFailure = () => {
+          if (symbolRetryRef.current >= 3) return;
+          symbolRetryRef.current += 1;
+          retryTimer = window.setTimeout(() => {
+            if (!cancelled) setSymbolsTick((value) => value + 1);
+          }, 1200 * symbolRetryRef.current);
+        };
         setSamples([]);
         setStatus(null);
         setError("");
@@ -1944,8 +2838,11 @@ const FLOW_HEADER_H = 28;
             if (!result.ok) {
               setImage(null);
               setError(result.error);
+              retryAfterFailure();
               return;
             }
+            symbolRetryRef.current = 0;
+            setError("");
             setImage(result.value.monitor);
           })
           .catch((failure) => {
@@ -1953,8 +2850,12 @@ const FLOW_HEADER_H = 28;
             setLoading(false);
             setImage(null);
             setError(describeError(failure));
+            retryAfterFailure();
           });
-        return () => { cancelled = true; };
+        return () => {
+          cancelled = true;
+          if (retryTimer !== null) window.clearTimeout(retryTimer);
+        };
       }, [projectDir, symbolsTick, elfPath, provider]);
       useEffect(() => {
         let cancelled = false;
@@ -1984,7 +2885,7 @@ const FLOW_HEADER_H = 28;
               if (maxSeq > 0) sinceRef.current = Math.max(sinceRef.current, maxSeq);
               setSamples((previous) => {
                 const merged = previous.concat(fresh);
-                return merged.length > MONITOR_SAMPLE_LIMIT ? merged.slice(-MONITOR_SAMPLE_LIMIT) : merged;
+                return merged.length > CANVAS_SAMPLE_LIMIT ? merged.slice(-CANVAS_SAMPLE_LIMIT) : merged;
               });
             }
             if (nextStatus !== null && nextStatus.state === "running") delay = 200;
@@ -2001,7 +2902,10 @@ const FLOW_HEADER_H = 28;
           if (timer !== null) window.clearTimeout(timer);
         };
       }, [projectDir, pollKick]);
-      const refreshSymbols = useCallback(() => setSymbolsTick((value) => value + 1), []);
+      const refreshSymbols = useCallback(() => {
+        symbolRetryRef.current = 0;
+        setSymbolsTick((value) => value + 1);
+      }, []);
       const startWith = useCallback(async (variables, startOptions) => {
         const list = Array.isArray(variables) ? variables.filter((item) => typeof item === "string" && item !== "") : [];
         if (list.length === 0) {
@@ -2147,13 +3051,13 @@ const FLOW_HEADER_H = 28;
       };
     }
 
-    const DSH_MONITOR_TAB_ID = "tab-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
-    const DSH_MONITOR_SYNC_CHANNEL = "dsh-stm32-monitor-sync";
+    const DSH_CANVAS_TAB_ID = "tab-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
 
-    function createMonitorSyncChannel(onMessage) {
+    function createCanvasSyncChannel(onMessage) {
       if (typeof BroadcastChannel === "undefined") return null;
       try {
-        const channel = new BroadcastChannel(DSH_MONITOR_SYNC_CHANNEL);
+        const channel = new BroadcastChannel(DSH_CANVAS_SYNC_CHANNEL);
         channel.onmessage = (event) => {
           const data = event.data;
           if (data !== null && typeof data === "object") onMessage(data);
@@ -2164,19 +3068,19 @@ const FLOW_HEADER_H = 28;
       }
     }
 
-    function MonitorConflictBanner(props) {
+    function CanvasConflictBanner(props) {
       const flow = props.flow;
       const message = flow !== null && flow !== undefined && typeof flow.conflict === "string" ? flow.conflict : "";
       if (message === "") return null;
       return e(
         "div",
-        { className: "d32-monitor-conflict", role: "status" },
+        { className: "d32-canvas-conflict", role: "status" },
         e("div", { style: { marginBottom: "5px" } }, message),
         e(
           "div",
           { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
-          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: () => { if (typeof flow.reloadConflict === "function") void flow.reloadConflict(); } }, "重新加载"),
-          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, onClick: () => { if (typeof flow.keepConflict === "function") void flow.keepConflict(); } }, "继续编辑并覆盖"),
+          e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, onClick: () => { if (typeof flow.reloadConflict === "function") void flow.reloadConflict(); } }, "重新加载"),
+          e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, onClick: () => { if (typeof flow.keepConflict === "function") void flow.keepConflict(); } }, "继续编辑并覆盖"),
         ),
       );
     }
@@ -2190,13 +3094,18 @@ const FLOW_HEADER_H = 28;
       const [flowError, setFlowError] = useState("");
       const [conflict, setConflict] = useState("");
       const [historyTick, setHistoryTick] = useState(0);
+      const [editingDefinitionId, setEditingDefinitionId] = useState("");
       const flowRef = React.useRef(flow);
       flowRef.current = flow;
+      const editingDefinitionRef = React.useRef("");
+      editingDefinitionRef.current = editingDefinitionId;
       const dirtyRef = React.useRef(dirty);
       dirtyRef.current = dirty;
       const conflictRef = React.useRef("");
       conflictRef.current = conflict;
       const savedAtRef = React.useRef("");
+      const revisionRef = React.useRef("");
+      const savingRef = React.useRef(false);
       const syncChannelRef = React.useRef(null);
       const flowHistoryRef = React.useRef([]);
       const flowFutureRef = React.useRef([]);
@@ -2222,11 +3131,32 @@ const FLOW_HEADER_H = 28;
         setDirty(true);
         syncHistory();
       }, [pushHistory]);
+      /** 主画布编辑操作默认作用于主流程；进入模块编辑器时只替换该定义内部的 nodes/edges。 */
+      const activeGraph = () => {
+        const main = flowRef.current;
+        const definitionId = editingDefinitionRef.current;
+        if (definitionId === "") return main;
+        const definition = Array.isArray(main.definitions) ? main.definitions.find((item) => item.id === definitionId) : undefined;
+        return definition === undefined ? main : { nodes: definition.nodes, edges: definition.edges, definitions: main.definitions };
+      };
+      const commitActive = useCallback((next, key) => {
+        const definitionId = editingDefinitionRef.current;
+        if (definitionId === "") {
+          commit(next, key);
+          return;
+        }
+        const main = flowRef.current;
+        const definitions = Array.isArray(main.definitions) ? main.definitions.map((item) => item.id === definitionId ? Object.assign({}, item, { nodes: next.nodes, edges: next.edges }) : item) : [];
+        commit(Object.assign({}, main, { definitions: definitions }), key || "definition:" + definitionId);
+      }, [commit]);
       useEffect(() => {
         let cancelled = false;
         setConflict("");
         conflictRef.current = "";
         savedAtRef.current = "";
+        revisionRef.current = "";
+        editingDefinitionRef.current = "";
+        setEditingDefinitionId("");
         const loaded = readFlow(projectDir);
         flowRef.current = loaded;
         setFlowState(loaded);
@@ -2238,7 +3168,7 @@ const FLOW_HEADER_H = 28;
         setDirty(false);
         setFlowError("");
         syncHistory();
-        callApi("GET", "monitor/flow?projectDir=" + encodeURIComponent(projectDir)).then(async (result) => {
+        callApi("GET", "canvas/flow?projectDir=" + encodeURIComponent(projectDir)).then(async (result) => {
           if (cancelled) return;
           if (!result.ok) {
             setFlowError("读取工程流程失败：" + (result.error || "未知错误"));
@@ -2246,21 +3176,29 @@ const FLOW_HEADER_H = 28;
           }
           const value = result.value !== null && typeof result.value === "object" ? result.value : {};
           savedAtRef.current = typeof value.savedAt === "string" ? value.savedAt : "";
+          revisionRef.current = typeof value.revision === "string" ? value.revision : "";
           if (value.exists === true && value.flow !== null && value.flow !== undefined) {
-            const next = flowSanitize(value.flow);
+            const sanitized = flowSanitize(value.flow);
+            const next = flowWithDefaultConfigNodes(sanitized);
+            const addedDefaults = next.nodes.length > sanitized.nodes.length;
             flowRef.current = next;
             setFlowState(next);
             setSelected(null);
             flowHistoryRef.current = [];
             flowFutureRef.current = [];
             lastFlowHistoryRef.current = { key: "", at: 0 };
-            setDirty(false);
+            setDirty(addedDefaults);
             setFlowError("");
             writeFlow(projectDir, next);
-            if (value.migrated === true) {
-              const saved = await callApi("POST", "monitor/flow", { projectDir: projectDir, flow: next });
+            if (value.migrated === true || addedDefaults) {
+              const saved = await callApi("POST", "canvas/flow", { projectDir: projectDir, flow: next, expectedRevision: value.revision });
               if (cancelled) return;
-              if (!saved.ok) setFlowError("旧版流程已迁移，但写回工程失败：" + (saved.error || "未知错误"));
+              if (!saved.ok) {
+                const prefix = value.migrated === true ? "旧版流程已迁移，但写回工程失败：" : "默认配置节点已补入，但写回工程失败：";
+                setFlowError(prefix + (saved.error || "未知错误"));
+              } else if (typeof saved.value?.revision === "string") {
+                revisionRef.current = saved.value.revision;
+              }
             }
           } else if (value.exists !== true && (loaded.nodes.length > 0 || loaded.edges.length > 0)) {
             setDirty(true);
@@ -2269,9 +3207,9 @@ const FLOW_HEADER_H = 28;
         return () => { cancelled = true; };
       }, [projectDir]);
       useEffect(() => {
-        const channel = createMonitorSyncChannel((message) => {
+        const channel = createCanvasSyncChannel((message) => {
           if (message.projectDir !== projectDir) return;
-          if (message.type === "flow-saved" && message.tab !== DSH_MONITOR_TAB_ID) {
+          if (message.type === "flow-saved" && message.tab !== DSH_CANVAS_TAB_ID) {
             setConflict("另一个标签页已更新工程流程" + (typeof message.savedAt === "string" && message.savedAt !== "" ? "（" + message.savedAt + "）" : "") + "。当前页自动保存已暂停。");
           }
         });
@@ -2295,6 +3233,7 @@ const FLOW_HEADER_H = 28;
         return () => window.removeEventListener("beforeunload", onBeforeUnload);
       }, [dirty]);
       const undo = useCallback(() => {
+        if (editingDefinitionRef.current !== "") return false;
         if (flowHistoryRef.current.length === 0) return false;
         const previous = flowHistoryRef.current.pop();
         flowFutureRef.current.push(cloneFlowState(flowRef.current));
@@ -2307,6 +3246,7 @@ const FLOW_HEADER_H = 28;
         return true;
       }, []);
       const redo = useCallback(() => {
+        if (editingDefinitionRef.current !== "") return false;
         if (flowFutureRef.current.length === 0) return false;
         const next = flowFutureRef.current.pop();
         flowHistoryRef.current.push(cloneFlowState(flowRef.current));
@@ -2318,28 +3258,38 @@ const FLOW_HEADER_H = 28;
         syncHistory();
         return true;
       }, []);
-      const save = useCallback(async () => {
+      const save = useCallback(async (force) => {
         if (flowProject === "") return { ok: false, error: "缺少工程目录" };
         if (conflictRef.current !== "") return { ok: false, error: "另一个标签页已更新工程流程，请先选择重新加载或继续编辑并覆盖" };
         const snapshot = flowRef.current;
         writeFlow(flowProject, snapshot);
         setSaving(true);
-        const result = await callApi("POST", "monitor/flow", { projectDir: flowProject, flow: snapshot });
+        savingRef.current = true;
+        const body = { projectDir: flowProject, flow: snapshot, expectedRevision: revisionRef.current };
+        if (force === true) body.force = true;
+        const result = await callApi("POST", "canvas/flow", body);
         if (result.ok === true) {
           savedAtRef.current = typeof result.value?.document?.savedAt === "string" ? result.value.document.savedAt : savedAtRef.current;
+          if (typeof result.value?.revision === "string") revisionRef.current = result.value.revision;
           if (syncChannelRef.current !== null) {
             try {
-              syncChannelRef.current.postMessage({ type: "flow-saved", projectDir: flowProject, tab: DSH_MONITOR_TAB_ID, savedAt: savedAtRef.current });
+              syncChannelRef.current.postMessage({ type: "flow-saved", projectDir: flowProject, tab: DSH_CANVAS_TAB_ID, savedAt: savedAtRef.current });
             } catch { /* 广播失败不影响保存 */ }
           }
           if (flowRef.current === snapshot) setDirty(false);
           setFlowError("");
           setSaving(false);
+          savingRef.current = false;
           return { ok: true };
         }
         const message = result.error || (result.value !== null && typeof result.value === "object" && typeof result.value.error === "string" ? result.value.error : "") || "保存流程失败";
+        if (result.status === 409) {
+          conflictRef.current = message;
+          setConflict(message + "。当前页自动保存已暂停。");
+        }
         setFlowError(message);
         setSaving(false);
+        savingRef.current = false;
         return { ok: false, error: message };
       }, [flowProject]);
       useEffect(() => {
@@ -2349,26 +3299,65 @@ const FLOW_HEADER_H = 28;
         }, 300);
         return () => clearTimeout(timer);
       }, [flow, dirty, flowProject, projectDir, save]);
+      /* agent 工具可能在其他进程保存画布。只轮询 revision，不读整份文档；空闲时自动刷新，本地有未保存编辑时让保存走 revision 冲突。 */
+      useEffect(() => {
+        if (flowProject !== projectDir || flowProject === "") return undefined;
+        let cancelled = false;
+        const timer = setInterval(async () => {
+          if (dirtyRef.current === true || savingRef.current === true || conflictRef.current !== "") return;
+          const result = await callApi("GET", "canvas/flow?projectDir=" + encodeURIComponent(flowProject));
+          if (cancelled || result.ok !== true) return;
+          const value = result.value !== null && typeof result.value === "object" ? result.value : {};
+          const remote = typeof value.revision === "string" ? value.revision : "";
+          if (remote === "" || remote === revisionRef.current) return;
+          if (dirtyRef.current === true || savingRef.current === true || conflictRef.current !== "") return;
+          const next = value.exists === true && value.flow !== null && value.flow !== undefined
+            ? flowWithDefaultConfigNodes(flowSanitize(value.flow))
+            : flowStarter();
+          pushHistory("remote-canvas");
+          flowRef.current = next;
+          setFlowState(next);
+          setSelected(null);
+          savedAtRef.current = typeof value.savedAt === "string" ? value.savedAt : "";
+          revisionRef.current = remote;
+          setDirty(false);
+          setFlowError("");
+          writeFlow(flowProject, next);
+          syncHistory();
+        }, 1200);
+        return () => {
+          cancelled = true;
+          clearInterval(timer);
+        };
+      }, [projectDir, flowProject, pushHistory]);
       const guardUnsaved = useCallback((message) => {
         if (dirtyRef.current !== true) return true;
         return window.confirm(message || "当前流程有未保存修改，继续将丢弃这些修改。是否继续？");
       }, []);
       const addNode = useCallback((type, extra, position) => {
         if (FLOW_CATALOG[type] === undefined) return "";
-        const current = flowRef.current;
-        let spot = flowFindSpot(current);
+        if (editingDefinitionRef.current === "") {
+          if (FLOW_INTERNAL_TYPES.indexOf(type) >= 0) return "";
+        } else if (FLOW_DEFINITION_TYPES.indexOf(type) < 0) {
+          return "";
+        }
+        const current = activeGraph();
+        if (editingDefinitionRef.current === "" && (type === "probe" || type === "elf" || type === "group") && current.nodes.some((item) => item.type === type)) {
+          return "";
+        }
         const source = extra !== null && typeof extra === "object" ? extra : {};
+        const probe = flowCreateNode(type, 0, 0, source, "probe");
+        let spot = flowFindSpot(current, flowNodeWidth(probe), flowNodeHeight(probe) ?? (type === "probe" || type === "elf" ? 76 : 180));
         const drop = position !== null && typeof position === "object"
           && Number.isFinite(Number(position.x)) && Number.isFinite(Number(position.y))
           ? position
           : null;
         if (drop !== null) {
-          const probe = flowCreateNode(type, 0, 0, source, "probe");
           const width = flowNodeWidth(probe);
-          const height = flowNodeHeight(probe);
+          const height = flowNodeHeight(probe) ?? 180;
           spot = {
-            x: Math.min(FLOW_WORLD.width - width - 8, Math.max(8, Math.round(Number(drop.x) - width / 2))),
-            y: Math.min(FLOW_WORLD.height - height - 8, Math.max(8, Math.round(Number(drop.y) - height / 2))),
+            x: Math.round(Number(drop.x) - width / 2),
+            y: Math.round(Number(drop.y) - height / 2),
           };
         }
         let node = flowCreateNode(type, spot.x, spot.y, source, flowUniqueId("node", new Set(current.nodes.map((item) => item.id))));
@@ -2394,56 +3383,95 @@ const FLOW_HEADER_H = 28;
               : item);
           }
         }
-        const next = { nodes: nodes, edges: current.edges };
-        commit(next);
+        const next = { nodes: nodes, edges: current.edges, definitions: Array.isArray(current.definitions) ? current.definitions : [] };
+        commitActive(next);
         setSelected({ kind: "node", id: node.id });
         return node.id;
       }, [commit]);
       const updateNode = useCallback((id, patch) => {
-        const current = flowRef.current;
-        const next = { nodes: current.nodes.map((node) => node.id === id ? Object.assign({}, node, patch) : node), edges: current.edges };
-        commit(next, "node:" + id);
+        const current = activeGraph();
+        const next = { nodes: current.nodes.map((node) => node.id === id ? Object.assign({}, node, patch) : node), edges: current.edges, definitions: current.definitions };
+        commitActive(next, "node:" + id);
       }, [commit]);
       const updateConfig = useCallback((id, patch) => {
-        const current = flowRef.current;
+        const current = activeGraph();
         const target = current.nodes.find((node) => node.id === id);
         let edges = current.edges;
         if (target !== undefined && FLOW_CHANNEL_TYPES.indexOf(target.type) >= 0 && patch && typeof patch === "object" && Object.prototype.hasOwnProperty.call(patch, "channels")) {
           const candidate = Object.assign({}, target, { config: Object.assign({}, target.config, patch) });
-          const allowed = new Set(flowNodeOutputs(candidate).map((port) => port.id));
+          const allowed = new Set(flowNodeOutputs(candidate, current.definitions).map((port) => port.id));
           edges = current.edges.filter((edge) => edge.from.nodeId !== id || allowed.has(edge.from.port));
         }
+        if (target !== undefined && target.type === "subflow" && patch && typeof patch === "object" && Object.prototype.hasOwnProperty.call(patch, "definitionId")) {
+          const candidate = Object.assign({}, target, { config: Object.assign({}, target.config, patch) });
+          const allowedOutputs = new Set(flowNodeOutputs(candidate, current.definitions).map((port) => port.id));
+          const allowedInputs = new Set(flowNodeInputs(candidate, current.definitions).map((port) => port.id));
+          edges = edges.filter((edge) => edge.from.nodeId !== id || allowedOutputs.has(edge.from.port))
+            .filter((edge) => edge.to.nodeId !== id || allowedInputs.has(edge.to.port));
+        }
+        let nextNodes = current.nodes.map((node) => node.id === id
+          ? Object.assign({}, node, { config: Object.assign({}, node.config, patch) })
+          : node);
+        if (target !== undefined && target.type === "group" && patch !== null && typeof patch === "object" && Array.isArray(patch.variables)) {
+          /* 变量组勾选清单是变量读取选择范围的唯一来源；取消勾选时同步清掉悬空选择，保持编辑期就合法。 */
+          const allowed = new Set(patch.variables.filter((item) => typeof item === "string"));
+          nextNodes = nextNodes.map((node) => {
+            if (node.type === "variable") {
+              const symbolId = String(node.config?.symbolId ?? "");
+              return symbolId !== "" && !allowed.has(symbolId)
+                ? Object.assign({}, node, { config: Object.assign({}, node.config, { symbolId: "" }) })
+                : node;
+            }
+            if (node.id === id && typeof node.config?.triggerVariable === "string" && node.config.triggerVariable !== "" && !allowed.has(node.config.triggerVariable)) {
+              return Object.assign({}, node, { config: Object.assign({}, node.config, { triggerVariable: "" }) });
+            }
+            return node;
+          });
+        }
         const next = {
-          nodes: current.nodes.map((node) => node.id === id
-            ? Object.assign({}, node, { config: Object.assign({}, node.config, patch) })
-            : node),
+          nodes: nextNodes,
           edges: edges,
+          definitions: current.definitions,
         };
-        commit(next, "config:" + id);
+        commitActive(next, "config:" + id);
       }, [commit]);
       const removeNode = useCallback((id) => {
-        const current = flowRef.current;
+        const current = activeGraph();
         const next = {
           nodes: current.nodes.filter((node) => node.id !== id),
           edges: current.edges.filter((edge) => edge.from.nodeId !== id && edge.to.nodeId !== id),
+          definitions: current.definitions,
         };
-        commit(next);
+        commitActive(next);
         setSelected((previous) => previous !== null && previous.kind === "node" && previous.id === id ? null : previous);
       }, [commit]);
+      const removeNodes = useCallback((ids) => {
+        const drop = new Set(Array.isArray(ids) ? ids : []);
+        if (drop.size === 0) return;
+        const current = activeGraph();
+        const next = {
+          nodes: current.nodes.filter((node) => !drop.has(node.id)),
+          edges: current.edges.filter((edge) => !drop.has(edge.from.nodeId) && !drop.has(edge.to.nodeId)),
+          definitions: current.definitions,
+        };
+        /* 一次框选删除是一个用户动作，只记一条撤销快照。 */
+        commitActive(next);
+        setSelected((previous) => previous !== null && previous.kind === "node" && drop.has(previous.id) ? null : previous);
+      }, [commit]);
       const removeEdge = useCallback((id) => {
-        const current = flowRef.current;
-        const next = { nodes: current.nodes, edges: current.edges.filter((edge) => edge.id !== id) };
-        commit(next);
+        const current = activeGraph();
+        const next = { nodes: current.nodes, edges: current.edges.filter((edge) => edge.id !== id), definitions: current.definitions };
+        commitActive(next);
         setSelected((previous) => previous !== null && previous.kind === "edge" && previous.id === id ? null : previous);
       }, [commit]);
       const connect = useCallback((fromNodeId, fromPortId, toNodeId, toPortId) => {
-        const current = flowRef.current;
+        const current = activeGraph();
         const fromNode = current.nodes.find((node) => node.id === fromNodeId);
         const toNode = current.nodes.find((node) => node.id === toNodeId);
         if (fromNode === undefined || toNode === undefined) return "节点不存在";
         if (fromNode.id === toNode.id) return "不能把节点输出连回自身";
-        if (!flowNodeOutputs(fromNode).some((port) => port.id === fromPortId)) return "输出端口不存在";
-        const inputPort = flowResolveInputPort(toNode.type, toPortId);
+        if (!flowNodeOutputs(fromNode, current.definitions).some((port) => port.id === fromPortId)) return "输出端口不存在";
+        const inputPort = flowResolveInputPort(toNode, toPortId, current.definitions);
         if (inputPort === null) return "输入端口不存在";
         const canonicalPort = inputPort.id;
         const incoming = current.edges.filter((edge) => edge.to.nodeId === toNodeId && edge.to.port === canonicalPort);
@@ -2459,28 +3487,187 @@ const FLOW_HEADER_H = 28;
           from: { nodeId: fromNodeId, port: fromPortId },
           to: { nodeId: toNodeId, port: canonicalPort },
         });
-        commit({ nodes: current.nodes, edges: edges });
+        commitActive({ nodes: current.nodes, edges: edges, definitions: current.definitions });
         return "";
       }, [commit]);
       const clear = useCallback(() => {
-        commit(flowEmpty());
+        if (editingDefinitionRef.current !== "") return;
+        commit(Object.assign(flowStarter(), { definitions: Array.isArray(flowRef.current.definitions) ? flowRef.current.definitions : [] }));
         setSelected(null);
       }, [commit]);
+      const createSubflow = useCallback((ids, name) => {
+        if (editingDefinitionRef.current !== "") return { ok: false, error: "模块编辑器内暂不支持嵌套子流程，请先返回主流程" };
+        const built = flowBuildSubflow(flowRef.current, ids, name);
+        if (built.ok !== true) return built;
+        commitActive(built.flow);
+        setSelected({ kind: "node", id: built.nodeId });
+        return { ok: true, nodeId: built.nodeId, definitionId: built.definitionId };
+      }, [commit, commitActive]);
+      const updateDefinition = useCallback((id, patch) => {
+        const current = flowRef.current;
+        const definitions = Array.isArray(current.definitions) ? current.definitions : [];
+        const existing = definitions.find((item) => item.id === id);
+        if (existing === undefined) return { ok: false, error: "模块定义不存在" };
+        if (patch === null || typeof patch !== "object") return { ok: false, error: "模块修改无效" };
+        const nextDefinition = Object.assign({}, existing, patch, { id: existing.id });
+        const next = Object.assign({}, current, { definitions: definitions.map((item) => item.id === id ? nextDefinition : item) });
+        commit(next, "definition:" + id);
+        return { ok: true };
+      }, [commit]);
+      const addModuleParam = useCallback((definitionId, rawName, rawLabel, rawType, rawDefault) => {
+        const main = flowRef.current;
+        const definitions = Array.isArray(main.definitions) ? main.definitions : [];
+        const definition = definitions.find((item) => item.id === definitionId);
+        if (definition === undefined) return { ok: false, error: "模块定义不存在" };
+        const name = typeof rawName === "string" ? rawName.trim() : "";
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/u.test(name)) return { ok: false, error: "参数名只能包含字母、数字、下划线，且不能以数字开头" };
+        if (definition.params.some((item) => item.name === name)) return { ok: false, error: "参数名已存在：" + name };
+        if (definition.params.length >= 16) return { ok: false, error: "每个模块最多 16 个参数" };
+        const type = FLOW_DEFINITION_PARAM_TYPES.indexOf(rawType) >= 0 ? rawType : "number";
+        const value = flowNormalizeParamValue(type, rawDefault);
+        const param = { name: name, label: typeof rawLabel === "string" && rawLabel.trim() !== "" ? rawLabel.trim().slice(0, 80) : name, type: type, default: value };
+        const taken = new Set(definition.nodes.map((node) => node.id));
+        const id = flowUniqueId("param", taken);
+        const node = flowCreateNode("param", 40, 40, { name: name, label: param.label, type: type, value: value }, id);
+        const spot = flowFindSpot({ nodes: definition.nodes, edges: definition.edges }, flowNodeWidth(node), 96);
+        node.x = spot.x;
+        node.y = spot.y;
+        const nextDefinition = Object.assign({}, definition, { params: definition.params.concat([param]), nodes: definition.nodes.concat([node]) });
+        const nextMain = Object.assign({}, main, { definitions: definitions.map((item) => item.id === definitionId ? nextDefinition : item) });
+        pushHistory("param:" + definitionId + ":" + name);
+        flowRef.current = nextMain;
+        setFlowState(nextMain);
+        setDirty(true);
+        syncHistory();
+        if (editingDefinitionRef.current === definitionId) setSelected({ kind: "node", id: id });
+        return { ok: true, nodeId: id };
+      }, [commit, pushHistory]);
+      const addModulePort = useCallback((definitionId, direction, rawName, rawType) => {
+        const main = flowRef.current;
+        const definitions = Array.isArray(main.definitions) ? main.definitions : [];
+        const definition = definitions.find((item) => item.id === definitionId);
+        if (definition === undefined) return { ok: false, error: "模块定义不存在" };
+        const name = typeof rawName === "string" ? rawName.trim().slice(0, 80) : "";
+        if (name === "") return { ok: false, error: "请输入端口显示名称" };
+        const isOutput = direction === "output";
+        const key = isOutput ? "outputs" : "inputs";
+        const ports = Array.isArray(definition[key]) ? definition[key] : [];
+        if (ports.length >= 32) return { ok: false, error: "每个方向最多 32 个模块端口" };
+        if (ports.some((item) => item.name === name)) return { ok: false, error: "同方向已存在同名端口：" + name };
+        const prefix = isOutput ? "out" : "in";
+        let seq = 1;
+        while (ports.some((item) => item.id === prefix + String(seq))) seq += 1;
+        const port = { id: prefix + String(seq), name: name, type: FLOW_DEFINITION_PORT_TYPES.indexOf(rawType) >= 0 ? rawType : "any" };
+        const nodeType = isOutput ? "sf-output" : "sf-input";
+        const taken = new Set(definition.nodes.map((node) => node.id));
+        const nodeId = flowUniqueId(isOutput ? "sfo" : "sfi", taken);
+        const node = flowCreateNode(nodeType, 40, 40, { port: port.id, label: name }, nodeId);
+        const spot = flowFindSpot({ nodes: definition.nodes, edges: definition.edges }, flowNodeWidth(node), 96);
+        node.x = spot.x;
+        node.y = spot.y;
+        const nextDefinition = Object.assign({}, definition, { [key]: ports.concat([port]), nodes: definition.nodes.concat([node]) });
+        const nextMain = Object.assign({}, main, { definitions: definitions.map((item) => item.id === definitionId ? nextDefinition : item) });
+        commit(nextMain, "port:" + definitionId + ":" + port.id);
+        if (editingDefinitionRef.current === definitionId) setSelected({ kind: "node", id: nodeId });
+        return { ok: true, port: port, nodeId: nodeId };
+      }, [commit]);
+      const removeModulePort = useCallback((definitionId, direction, portId) => {
+        const main = flowRef.current;
+        const definitions = Array.isArray(main.definitions) ? main.definitions : [];
+        const definition = definitions.find((item) => item.id === definitionId);
+        if (definition === undefined) return { ok: false, error: "模块定义不存在" };
+        const isOutput = direction === "output";
+        const key = isOutput ? "outputs" : "inputs";
+        const ports = Array.isArray(definition[key]) ? definition[key] : [];
+        if (!ports.some((item) => item.id === portId)) return { ok: false, error: "端口不存在" };
+        if (isOutput && ports.length <= 1) return { ok: false, error: "模块至少需要保留一个输出端口" };
+        const otherGraphs = [{ nodes: main.nodes, edges: main.edges }].concat(definitions.map((item) => ({ nodes: item.nodes, edges: item.edges })));
+        let wiredRefs = 0;
+        for (const graph of otherGraphs) {
+          const instanceIds = new Set(graph.nodes.filter((node) => node.type === "subflow" && node.config?.definitionId === definitionId).map((node) => node.id));
+          if (instanceIds.size === 0) continue;
+          wiredRefs += graph.edges.filter((edge) => isOutput ? instanceIds.has(edge.from.nodeId) && edge.from.port === portId : instanceIds.has(edge.to.nodeId) && edge.to.port === portId).length;
+        }
+        if (wiredRefs > 0) return { ok: false, error: "仍有 " + String(wiredRefs) + " 条连线使用该端口，请先断开这些连线再删除" };
+        const nodeType = isOutput ? "sf-output" : "sf-input";
+        const boundaryIds = new Set(definition.nodes.filter((node) => node.type === nodeType && node.config?.port === portId).map((node) => node.id));
+        const nextDefinition = Object.assign({}, definition, {
+          [key]: ports.filter((item) => item.id !== portId),
+          nodes: definition.nodes.filter((node) => !boundaryIds.has(node.id)),
+          edges: definition.edges.filter((edge) => !boundaryIds.has(edge.from.nodeId) && !boundaryIds.has(edge.to.nodeId)),
+        });
+        commit(Object.assign({}, main, { definitions: definitions.map((item) => item.id === definitionId ? nextDefinition : item) }), "port-remove:" + definitionId + ":" + portId);
+        if (editingDefinitionRef.current === definitionId) setSelected(null);
+        return { ok: true };
+      }, [commit]);
+      const removeModuleParam = useCallback((definitionId, paramName) => {
+        const main = flowRef.current;
+        const definitions = Array.isArray(main.definitions) ? main.definitions : [];
+        const definition = definitions.find((item) => item.id === definitionId);
+        if (definition === undefined) return { ok: false, error: "模块定义不存在" };
+        if (!definition.params.some((item) => item.name === paramName)) return { ok: false, error: "参数不存在" };
+        const removedNodes = new Set(definition.nodes.filter((node) => node.type === "param" && node.config?.name === paramName).map((node) => node.id));
+        const stripBindings = (nodes) => nodes.map((node) => {
+          if (node.type !== "subflow" || node.config?.definitionId !== definitionId || node.config?.params === null || typeof node.config?.params !== "object" || !Object.prototype.hasOwnProperty.call(node.config.params, paramName)) return node;
+          const params = Object.assign({}, node.config.params);
+          delete params[paramName];
+          return Object.assign({}, node, { config: Object.assign({}, node.config, { params: params }) });
+        });
+        const nextDefinitions = definitions.map((item) => {
+          const target = item.id === definitionId;
+          return Object.assign({}, item, {
+            ...(target ? { params: item.params.filter((param) => param.name !== paramName), nodes: stripBindings(item.nodes).filter((node) => !removedNodes.has(node.id)), edges: item.edges.filter((edge) => !removedNodes.has(edge.from.nodeId) && !removedNodes.has(edge.to.nodeId)) } : { nodes: stripBindings(item.nodes) }),
+          });
+        });
+        const nextMain = Object.assign({}, main, { nodes: stripBindings(main.nodes), definitions: nextDefinitions });
+        commit(nextMain, "param-remove:" + definitionId + ":" + paramName);
+        if (editingDefinitionRef.current === definitionId) setSelected(null);
+        return { ok: true };
+      }, [commit]);
+      const importModuleDefinitions = useCallback((rawList) => {
+        const main = flowRef.current;
+        const existing = Array.isArray(main.definitions) ? main.definitions : [];
+        if (!Array.isArray(rawList) || rawList.length === 0) return { ok: false, error: "模块文件中没有可导入的定义" };
+        const existingIds = new Set(existing.map((item) => item.id));
+        const rawIds = rawList.map((item) => item !== null && typeof item === "object" && typeof item.id === "string" ? item.id.trim() : "");
+        const collisions = rawIds.filter((id) => existingIds.has(id));
+        if (collisions.length > 0) return { ok: false, error: "模块 ID 与当前工程冲突：" + Array.from(new Set(collisions)).join("、") + "。请先删除或改名后再导入" };
+        if (existing.length + rawIds.length > FLOW_MAX_DEFINITIONS) return { ok: false, error: "导入后将超过工程模块数量上限 " + String(FLOW_MAX_DEFINITIONS) };
+        const merged = flowSanitizeDefinitions(existing.concat(rawList));
+        if (merged.length <= existing.length) return { ok: false, error: "没有可导入的有效模块定义（请检查 ID、名称、接口和内部节点）" };
+        const problem = flowValidateDefinitions(merged);
+        if (problem !== "") return { ok: false, error: "导入校验失败：" + problem };
+        commit(Object.assign({}, main, { definitions: merged }));
+        return { ok: true, added: merged.length - existing.length, skipped: rawIds.length - (merged.length - existing.length) };
+      }, [commit]);
+      const removeDefinition = useCallback((id) => {
+        const main = flowRef.current;
+        const definitions = Array.isArray(main.definitions) ? main.definitions : [];
+        const references = main.nodes.concat(...definitions.map((item) => item.nodes)).filter((node) => node.type === "subflow" && node.config?.definitionId === id).length;
+        if (references > 0) return { ok: false, error: "仍有 " + String(references) + " 个子流程实例在使用该模块，请先删除或替换实例" };
+        if (!definitions.some((item) => item.id === id)) return { ok: false, error: "模块定义不存在" };
+        commit(Object.assign({}, main, { definitions: definitions.filter((item) => item.id !== id) }));
+        return { ok: true };
+      }, [commit]);
       const load = useCallback((next) => {
-        commit(flowSanitize(next));
+        editingDefinitionRef.current = "";
+        setEditingDefinitionId("");
+        commit(flowWithDefaultConfigNodes(flowSanitize(next)));
         setSelected(null);
       }, [commit]);
       const reloadConflict = useCallback(async () => {
         if (flowProject === "") return;
         setSaving(true);
-        const result = await callApi("GET", "monitor/flow?projectDir=" + encodeURIComponent(flowProject));
+        const result = await callApi("GET", "canvas/flow?projectDir=" + encodeURIComponent(flowProject));
         if (result.ok !== true) {
           setFlowError("重新加载工程流程失败：" + (result.error || "未知错误"));
           setSaving(false);
           return;
         }
         const value = result.value !== null && typeof result.value === "object" ? result.value : {};
-        const next = value.exists === true && value.flow !== null && value.flow !== undefined ? flowSanitize(value.flow) : flowEmpty();
+        const next = value.exists === true && value.flow !== null && value.flow !== undefined
+          ? flowWithDefaultConfigNodes(flowSanitize(value.flow))
+          : flowStarter();
         flowRef.current = next;
         setFlowState(next);
         setSelected(null);
@@ -2488,6 +3675,7 @@ const FLOW_HEADER_H = 28;
         flowFutureRef.current = [];
         lastFlowHistoryRef.current = { key: "", at: 0 };
         savedAtRef.current = typeof value.savedAt === "string" ? value.savedAt : "";
+        revisionRef.current = typeof value.revision === "string" ? value.revision : "";
         setDirty(false);
         setFlowError("");
         conflictRef.current = "";
@@ -2496,13 +3684,33 @@ const FLOW_HEADER_H = 28;
         syncHistory();
         setSaving(false);
       }, [flowProject]);
+      const beginEditDefinition = useCallback((id) => {
+        const definition = Array.isArray(flowRef.current.definitions) ? flowRef.current.definitions.find((item) => item.id === id) : undefined;
+        if (definition === undefined) return false;
+        editingDefinitionRef.current = id;
+        setEditingDefinitionId(id);
+        setSelected(null);
+        return true;
+      }, []);
+      const endEditDefinition = useCallback(() => {
+        editingDefinitionRef.current = "";
+        setEditingDefinitionId("");
+        setSelected(null);
+      }, []);
       const keepConflict = useCallback(async () => {
         conflictRef.current = "";
         setConflict("");
-        return save();
+        return save(true);
       }, [save]);
+      const editingDefinition = editingDefinitionId === "" || !Array.isArray(flow.definitions) ? undefined : flow.definitions.find((item) => item.id === editingDefinitionId);
+      const viewFlow = editingDefinition === undefined ? flow : { nodes: editingDefinition.nodes, edges: editingDefinition.edges, definitions: flow.definitions };
       return {
-        flow: flow,
+        flow: viewFlow,
+        mainFlow: flow,
+        editingDefinitionId: editingDefinition === undefined ? "" : editingDefinition.id,
+        editingDefinitionName: editingDefinition === undefined ? "" : editingDefinition.name,
+        beginEditDefinition: beginEditDefinition,
+        endEditDefinition: endEditDefinition,
         selected: selected,
         dirty: dirty,
         saving: saving,
@@ -2522,116 +3730,23 @@ const FLOW_HEADER_H = 28;
         updateNode: updateNode,
         updateConfig: updateConfig,
         removeNode: removeNode,
+        removeNodes: removeNodes,
         removeEdge: removeEdge,
         connect: connect,
+        createSubflow: createSubflow,
+        updateDefinition: updateDefinition,
+        addModuleParam: addModuleParam,
+        addModulePort: addModulePort,
+        removeModulePort: removeModulePort,
+        removeModuleParam: removeModuleParam,
+        importModuleDefinitions: importModuleDefinitions,
+        removeDefinition: removeDefinition,
         clear: clear,
         load: load,
       };
     }
 
-    function useMonitorRecording(projectDir, monitor) {
-      const [recordStatus, setRecordStatus] = useState(null);
-      const [recordings, setRecordings] = useState([]);
-      const [recordingError, setRecordingError] = useState("");
-      const [replay, setReplay] = useState(null);
-      const refreshRecording = React.useCallback(async () => {
-        if (typeof projectDir !== "string" || projectDir === "") return;
-        const [statusResult, listResult] = await Promise.all([
-          callApi("GET", "monitor/record"),
-          callApi("GET", "monitor/recordings?projectDir=" + encodeURIComponent(projectDir)),
-        ]);
-        if (statusResult.ok) setRecordStatus(statusResult.value?.recording ?? null);
-        if (listResult.ok) setRecordings(Array.isArray(listResult.value?.recordings) ? listResult.value.recordings : []);
-        if (!statusResult.ok || !listResult.ok) {
-          setRecordingError(!statusResult.ok ? statusResult.error : listResult.error);
-        }
-      }, [projectDir]);
-      const monitorActive = monitor !== null && monitor !== undefined && monitor.status !== null && monitor.status?.active === true;
-      const monitorState = monitor !== null && monitor !== undefined && monitor.status !== null && typeof monitor.status?.state === "string"
-        ? monitor.status.state
-        : "idle";
-      useEffect(() => {
-        void refreshRecording();
-      }, [refreshRecording, monitorActive, monitorState]);
-      useEffect(() => {
-        if (recordStatus === null || recordStatus.active !== true) return undefined;
-        const timer = window.setInterval(() => void refreshRecording(), 1000);
-        return () => window.clearInterval(timer);
-      }, [recordStatus?.active, refreshRecording]);
-      const startRecording = async () => {
-        const result = await callApi("POST", "monitor/record/start", {});
-        if (!result.ok) {
-          setRecordingError(result.error);
-          return;
-        }
-        setRecordingError("");
-        setRecordStatus(result.value?.recording ?? null);
-        await refreshRecording();
-      };
-      const stopRecording = async () => {
-        const result = await callApi("POST", "monitor/record/stop", {});
-        if (!result.ok) {
-          setRecordingError(result.error);
-          return;
-        }
-        setRecordingError("");
-        setRecordStatus(result.value?.recording ?? null);
-        await refreshRecording();
-      };
-      const loadRecording = async (name) => {
-        if (typeof projectDir !== "string" || projectDir === "") return;
-        const result = await callApi("GET", "monitor/recording?projectDir=" + encodeURIComponent(projectDir) + "&file=" + encodeURIComponent(name));
-        if (!result.ok) {
-          setRecordingError(result.error);
-          return;
-        }
-        const data = result.value?.recording;
-        if (data === null || data === undefined || !Array.isArray(data.samples)) {
-          setRecordingError("记录文件没有可回放的采样");
-          return;
-        }
-        setRecordingError("");
-        setReplay({ file: name, data: data, cursor: data.samples.length > 0 ? 1 : 0, playing: false });
-      };
-      useEffect(() => {
-        if (replay === null || replay.playing !== true) return undefined;
-        if (replay.data.samples.length === 0) return undefined;
-        const interval = Math.max(50, Math.min(1000, Number(replay.data.header?.intervalMs) || 200));
-        const timer = window.setInterval(() => {
-          setReplay((previous) => {
-            if (previous === null) return previous;
-            const total = previous.data.samples.length;
-            const nextCursor = Math.min(total, previous.cursor + 1);
-            return { ...previous, cursor: nextCursor, playing: nextCursor < total };
-          });
-        }, interval);
-        return () => window.clearInterval(timer);
-      }, [replay?.playing, replay?.data]);
-      const setReplayCursor = (cursor) => {
-        setReplay((previous) => {
-          if (previous === null) return previous;
-          const total = previous.data.samples.length;
-          return { ...previous, cursor: Math.max(0, Math.min(total, Math.round(Number(cursor) || 0))), playing: false };
-        });
-      };
-      return {
-        status: recordStatus,
-        files: recordings,
-        error: recordingError,
-        refresh: refreshRecording,
-        start: startRecording,
-        stop: stopRecording,
-        load: loadRecording,
-        replay: replay,
-        exit: () => setReplay(null),
-        setCursor: setReplayCursor,
-        togglePlay: () => setReplay((previous) => previous === null ? previous : { ...previous, playing: !previous.playing }),
-        exportCsv: () => { if (replay !== null) downloadMonitorRecording(replay.file, "csv", replay.data); },
-        exportJson: () => { if (replay !== null) downloadMonitorRecording(replay.file, "json", replay.data); },
-      };
-    }
-
-    function exportMonitorCsv(samples, symbols) {
+    function exportCanvasCsv(samples, symbols) {
       const header = ["序号", "时间(ms)", "时间(ISO)"].concat(symbols.map((symbol) => symbol.name));
       const rows = samples.map((sample) => {
         const values = symbols.map((symbol) => {
@@ -2646,45 +3761,6 @@ const FLOW_HEADER_H = 28;
       const link = document.createElement("a");
       link.href = url;
       link.download = "dsh-stm32-monitor-" + new Date().toISOString().replace(/[:.]/gu, "-") + ".csv";
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
-
-    function monitorRecordingCsvText(data) {
-      const symbols = Array.isArray(data.header?.symbols) ? data.header.symbols : [];
-      const header = ["seq", "t", "at"];
-      for (const symbol of symbols) header.push(symbol.id, symbol.id + ".raw");
-      const rows = [header.map(csvCell).join(",")];
-      for (const sample of data.samples ?? []) {
-        const row = [sample.seq, sample.t, sample.at];
-        for (const symbol of symbols) {
-          const value = sample.values?.[symbol.id];
-          row.push(value?.text ?? "", value?.raw ?? "");
-        }
-        rows.push(row.map(csvCell).join(","));
-      }
-      return rows.join("\n") + "\n";
-    }
-
-    function monitorRecordingJsonText(data) {
-      return JSON.stringify({
-        version: data.header?.version,
-        header: data.header,
-        samples: data.samples ?? [],
-        footer: data.footer ?? null,
-      }, null, 2) + "\n";
-    }
-
-    function downloadMonitorRecording(name, format, data) {
-      const csv = format === "csv";
-      const text = csv ? monitorRecordingCsvText(data) : monitorRecordingJsonText(data);
-      const blob = new Blob([text], { type: (csv ? "text/csv" : "application/json") + ";charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = String(name || "monitor-recording").replace(/\.jsonl$/u, "") + (csv ? ".csv" : ".json");
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -2742,6 +3818,12 @@ const FLOW_HEADER_H = 28;
       const rel = value - origin;
       if (Math.abs(rel) >= 1000) return (rel / 1000).toFixed(Math.abs(rel) >= 10000 ? 1 : 2) + "s";
       return Math.round(rel) + "ms";
+    }
+
+    /** 图表使用逻辑时间 t：暂停期间不累计；真实 Unix 时间 at 仍留给导出与通道对齐。 */
+    function flowSamplePlotTime(sample) {
+      const logical = Number(sample?.t);
+      return Number.isFinite(logical) ? logical : Number(sample?.at);
     }
 
     function flowChartTickText(value) {
@@ -3213,6 +4295,8 @@ const FLOW_HEADER_H = 28;
           if (geom === null) return;
           const point = eventPoint(event, host, geom);
           if (!insidePlot(point, geom)) return;
+          /* 画布内嵌曲线：普通滚轮优先缩放整个画布；带 Ctrl/Meta/Shift 时才由曲线消费轴向缩放。 */
+          if (props.canvasWheelZoom === true && event.ctrlKey !== true && event.metaKey !== true && event.shiftKey !== true) return;
           event.preventDefault();
           event.stopPropagation();
           const ratioX = flowChartClamp01((point.x - geom.margin.left) / geom.plotWidth);
@@ -3571,8 +4655,8 @@ const FLOW_HEADER_H = 28;
           "data-flow-chart": props.kind ?? "flow-graph",
           style: Object.assign({ width: "100%", minHeight: "112px" }, props.style ?? {}),
           title: timeSelectable
-            ? "Shift+滚轮缩放 X · Ctrl+滚轮缩放 Y · 普通滚轮平移 · 拖拽平移 · Shift+拖拽框选引用"
-            : "Shift+滚轮缩放样本窗 · Ctrl+滚轮缩放 Y · 普通滚轮平移 · 拖拽平移/上下拖拽 · 双击恢复范围 · 引用当前" + String(props.kindLabel ?? "波形") + "（可见时间窗内的数据）",
+            ? "Shift+滚轮缩放 X · Ctrl+滚轮缩放 Y · " + (props.canvasWheelZoom === true ? "普通滚轮缩放画布" : "普通滚轮平移") + " · 拖拽平移 · Shift+拖拽框选引用"
+            : "Shift+滚轮缩放样本窗 · Ctrl+滚轮缩放 Y · " + (props.canvasWheelZoom === true ? "普通滚轮缩放画布" : "普通滚轮平移") + " · 拖拽平移/上下拖拽 · 双击恢复范围 · 引用当前" + String(props.kindLabel ?? "波形") + "（可见时间窗内的数据）",
         },
         e(
           "div",
@@ -3675,6 +4759,93 @@ const FLOW_HEADER_H = 28;
       );
     }
 
+    function FlowInjectField(props) {
+      const [draft, setDraft] = React.useState(String(props.value ?? 0));
+      React.useEffect(() => { setDraft(String(props.value ?? 0)); }, [props.value]);
+      const commit = () => {
+        const raw = String(draft).trim();
+        const number = Number(raw);
+        if (raw !== "" && Number.isFinite(number)) props.onApply(number);
+        else setDraft(String(props.value ?? 0));
+      };
+      return e(
+        "div",
+        {
+          className: "d32-flow-inject-control",
+          style: { display: "flex", alignItems: "center", gap: "6px", width: "100%" },
+          onPointerDown: (event) => event.stopPropagation(),
+        },
+        e("input", {
+          type: "number",
+          step: "any",
+          className: "d32-flow-inject-input",
+          "aria-label": (props.label ?? "手动注入") + " 数值",
+          title: "输入模拟值，按回车或点「注入」生效；只影响本地流程，不写目标",
+          value: draft,
+          style: { flex: "1 1 auto", minWidth: "0", width: "0" },
+          onChange: (event) => setDraft(event.target.value),
+          onKeyDown: (event) => {
+            event.stopPropagation();
+            if (event.key === "Enter") commit();
+          },
+          onBlur: () => {
+            const raw = String(draft).trim();
+            if (raw === "" || !Number.isFinite(Number(raw))) setDraft(String(props.value ?? 0));
+          },
+        }),
+        e("button", { type: "button", className: "d32-btn d32-flow-inject-apply", style: Object.assign({}, CANVAS_BUTTON, { flex: "0 0 auto", minWidth: "46px", whiteSpace: "nowrap" }), onClick: commit }, "注入"),
+      );
+    }
+
+    function FlowNoteView(props) {
+      const text = typeof props.text === "string" ? props.text : "";
+      return e("div", {
+        className: "d32-flow-note",
+        title: text,
+        style: { whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: "12px", lineHeight: "1.55", color: text.trim() === "" ? "var(--d32-text-3)" : "var(--d32-text-2)", overflow: "auto", maxHeight: props.fill === true ? "none" : "180px" },
+      }, text.trim() === "" ? "（空注释）" : text);
+    }
+
+    function FlowLedLamp(props) {
+      const color = FLOW_LED_COLORS[props.color] !== undefined ? FLOW_LED_COLORS[props.color] : FLOW_LED_COLORS.green;
+      const lit = props.lit === true;
+      const large = props.large === true;
+      const size = large ? 38 : 18;
+      return e(
+        "div",
+        { className: "d32-flow-led", "data-on": lit ? "1" : "0", style: { display: "flex", alignItems: "center", gap: large ? "14px" : "8px", padding: large ? "10px 4px" : "4px 0", fontSize: large ? "14px" : "12px", color: "var(--d32-text-2)" } },
+        e("span", {
+          className: "d32-flow-led-lamp",
+          role: "img",
+          "aria-label": (props.label ?? "状态灯") + (lit ? " 点亮" : " 熄灭"),
+          style: {
+            display: "inline-block", flex: "0 0 auto", width: size + "px", height: size + "px", borderRadius: "50%",
+            border: "1px solid var(--d32-border)", boxSizing: "border-box",
+            background: lit ? color : "var(--d32-panel-2, #2a2a2a)",
+            boxShadow: lit ? "0 0 " + (large ? "12px " : "6px ") + color + "80" : "none",
+          },
+        }),
+        e("span", { style: { fontWeight: "600", color: lit ? color : "var(--d32-text-3)" } }, lit ? "点亮" : "熄灭"),
+      );
+    }
+
+    function FlowNotifyBadge(props) {
+      const value = props.value !== null && typeof props.value === "object" ? props.value : null;
+      const level = FLOW_NOTIFY_LEVELS[value?.level] !== undefined ? value.level : (FLOW_NOTIFY_LEVELS[props.level] !== undefined ? props.level : "warn");
+      const color = FLOW_NOTIFY_COLORS[level];
+      const count = Number(value?.count ?? 0);
+      const on = value?.on === true;
+      const message = typeof value?.message === "string" ? value.message : (typeof props.message === "string" && props.message !== "" ? props.message : "触发告警");
+      return e(
+        "div",
+        { className: "d32-flow-notify-badge", "data-on": on ? "1" : "0", "data-level": level, title: (FLOW_NOTIFY_LEVELS[level] ?? "告警") + "：" + message + " · 已触发 " + String(count) + " 次", style: { display: "flex", alignItems: "center", gap: "6px", minWidth: "0", padding: "4px 0", fontSize: "12px" } },
+        e("span", { style: { display: "inline-block", flex: "0 0 auto", width: "8px", height: "8px", borderRadius: "50%", background: on ? color : "var(--d32-text-3)" } }),
+        e("span", { style: { flex: "0 0 auto", fontWeight: "600", color: on ? color : "var(--d32-text-3)" } }, on ? "活动" : "待机"),
+        e("span", { style: { flex: "0 0 auto", color: "var(--d32-text-2)" } }, "×" + String(count)),
+        e("span", { style: { flex: "1 1 auto", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--d32-text-3)" } }, message),
+      );
+    }
+
     function FlowNodeCard(props) {
       const node = props.node;
       const catalog = FLOW_CATALOG[node.type];
@@ -3687,8 +4858,8 @@ const FLOW_HEADER_H = 28;
       const symbol = node.type === "variable" && typeof node.config?.symbolId === "string"
         ? props.symbolById.get(node.config.symbolId)
         : undefined;
-      const inputs = catalog === undefined ? [] : catalog.inputs;
-      const outputs = flowNodeOutputs(node);
+      const inputs = flowNodeInputs(node, props.definitions);
+      const outputs = flowNodeOutputs(node, props.definitions);
       const rows = [];
       const connectedInputs = props.connectedInputs;
       const connectedOutputs = props.connectedOutputs;
@@ -3740,7 +4911,20 @@ const FLOW_HEADER_H = 28;
         ));
       });
       let preview = null;
-      if (node.type === "probe") {
+      if (node.type === "subflow") {
+        const definition = flowDefinitionById(props.definitions, node.config?.definitionId);
+        preview = e(
+          "div",
+          { className: "d32-flow-node-preview", title: definition?.description ?? "可复用模块实例" },
+          definition === undefined ? "模块定义缺失" : ("模块 · " + String(inputs.length) + " 入 / " + String(outputs.length) + " 出" + (definition.params.length > 0 ? " · " + String(definition.params.length) + " 参数" : "")),
+        );
+      } else if (node.type === "sf-input") {
+        preview = e("div", { className: "d32-flow-node-preview" }, "模块边界 → " + String(node.config?.port ?? ""));
+      } else if (node.type === "sf-output") {
+        preview = e("div", { className: "d32-flow-node-preview" }, "模块输出 ← " + String(node.config?.port ?? ""));
+      } else if (node.type === "param") {
+        preview = e("div", { className: "d32-flow-node-preview" }, String(node.config?.label || node.config?.name || "未绑定参数") + " = " + String(node.config?.value ?? "—"));
+      } else if (node.type === "probe") {
         const speed = Number(node.config?.adapterSpeed);
         const configFile = typeof node.config?.configFile === "string" ? node.config.configFile.trim() : "";
         const accessPort = Number(node.config?.accessPort);
@@ -3815,6 +4999,11 @@ const FLOW_HEADER_H = 28;
         preview = e("div", { className: "d32-flow-node-preview" }, "x × " + flowFormatValue(node.config?.scale, "number") + " + " + flowFormatValue(node.config?.offset, "number"));
       } else if (node.type === "filter") {
         preview = e("div", { className: "d32-flow-node-preview" }, "alpha = " + flowFormatValue(node.config?.alpha, "number"));
+      } else if (node.type === "rbe") {
+        preview = e("div", { className: "d32-flow-node-preview" }, "死区 ±" + flowFormatValue(node.config?.deadband ?? 0, "number") + " · 变化脉冲 changed");
+      } else if (node.type === "timing") {
+        const timingMode = FLOW_TIMING_MODES[node.config?.mode] !== undefined ? node.config.mode : "delay";
+        preview = e("div", { className: "d32-flow-node-preview" }, (FLOW_TIMING_MODES[timingMode] ?? FLOW_TIMING_MODES.delay) + " " + flowFormatValue(node.config?.ms ?? 200, "number") + " ms");
       } else if (node.type === "limit") {
         preview = e("div", { className: "d32-flow-node-preview" }, flowFormatValue(node.config?.min, "number") + " ≤ x ≤ " + flowFormatValue(node.config?.max, "number"));
       } else if (node.type === "invert") {
@@ -3838,7 +5027,9 @@ const FLOW_HEADER_H = 28;
         preview = null;
       } else if (node.type === "table") {
         const tableSymbols = Array.isArray(props.symbols) ? props.symbols : [];
-        preview = e("div", { className: "d32-flow-node-preview" }, String(tableSymbols.length) + " 个变量 · 实时统计");
+        const tableHidden = Array.isArray(node.config?.hiddenVariables) ? node.config.hiddenVariables : [];
+        const visibleTableCount = tableSymbols.filter((symbol) => tableHidden.indexOf(symbol.id) < 0).length;
+        preview = e("div", { className: "d32-flow-node-preview" }, (visibleTableCount === tableSymbols.length ? String(tableSymbols.length) + " 个变量" : "显示 " + String(visibleTableCount) + " / " + String(tableSymbols.length) + " 个变量") + " · 实时统计");
       } else if (node.type === "curves") {
         preview = null;
       }
@@ -3877,7 +5068,7 @@ const FLOW_HEADER_H = 28;
         const visible = history.slice(-windowSamples);
         const historyTimes = Array.isArray(props.historyTimes) ? props.historyTimes : [];
         const sampleTimes = Array.isArray(props.samples)
-          ? props.samples.slice(-visible.length).map((sample) => Number(sample.at ?? sample.t))
+          ? props.samples.slice(-visible.length).map((sample) => flowSamplePlotTime(sample))
           : [];
         const visibleTimes = historyTimes.length === history.length
           ? historyTimes.slice(-visible.length)
@@ -3890,8 +5081,9 @@ const FLOW_HEADER_H = 28;
           e(FlowCurveChart, Object.assign({
             series: [{ id: node.id, label: flowNodeTitle(node), values: visible, times: visibleTimes }],
             kind: "flow-graph",
+            canvasWheelZoom: true,
             title: flowNodeTitle(node),
-            triggerTime: trigger !== null && trigger.triggeredAt > 0 ? trigger.triggeredAt : null,
+            triggerTime: trigger !== null && trigger.triggeredAt > 0 && Number.isFinite(Number(trigger.triggeredT)) ? Number(trigger.triggeredT) : null,
             style: { flex: "1 1 auto", minHeight: "118px" },
           }, flowChartViewProps(node.config))),
           e("div", {
@@ -4060,7 +5252,7 @@ const FLOW_HEADER_H = 28;
         outputView = e(
           "div",
           { className: "d32-flow-node-chart", style: { flex: "1 1 auto", minHeight: "120px", maxHeight: height === null ? "280px" : "none", overflow: "auto" } },
-          e(MonitorTableView, { symbols: Array.isArray(props.symbols) ? props.symbols : [], samples: Array.isArray(props.samples) ? props.samples : [] }),
+          e(CanvasTableView, { symbols: Array.isArray(props.symbols) ? props.symbols : [], samples: Array.isArray(props.samples) ? props.samples : [], hiddenVariables: Array.isArray(node.config?.hiddenVariables) ? node.config.hiddenVariables : [] }),
         );
       } else if (node.type === "curves") {
         if (state !== null && state.ok !== true) {
@@ -4070,9 +5262,9 @@ const FLOW_HEADER_H = 28;
             ? state.value.series
             : [];
           if (series.length > 0) {
-            const sampleTimes = Array.isArray(props.samples)
-              ? props.samples.map((sample) => Number(sample.at ?? sample.t))
-              : [];
+        const sampleTimes = Array.isArray(props.samples)
+          ? props.samples.map((sample) => flowSamplePlotTime(sample))
+          : [];
             const chartSeries = series.map((item, index) => {
               const values = Array.isArray(item.values) ? item.values : [];
               const times = Array.isArray(item.times) && item.times.length === values.length
@@ -4092,6 +5284,7 @@ const FLOW_HEADER_H = 28;
               e(FlowCurveChart, Object.assign({
                 series: chartSeries,
                 kind: "flow-curves",
+                canvasWheelZoom: true,
                 title: flowNodeTitle(node),
                 style: { flex: "1 1 auto", minHeight: "80px" },
               }, flowChartViewProps(node.config))),
@@ -4104,7 +5297,7 @@ const FLOW_HEADER_H = 28;
                 const shown = series.slice(0, limit).map((item, index) => {
                   const values = Array.isArray(item.values) ? item.values : [];
                   const latest = values.length > 0 ? values[values.length - 1] : null;
-                  const color = MONITOR_CURVE_COLORS[index % MONITOR_CURVE_COLORS.length];
+                  const color = CANVAS_CURVE_COLORS[index % CANVAS_CURVE_COLORS.length];
                   return e("span", { key: "curve-label-" + item.port, style: { color: color } },
                     item.label + "=" + (latest === null ? "—" : flowFormatValue(latest, "number")));
                 });
@@ -4115,18 +5308,45 @@ const FLOW_HEADER_H = 28;
             );
           }
         }
+      } else if (node.type === "inject") {
+        const rawValue = Number(node.config?.value);
+        const injectValue = Number.isFinite(rawValue) ? rawValue : 0;
+        outputView = typeof props.onInjectValue === "function"
+          ? e(FlowInjectField, { value: injectValue, onApply: props.onInjectValue, label: flowNodeTitle(node) })
+          : e("div", { className: "d32-flow-node-value" }, flowFormatValue(injectValue, "number"));
+      } else if (node.type === "subflow") {
+        const moduleOutputs = flowNodeOutputs(node, props.definitions);
+        const moduleStates = state !== null && state.ok === true && state.outputs !== null && typeof state.outputs === "object" ? state.outputs : {};
+        const moduleText = moduleOutputs.length === 0
+          ? "模块定义缺失"
+          : moduleOutputs.map((port) => port.label + " " + (moduleStates[port.id] !== undefined && moduleStates[port.id].ok === true ? flowFormatValue(moduleStates[port.id].value, moduleStates[port.id].type) : "—")).join(" · ");
+        outputView = e("div", { className: "d32-flow-node-value", style: { fontSize: "12px", lineHeight: "1.45", whiteSpace: "normal", overflowWrap: "anywhere" } }, moduleText);
+      } else if (node.type === "note") {
+        outputView = e(FlowNoteView, { text: node.config?.text });
+      } else if (node.type === "led") {
+        outputView = state !== null && state.ok !== true
+          ? e("div", { className: "d32-flow-node-value" }, state.error ?? "等待数据…")
+          : e(FlowLedLamp, { lit: state !== null && state.ok === true && flowTruth(state) === true, color: node.config?.color, label: flowNodeTitle(node) });
+      } else if (node.type === "notify") {
+        outputView = state !== null && state.ok !== true
+          ? e("div", { className: "d32-flow-node-value" }, state.error ?? "等待数据…")
+          : e(FlowNotifyBadge, {
+            value: state !== null && state.ok === true && state.value !== null && typeof state.value === "object" ? state.value : null,
+            level: node.config?.level,
+            message: node.config?.message,
+          });
       } else {
         const boolClass = state !== null && state.ok === true && state.type === "bool" ? " d32-flow-node-bool" : "";
         outputView = e("div", { className: "d32-flow-node-value" + boolClass, title: valueTitle }, valueText);
       }
       if (isConfig) outputView = null;
       const metaParts = [];
-      if (!isConfig && node.type !== "log" && node.type !== "graph" && node.type !== "radar" && node.type !== "attitude" && node.type !== "activity" && node.type !== "table" && node.type !== "curves" && FLOW_CHANNEL_TYPES.indexOf(node.type) < 0) {
+      if (!isConfig && node.type !== "log" && node.type !== "graph" && node.type !== "radar" && node.type !== "attitude" && node.type !== "activity" && node.type !== "table" && node.type !== "curves" && node.type !== "note" && node.type !== "led" && node.type !== "notify" && FLOW_CHANNEL_TYPES.indexOf(node.type) < 0) {
         if (node.type === "variable" && symbol !== undefined) {
           metaParts.push(symbol.typeName);
           if (sizeInfo.spacious) metaParts.push(symbol.addressHex);
         } else {
-          if (state !== null && state.ok === true && typeof state.type === "string" && state.type !== "") metaParts.push(state.type);
+          if (state !== null && state.ok === true && typeof state.type === "string" && state.type !== "" && node.type !== "subflow") metaParts.push(state.type);
           else if (node.type === "constant") metaParts.push("固定值");
         }
       }
@@ -4162,16 +5382,18 @@ const FLOW_HEADER_H = 28;
             "aria-label": statusInfo.title,
           }, e("span", { className: "d32-flow-node-state-dot" }), sizeInfo.spacious ? e("span", { className: "d32-flow-node-state-label" }, statusInfo.label) : null),
           isConfig ? e("span", { className: "d32-flow-node-badge" }, "配置") : null,
-          e("button", {
-            type: "button",
-            className: "d32-flow-node-close",
-            title: "删除节点",
-            "aria-label": "删除节点",
-            onClick: (event) => {
-              event.stopPropagation();
-              props.onDelete(node);
-            },
-          }, icon("close", { style: { fontSize: "12px", lineHeight: 1 } })),
+          FLOW_INTERNAL_TYPES.indexOf(node.type) >= 0
+            ? null
+            : e("button", {
+                type: "button",
+                className: "d32-flow-node-close",
+                title: "删除节点",
+                "aria-label": "删除节点",
+                onClick: (event) => {
+                  event.stopPropagation();
+                  props.onDelete(node);
+                },
+              }, icon("close", { style: { fontSize: "12px", lineHeight: 1 } })),
         ),
         e("div", { className: "d32-flow-node-body" }, rows, preview, outputView, metaView),
         e("div", {
@@ -4236,7 +5458,7 @@ const FLOW_HEADER_H = 28;
           e("button", {
             type: "button",
             className: "d32-btn",
-            style: Object.assign({}, MONITOR_BUTTON, { marginTop: "10px" }),
+            style: Object.assign({}, CANVAS_BUTTON, { marginTop: "10px" }),
             onClick: () => flow.removeEdge(edge.id),
           }, "删除连线"),
         );
@@ -4244,13 +5466,26 @@ const FLOW_HEADER_H = 28;
       if (node === undefined) return null;
       const catalog = FLOW_CATALOG[node.type];
       const symbols = (props.monitor.image?.symbols ?? []).filter((symbol) => symbol.selectable === true);
+      const symbolState = symbols.length > 0 ? "ready" : props.monitor.loading ? "loading" : props.monitor.error !== "" ? "error" : props.monitor.image === null ? "missing" : "empty";
+      const symbolHint = symbolState === "loading" ? "正在解析 ELF 变量表…"
+        : symbolState === "error" ? "ELF 变量表加载失败：" + props.monitor.error
+          : symbolState === "missing" ? "没有可用的 ELF 变量表。请先编译工程并确认「ELF 配置」路径正确，再点「重新解析」。"
+            : symbolState === "empty" ? "ELF 变量表已加载，但没有可用于流程的全局变量。" : "";
       const currentSymbolId = node.type === "variable" ? String(node.config?.symbolId ?? "") : "";
       const currentSymbol = node.type === "variable" ? (props.monitor.image?.symbols ?? []).find((symbol) => symbol.id === currentSymbolId) : undefined;
+      const inspectorGroup = flowGroupNode(flow.flow);
+      const groupVariableIds = inspectorGroup === undefined ? null : flowGroupVariables(flow.flow);
+      const allowedVariableSymbols = groupVariableIds === null ? symbols : symbols.filter((symbol) => groupVariableIds.indexOf(symbol.id) >= 0);
+      const currentOutsideGroup = node.type === "variable" && groupVariableIds !== null && currentSymbolId !== "" && groupVariableIds.indexOf(currentSymbolId) < 0;
       const config = node.config ?? {};
       const updateConfig = (patch) => flow.updateConfig(node.id, patch);
       const fields = [];
       const active = props.monitor.status !== null && props.monitor.status !== undefined && props.monitor.status.active === true;
       if (node.type === "variable") {
+        const variableChoices = allowedVariableSymbols.map((symbol) => e("option", { key: symbol.id, value: symbol.id }, symbol.name + " · " + symbol.typeName));
+        if (currentOutsideGroup && currentSymbol !== undefined) {
+          variableChoices.unshift(e("option", { key: "__outside_group", value: currentSymbolId, disabled: true }, currentSymbol.name + " · 未在变量组中"));
+        }
         fields.push(e(
           "label",
           { key: "symbol", className: "d32-flow-field" },
@@ -4258,16 +5493,24 @@ const FLOW_HEADER_H = 28;
           e(
             "select",
             {
+              "data-variable-symbol-select": "1",
+              title: groupVariableIds === null ? "未设置变量组：选择后由该节点加入采样清单" : "这里只列出变量组中已勾选的变量",
               value: currentSymbolId,
               onChange: (event) => updateConfig({ symbolId: event.target.value }),
             },
             [e("option", { key: "__empty", value: "" }, "选择变量…")].concat(
-              symbols.map((symbol) => e("option", { key: symbol.id, value: symbol.id }, symbol.name + " · " + symbol.typeName)),
+              variableChoices,
             ),
           ),
         ));
         if (currentSymbolId !== "" && currentSymbol === undefined) {
           fields.push(e("div", { key: "missing", className: "d32-flow-hint", style: { color: "var(--d32-err)" } }, "当前选择的变量不在 ELF 变量表中"));
+        } else if (currentOutsideGroup) {
+          fields.push(e("div", { key: "outside-group", "data-variable-group-mismatch": "1", role: "alert", className: "d32-flow-hint", style: { color: "var(--d32-err)" } }, "当前变量不在变量组中。请先在「变量组」勾选它，或在这里改选变量组已勾选的变量。"));
+        } else if (currentSymbolId === "" && groupVariableIds !== null && symbols.length > 0 && groupVariableIds.length === 0) {
+          fields.push(e("div", { key: "group-empty-variable", className: "d32-flow-hint", style: { color: "var(--d32-warn)" } }, "变量组尚未勾选任何变量。请先选中「变量组」节点，在变量清单中勾选要使用的变量。"));
+        } else if (currentSymbolId === "" && symbols.length === 0 && symbolHint !== "") {
+          fields.push(e("div", { key: "symbol-load-state", "data-variable-symbol-state": symbolState, className: "d32-flow-hint" }, symbolHint));
         } else if (currentSymbol !== undefined) {
           fields.push(e("div", { key: "sym-info", className: "d32-flow-hint" }, currentSymbol.typeName + " · " + currentSymbol.addressHex));
           if (currentSymbol.selectable === true) {
@@ -4289,7 +5532,7 @@ const FLOW_HEADER_H = 28;
               e("button", {
                 type: "button",
                 className: "d32-btn",
-                style: MONITOR_BUTTON,
+                style: CANVAS_BUTTON,
                 disabled: writeBusy || !writeActive || writeValue === "",
                 title: !writeActive ? "先运行画布再写入" : "写入时短暂暂停目标并立即恢复",
                 onClick: async () => {
@@ -4308,7 +5551,7 @@ const FLOW_HEADER_H = 28;
                 },
               }, writeBusy ? "写入中…" : "写入变量"),
             ));
-            fields.push(e("div", { key: "write-note", className: "d32-flow-hint" }, "只允许写标量变量与 RAM 地址；Flash/系统存储拒绝写入。"));
+            fields.push(e("div", { key: "write-note", className: "d32-flow-hint" }, "只允许写标量变量与 RAM 地址；Flash/系统存储拒绝写入。写入后自动读回并逐字节确认。"));
             if (writeNotice !== "") {
               fields.push(e("div", {
                 key: "write-result",
@@ -4318,6 +5561,109 @@ const FLOW_HEADER_H = 28;
             }
           }
         }
+      } else if (node.type === "inject") {
+        fields.push(e(
+          "label",
+          { key: "injectValue", className: "d32-flow-field" },
+          e("span", null, "注入值"),
+          e("input", {
+            type: "number",
+            step: "any",
+            value: Number.isFinite(Number(config.value)) ? String(config.value) : "0",
+            onChange: (event) => {
+              const value = Number(event.target.value);
+              updateConfig({ value: Number.isFinite(value) ? value : 0 });
+            },
+          }),
+        ));
+        fields.push(e("div", { key: "inject-note", className: "d32-flow-hint" }, "仅本地模拟输入：不访问硬件、不写目标；修改值后流程立即用新值计算。仪表盘里也可插入此节点作为输入控件。"));
+      } else if (node.type === "subflow") {
+        const definition = flowDefinitionById(flow.flow.definitions, config.definitionId);
+        if (definition === undefined) {
+          fields.push(e("div", { key: "missing-def", className: "d32-flow-hint", style: { color: "var(--d32-err)" } }, "模块定义不存在。请恢复定义、重新选择引用或删除此实例。"));
+        } else {
+          const currentParams = config.params !== null && typeof config.params === "object" && !Array.isArray(config.params) ? config.params : {};
+          fields.push(e("div", { key: "module-info", className: "d32-flow-hint" }, "模块「" + definition.name + "」 · " + String(definition.inputs.length) + " 个输入 / " + String(definition.outputs.length) + " 个输出。每个实例拥有独立的滤波、统计和定时状态。"));
+          for (const param of definition.params) {
+            const current = currentParams[param.name] !== undefined ? currentParams[param.name] : param.default;
+            const patchParam = (value) => updateConfig({ params: Object.assign({}, currentParams, { [param.name]: value }) });
+            fields.push(e(
+              "label",
+              { key: "param-" + param.name, className: "d32-flow-field" },
+              e("span", null, param.label),
+              param.type === "boolean"
+                ? e("input", { type: "checkbox", checked: current === true, onChange: (event) => patchParam(event.target.checked) })
+                : e("input", {
+                    type: param.type === "number" ? "number" : "text",
+                    ...(param.type === "number" ? { step: "any" } : {}),
+                    value: String(current ?? ""),
+                    onChange: (event) => patchParam(param.type === "number" ? (Number.isFinite(Number(event.target.value)) ? Number(event.target.value) : 0) : event.target.value),
+                  }),
+            ));
+          }
+          if (typeof props.onEditDefinition === "function") {
+            fields.push(e("button", {
+              key: "edit-module",
+              type: "button",
+              className: "d32-btn",
+              style: Object.assign({}, CANVAS_BUTTON, { marginTop: "8px" }),
+              onClick: () => props.onEditDefinition(definition.id),
+            }, "编辑模块内部…"));
+          }
+          fields.push(e("div", { key: "module-pure-hint", className: "d32-flow-hint" }, "模块定义为工程内共享模板；修改内部会更新所有实例。硬件读取和 LED/告警等界面输出请留在主流程，通过模块端口连接。"));
+        }
+      } else if (node.type === "note") {
+        fields.push(e(
+          "label",
+          { key: "noteText", className: "d32-flow-field" },
+          e("span", null, "注释内容"),
+          e("textarea", {
+            rows: "5",
+            value: typeof config.text === "string" ? config.text : "",
+            placeholder: "写下接线、采样或告警说明…",
+            style: { width: "100%", boxSizing: "border-box", resize: "vertical", lineHeight: "1.5" },
+            onChange: (event) => updateConfig({ text: event.target.value }),
+          }),
+        ));
+        fields.push(e("div", { key: "note-tip", className: "d32-flow-hint" }, "注释是可自由摆放与调整大小的画布便签，不参与采样和运算。"));
+      } else if (node.type === "led") {
+        fields.push(e(
+          "label",
+          { key: "ledColor", className: "d32-flow-field" },
+          e("span", null, "点亮颜色"),
+          e(
+            "select",
+            { value: FLOW_LED_COLORS[config.color] !== undefined ? config.color : "green", onChange: (event) => updateConfig({ color: FLOW_LED_COLORS[event.target.value] !== undefined ? event.target.value : "green" }) },
+            e("option", { value: "green" }, "绿色"),
+            e("option", { value: "red" }, "红色"),
+            e("option", { value: "amber" }, "琥珀色"),
+            e("option", { value: "blue" }, "蓝色"),
+          ),
+        ));
+        fields.push(e("div", { key: "led-note", className: "d32-flow-hint" }, "输入非零或为真时点亮，零或假时熄灭。右键节点可插入仪表盘。"));
+      } else if (node.type === "notify") {
+        fields.push(e(
+          "label",
+          { key: "notifyMessage", className: "d32-flow-field" },
+          e("span", null, "通知内容"),
+          e("input", {
+            type: "text",
+            value: typeof config.message === "string" ? config.message : "触发告警",
+            placeholder: "例如：温度超过上限",
+            onChange: (event) => updateConfig({ message: event.target.value }),
+          }),
+        ));
+        fields.push(e(
+          "label",
+          { key: "notifyLevel", className: "d32-flow-field" },
+          e("span", null, "告警级别"),
+          e(
+            "select",
+            { value: FLOW_NOTIFY_LEVELS[config.level] !== undefined ? config.level : "warn", onChange: (event) => updateConfig({ level: FLOW_NOTIFY_LEVELS[event.target.value] !== undefined ? event.target.value : "warn" }) },
+            Object.keys(FLOW_NOTIFY_LEVELS).map((key) => e("option", { key: key, value: key }, FLOW_NOTIFY_LEVELS[key])),
+          ),
+        ));
+        fields.push(e("div", { key: "notify-note", className: "d32-flow-hint" }, "输入由假变真时触发一次页面右上角通知，持续约 6 秒；持续为真不会重复触发。只在页面内提醒，不依赖浏览器桌面通知权限。"));
       } else if (FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0) {
         const channelCount = flowChannelCount(node);
         fields.push(e(
@@ -4423,7 +5769,7 @@ const FLOW_HEADER_H = 28;
           e("button", {
             type: "button",
             className: "d32-btn",
-            style: MONITOR_BUTTON,
+            style: CANVAS_BUTTON,
             disabled: probeBusy || active,
           title: active ? "先停止画布再测试探针连接" : "启动临时 OpenOCD 会话测试探针连接",
             onClick: async () => {
@@ -4445,7 +5791,7 @@ const FLOW_HEADER_H = 28;
           e("button", {
             type: "button",
             className: "d32-btn",
-            style: MONITOR_BUTTON,
+            style: CANVAS_BUTTON,
             disabled: probeBusy || targetBusy || active,
           title: active ? "先停止画布再列出目标核" : "启动临时 OpenOCD 会话列出可用目标核",
             onClick: async () => {
@@ -4488,7 +5834,7 @@ const FLOW_HEADER_H = 28;
               key: String(target.name),
               type: "button",
               className: "d32-btn",
-              style: MONITOR_BUTTON,
+              style: CANVAS_BUTTON,
               title: "选择目标核 " + String(target.name) + (target.accessPort === null ? "" : "（AP" + String(target.accessPort) + "）"),
               onClick: () => updateConfig({
                 targetName: String(target.name),
@@ -4544,7 +5890,7 @@ const FLOW_HEADER_H = 28;
           e("button", {
             type: "button",
             className: "d32-btn",
-            style: MONITOR_BUTTON,
+            style: CANVAS_BUTTON,
             disabled: props.monitor.loading,
             onClick: props.monitor.refreshSymbols,
           }, props.monitor.loading ? "解析中…" : "重新解析"),
@@ -4739,21 +6085,35 @@ const FLOW_HEADER_H = 28;
           e("button", {
             type: "button",
             className: "d32-btn",
-            style: MONITOR_BUTTON,
+            style: CANVAS_BUTTON,
             disabled: symbols.length === 0,
             onClick: () => updateConfig({ variables: symbols.map((symbol) => symbol.id) }),
           }, "全选"),
           e("button", {
             type: "button",
             className: "d32-btn",
-            style: MONITOR_BUTTON,
+            style: CANVAS_BUTTON,
             disabled: groupVars.length === 0,
-            onClick: () => updateConfig({ variables: [] }),
+            onClick: () => {
+              if (groupVars.length === 0) return;
+              const readers = flow.flow.nodes.filter((item) => item.type === "variable" && typeof item.config?.symbolId === "string" && item.config.symbolId !== "").length;
+              const trigger = typeof config.triggerVariable === "string" && config.triggerVariable !== "";
+              if ((readers > 0 || trigger) && !window.confirm("清空变量组会同时清空 " + String(readers) + " 个变量读取选择" + (trigger ? "和触发变量" : "") + "。继续？")) return;
+              updateConfig({ variables: [] });
+            },
           }, "清空"),
+          e("button", {
+            type: "button",
+            className: "d32-btn",
+            style: CANVAS_BUTTON,
+            disabled: props.monitor.loading,
+            title: "重新读取当前 ELF 的变量表；失败时会自动重试",
+            onClick: props.monitor.refreshSymbols,
+          }, props.monitor.loading ? "解析中…" : "重新解析"),
         ));
         fields.push(
           visibleGroupSymbols.length === 0
-            ? e("div", { key: "group-empty", className: "d32-flow-hint" }, symbols.length === 0 ? "等待 ELF 变量表…" : "没有匹配的变量。")
+            ? e("div", { key: "group-empty", "data-group-symbol-state": symbols.length === 0 ? symbolState : "filtered", role: symbolState === "error" && symbols.length === 0 ? "alert" : undefined, className: "d32-flow-hint", style: symbols.length === 0 && symbolState === "error" ? { color: "var(--d32-err)" } : undefined }, symbols.length === 0 ? symbolHint : "没有匹配的变量。")
             : e(
                 "div",
                 { key: "group-list", className: "d32-flow-check-list", role: "group", "aria-label": "变量组变量" },
@@ -4774,12 +6134,59 @@ const FLOW_HEADER_H = 28;
                         const index = next.indexOf(symbol.id);
                         if (event.target.checked && index < 0) next.push(symbol.id);
                         if (!event.target.checked && index >= 0) next.splice(index, 1);
+                        if (!event.target.checked) {
+                          const readers = flow.flow.nodes.filter((item) => item.type === "variable" && item.config?.symbolId === symbol.id).length;
+                          const trigger = config.triggerVariable === symbol.id;
+                          if ((readers > 0 || trigger) && !window.confirm("取消勾选「" + symbol.name + "」会同时清空 " + String(readers) + " 个变量读取选择" + (trigger ? "和触发变量" : "") + "。继续？")) {
+                            event.target.checked = true;
+                            return;
+                          }
+                        }
                         updateConfig({ variables: next });
                       },
                     }),
+                  e("span", { className: "d32-flow-var-main" },
+                    e("span", { className: "d32-flow-var-name" }, symbol.name),
+                    e("span", { className: "d32-flow-var-meta" }, symbol.typeName + " · " + symbol.addressHex),
+                  ),
+                 );
+               }),
+             ),
+        );
+      } else if (node.type === "table") {
+        const tableCandidateIds = flowBuildVariables(flow.flow);
+        const hiddenTableVariables = Array.isArray(config.hiddenVariables) ? config.hiddenVariables : [];
+        const tableImageSymbols = Array.isArray(props.monitor.image?.symbols) ? props.monitor.image.symbols : [];
+        const visibleTableCount = tableCandidateIds.filter((id) => hiddenTableVariables.indexOf(id) < 0).length;
+        fields.push(e("div", { key: "table-visibility-note", className: "d32-flow-hint", "data-table-visibility-mode": "all-by-default" },
+          "默认显示变量组中的全部变量。勾选只控制该监视表是否显示这一行，不影响采样、变量组或其它节点。"));
+        fields.push(e("div", { key: "table-visibility-summary", className: "d32-flow-hint" }, "显示 " + String(visibleTableCount) + " / " + String(tableCandidateIds.length) + " 个变量"));
+        fields.push(
+          tableCandidateIds.length === 0
+            ? e("div", { key: "table-visibility-empty", "data-table-visibility-empty": "1", className: "d32-flow-hint" }, groupVariableIds === null ? "还没有变量组。先添加变量组并勾选变量，或添加变量读取节点；监视表会默认显示这些变量的全部列。" : "变量组尚未勾选变量。请先选中「变量组」节点，在变量清单中勾选要监视的变量。")
+            : e(
+                "div",
+                { key: "table-visibility-list", className: "d32-flow-check-list", role: "group", "aria-label": "监视表显示变量", "data-table-visibility-list": "1" },
+                tableCandidateIds.map((symbolId) => {
+                  const listedSymbol = tableImageSymbols.find((item) => item.id === symbolId);
+                  const shown = hiddenTableVariables.indexOf(symbolId) < 0;
+                  return e(
+                    "label",
+                    { key: symbolId, className: "d32-flow-check-row", title: listedSymbol !== undefined ? listedSymbol.addressHex + " · " + listedSymbol.typeName : symbolId },
+                    e("input", {
+                      type: "checkbox",
+                      checked: shown,
+                      "data-table-variable": symbolId,
+                      onChange: (event) => {
+                        const nextHidden = event.target.checked
+                          ? hiddenTableVariables.filter((id) => id !== symbolId)
+                          : (hiddenTableVariables.indexOf(symbolId) >= 0 ? hiddenTableVariables : hiddenTableVariables.concat([symbolId]));
+                        updateConfig({ hiddenVariables: nextHidden });
+                      },
+                    }),
                     e("span", { className: "d32-flow-var-main" },
-                      e("span", { className: "d32-flow-var-name" }, symbol.name),
-                      e("span", { className: "d32-flow-var-meta" }, symbol.typeName + " · " + symbol.addressHex),
+                      e("span", { className: "d32-flow-var-name" }, listedSymbol !== undefined ? listedSymbol.name : symbolId),
+                      e("span", { className: "d32-flow-var-meta" }, listedSymbol !== undefined ? listedSymbol.typeName + " · " + listedSymbol.addressHex : "当前不在 ELF 变量表"),
                     ),
                   );
                 }),
@@ -4879,6 +6286,27 @@ const FLOW_HEADER_H = 28;
               },
             }),
           ));
+        } else if (node.type === "rbe") {
+          fields.push(e(
+            "label",
+            { key: "rbeDeadband", className: "d32-flow-field" },
+            e("span", null, "死区 Δ（≥ 0）"),
+            e("input", {
+              type: "number",
+              min: "0",
+              step: "any",
+              value: Number.isFinite(Number(config.deadband)) ? String(config.deadband) : "0",
+              onChange: (event) => {
+                const value = Number(event.target.value);
+                updateConfig({ deadband: Number.isFinite(value) ? Math.max(0, value) : 0 });
+              },
+            }),
+          ));
+          fields.push(e(
+            "div",
+            { key: "rbe-note", className: "d32-flow-hint" },
+            "首个有效样本置位 changed；此后仅当 |输入 − 上次有效值| > 死区时更新并置位，其余样本保持上次有效值。",
+          ));
         } else if (node.type === "limit") {
           fields.push(e(
             "label",
@@ -4973,6 +6401,59 @@ const FLOW_HEADER_H = 28;
                 updateConfig({ threshold: Number.isFinite(value) ? value : 0 });
               },
             }),
+          ));
+        } else if (node.type === "timing") {
+          const timingMode = FLOW_TIMING_MODES[config.mode] !== undefined ? config.mode : "delay";
+          fields.push(e(
+            "label",
+            { key: "timingMode", className: "d32-flow-field" },
+            e("span", null, "定时模式"),
+            e(
+              "select",
+              { value: timingMode, onChange: (event) => updateConfig({ mode: event.target.value === "debounce" ? "debounce" : event.target.value === "stretch" ? "stretch" : "delay" }) },
+              Object.keys(FLOW_TIMING_MODES).map((key) => e("option", { key: key, value: key }, FLOW_TIMING_MODES[key])),
+            ),
+          ));
+          fields.push(e(
+            "label",
+            { key: "timingMs", className: "d32-flow-field" },
+            e("span", null, timingMode === "delay" ? "延时时长 (ms)" : timingMode === "debounce" ? "稳定时间 (ms)" : "展宽时间 (ms)"),
+            e("input", {
+              type: "number",
+              min: "0",
+              max: "600000",
+              step: "10",
+              value: Number.isFinite(Number(config.ms)) ? String(config.ms) : (timingMode === "delay" ? "200" : "100"),
+              onChange: (event) => {
+                const value = Number(event.target.value);
+                updateConfig({ ms: Number.isFinite(value) ? Math.min(600000, Math.max(0, Math.round(value))) : (timingMode === "delay" ? 200 : 100) });
+              },
+            }),
+          ));
+          if (timingMode === "delay") {
+            fields.push(e(
+              "label",
+              { key: "timingInitial", className: "d32-flow-field" },
+              e("span", null, "初始值"),
+              e("input", {
+                type: "number",
+                step: "any",
+                value: Number.isFinite(Number(config.initial)) ? String(config.initial) : "0",
+                onChange: (event) => {
+                  const value = Number(event.target.value);
+                  updateConfig({ initial: Number.isFinite(value) ? value : 0 });
+                },
+              }),
+            ));
+          }
+          fields.push(e(
+            "div",
+            { key: "timing-note", className: "d32-flow-hint" },
+            timingMode === "delay"
+              ? "输出 ms 前的输入；最早的一段输出初始值。按样本逻辑时间计算，不随暂停累加。"
+              : timingMode === "debounce"
+                ? "输出首次稳定值；输入改变后需保持至少 ms 才更新，中途回到已接受值会取消候选。"
+                : "输入非 0 时输出真；输入回 0 后继续保持 ms，期间可再次触发延长。",
           ));
         } else if (node.type === "formula") {
           fields.push(e(
@@ -5172,46 +6653,93 @@ const FLOW_HEADER_H = 28;
         e("div", { className: "d32-flow-hint", style: { marginBottom: "8px" } }, "类型：" + (catalog?.label ?? node.type) + " · " + node.id),
         fields,
         e("div", { className: "d32-flow-hint", style: { marginTop: "8px" } }, catalog?.hint ?? ""),
-        e("button", {
-          type: "button",
-          className: "d32-btn",
-          style: Object.assign({}, MONITOR_BUTTON, { marginTop: "10px" }),
-          onClick: () => {
-            flow.removeNode(node.id);
-            flow.setSelected(null);
-          },
-        }, "删除节点"),
+        FLOW_INTERNAL_TYPES.indexOf(node.type) >= 0
+          ? e("div", { className: "d32-flow-hint", style: { marginTop: "10px" } }, "接口边界节点和参数节点由侧栏的模块接口 / 参数管理，避免留下无效引用。")
+          : e("button", {
+              type: "button",
+              className: "d32-btn",
+              style: Object.assign({}, CANVAS_BUTTON, { marginTop: "10px" }),
+              onClick: () => {
+                flow.removeNode(node.id);
+                flow.setSelected(null);
+              },
+            }, "删除节点"),
       );
     }
 
     function FlowSidebar(props) {
       const monitor = props.monitor;
       const flow = props.flow;
-      const rec = props.recording ?? null;
       const channelRuntime = props.channelRuntime ?? null;
       const status = monitor.status ?? null;
       const image = monitor.image ?? null;
       const symbols = image !== null && Array.isArray(image.symbols) ? image.symbols : [];
       const [filter, setFilter] = useState("");
-      const [notice, setNotice] = useState("");
+     const [notice, setNotice] = useState("");
       const [busy, setBusy] = useState(false);
       const [importNotice, setImportNotice] = useState("");
+      const [paletteOpen, setPaletteOpen] = useState(readFlowPaletteOpen);
+      const [paramDraft, setParamDraft] = useState({ name: "", label: "", type: "number", defaultValue: "0" });
+      const [portDraft, setPortDraft] = useState({ direction: "input", name: "", type: "number" });
       const importFileRef = React.useRef(null);
+      const moduleFileRef = React.useRef(null);
+      const editingDefinitionId = typeof flow.editingDefinitionId === "string" ? flow.editingDefinitionId : "";
+      const editingDefinition = editingDefinitionId !== "" ? flowDefinitionById(flow.flow.definitions, editingDefinitionId) : undefined;
       const state = status !== null && typeof status.state === "string" ? status.state : "idle";
       const monitorActive = state !== "idle";
       const channelActive = channelRuntime !== null && channelRuntime.running === true;
       const channelPaused = channelActive && channelRuntime.paused === true;
       const active = monitorActive || channelActive;
+      const monitorRelevant = monitorActive || flowBuildVariables(flow.flow).length > 0;
       const running = state === "running" || (channelActive && !channelPaused);
       const paused = state === "paused" || (channelActive && channelPaused);
+      const togglePaletteGroup = (id) => {
+        setPaletteOpen((previous) => {
+          const next = Object.assign({}, previous, { [id]: previous[id] !== true });
+          try { window.localStorage.setItem(FLOW_PALETTE_OPEN_KEY, JSON.stringify(next)); } catch { /* 存储不可用时仅保留本次会话状态 */ }
+          return next;
+        });
+      };
+      const exportModuleLibrary = () => {
+        const definitions = Array.isArray(flow.flow.definitions) ? flow.flow.definitions : [];
+        if (definitions.length === 0) { setNotice("当前工程还没有可导出的模块定义。"); return; }
+        const pack = { format: "dsh-stm32-modules", version: 1, exportedAt: new Date().toISOString(), definitions: definitions };
+        const blob = new Blob([JSON.stringify(pack, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = "dsh-stm32-modules-" + new Date().toISOString().slice(0, 10) + ".json";
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setNotice("已导出 " + String(definitions.length) + " 个模块定义。");
+      };
+      const importModuleLibrary = async (event) => {
+        const input = event.target;
+        const file = input.files && input.files[0] ? input.files[0] : null;
+        if (file === null) return;
+        try {
+          const parsed = JSON.parse(await file.text());
+          const list = Array.isArray(parsed) ? parsed : (parsed && typeof parsed === "object" && Array.isArray(parsed.definitions) ? parsed.definitions : (parsed && typeof parsed === "object" && parsed.id && Array.isArray(parsed.nodes) ? [parsed] : null));
+          if (list === null) { setNotice("导入失败：文件不是模块库（需要 definitions 数组或单个模块定义）。"); return; }
+          const result = flow.importModuleDefinitions(list);
+          if (result?.ok !== true) { setNotice("导入失败：" + (result?.error || "未知错误")); return; }
+          setNotice("已导入 " + String(result.added) + " 个模块" + (result.skipped > 0 ? "，忽略 " + String(result.skipped) + " 个无效定义" : "") + "。依赖模块需一并包含在文件内。");
+        } catch (error) {
+          setNotice("导入失败：" + (error instanceof Error ? error.message : String(error)));
+        } finally {
+          input.value = "";
+        }
+      };
       const armed = running && status !== null && status.armed === true;
       const timedOut = status !== null && status.trigger !== null && status.trigger !== undefined && status.trigger.timedOut === true;
       const reconnecting = status !== null && status.reconnecting === true;
       const groupNode = flowGroupNode(flow.flow);
       const intervalValue = groupNode === undefined ? monitor.intervalMs : flowIntervalValue(groupNode.config?.intervalMs);
-      const intervalOptions = MONITOR_INTERVAL_OPTIONS.indexOf(intervalValue) >= 0
-        ? MONITOR_INTERVAL_OPTIONS
-        : MONITOR_INTERVAL_OPTIONS.concat([intervalValue]).sort((left, right) => left - right);
+      const intervalOptions = CANVAS_INTERVAL_OPTIONS.indexOf(intervalValue) >= 0
+        ? CANVAS_INTERVAL_OPTIONS
+        : CANVAS_INTERVAL_OPTIONS.concat([intervalValue]).sort((left, right) => left - right);
       const key = String(filter).trim().toLowerCase();
       const visible = symbols.filter((symbol) => {
         if (key === "") return true;
@@ -5219,6 +6747,10 @@ const FLOW_HEADER_H = 28;
       });
       const run = async () => {
         if (busy) return;
+        if (editingDefinitionId !== "") {
+          setNotice("正在编辑模块定义。返回主流程后才能运行采样。");
+          return;
+        }
         const problem = flowValidate(flow.flow, image);
         if (problem !== "") {
           setNotice(problem);
@@ -5228,6 +6760,11 @@ const FLOW_HEADER_H = 28;
         setBusy(true);
         const variables = flowBuildVariables(flow.flow);
         const hasSources = flow.flow.nodes.some((node) => FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0);
+        if (variables.length === 0 && !hasSources && flow.flow.nodes.some((node) => node.type === "inject")) {
+          setNotice("手动注入是本地模拟输入：修改注入值后下游立即更新，无需启动硬件采集。");
+          setBusy(false);
+          return;
+        }
         if (variables.length > 0) {
           await monitor.startWith(variables, flowMonitorConfig(flow.flow));
         }
@@ -5291,13 +6828,19 @@ const FLOW_HEADER_H = 28;
         reader.readAsText(file, "utf-8");
       };
       return e(
-        "div",
-        { className: "d32-flow-side" },
-        e(MonitorConflictBanner, { flow: flow }),
+       "div",
+       { className: "d32-flow-side" },
+       e(CanvasConflictBanner, { flow: flow }),
+       editingDefinitionId !== ""
+         ? e("div", { className: "d32-canvas-notice", "data-module-editor": "1", style: { marginBottom: "8px" } },
+             "正在编辑模块「" + String(flow.editingDefinitionName || editingDefinitionId) + "」。这里只允许运算、逻辑、时间处理节点；改动会自动保存并更新所有引用该定义的实例。",
+             e("button", { type: "button", className: "d32-btn", style: Object.assign({}, CANVAS_BUTTON, { marginLeft: "6px" }), onClick: flow.endEditDefinition }, "返回主流程"),
+           )
+         : null,
         e(
           "div",
-          { className: "d32-monitor-side-row" },
-          e("span", { className: "d32-monitor-side-label" }, "视图"),
+          { className: "d32-canvas-side-row" },
+          e("span", { className: "d32-canvas-side-label" }, "视图"),
           e("select", {
             className: "d32-wave-select",
             title: "画布视图",
@@ -5311,16 +6854,16 @@ const FLOW_HEADER_H = 28;
         ),
         e(
           "div",
-          { className: "d32-monitor-side-row" },
-          e("span", { className: "d32-monitor-status" },
-            e("span", { className: "d32-monitor-dot", "data-on": running ? "1" : "0", "data-paused": paused ? "1" : "0" }),
+          { className: "d32-canvas-side-row" },
+          e("span", { className: "d32-canvas-status" },
+            e("span", { className: "d32-canvas-dot", "data-on": running ? "1" : "0", "data-paused": paused ? "1" : "0" }),
             running ? (reconnecting ? "重连中" : armed ? "等待触发" : (channelActive && !monitorActive ? "运行中（通道）" : "运行中")) : paused ? "已暂停" : timedOut ? "触发超时" : "未开始",
           ),
           e("span", { style: { flex: "1 1 auto" } }),
           e("button", {
             type: "button",
             className: "d32-btn",
-            style: MONITOR_BUTTON,
+            style: CANVAS_BUTTON,
             disabled: monitor.loading,
             title: "重新读取当前 ELF 的变量表",
             onClick: monitor.refreshSymbols,
@@ -5328,13 +6871,13 @@ const FLOW_HEADER_H = 28;
         ),
         e(
           "div",
-          { className: "d32-monitor-side-row" },
-          e("span", { className: "d32-monitor-side-label" }, "采样间隔"),
+          { className: "d32-canvas-side-row" },
+          e("span", { className: "d32-canvas-side-label" }, "采样间隔"),
           e("select", {
             className: "d32-wave-select",
             value: String(intervalValue),
             disabled: active,
-            title: active ? "停止采集后可修改采样间隔" : "服务端批量读一次内存的周期",
+            title: active ? "采集未运行时才可修改采样间隔" : "服务端批量读一次内存的周期",
             onChange: (event) => {
               const next = Number(event.target.value);
               if (groupNode !== undefined) flow.updateConfig(groupNode.id, { intervalMs: next });
@@ -5344,18 +6887,19 @@ const FLOW_HEADER_H = 28;
         ),
         e(
           "div",
-          { className: "d32-monitor-side-row" },
+          { className: "d32-canvas-side-row" },
           active
             ? e("button", {
                 type: "button",
                 className: "d32-btn",
-                style: MONITOR_BUTTON,
+                style: CANVAS_BUTTON,
                 disabled: monitor.readOnly === true && monitorActive,
                 title: monitor.readOnly === true ? "另一个会话正在控制探针，当前为只读查看" : "",
                 onClick: () => {
                   if (state === "running" || state === "paused") {
                     void (state === "running" ? monitor.pause() : monitor.resume());
-                  } else if (channelRuntime !== null) {
+                  }
+                  if (channelRuntime !== null && channelRuntime.running === true) {
                     if (channelRuntime.paused === true) channelRuntime.resume();
                     else channelRuntime.pause();
                   }
@@ -5364,176 +6908,54 @@ const FLOW_HEADER_H = 28;
             : e("button", {
                 type: "button",
                 className: "d32-btn",
-                style: MONITOR_BUTTON,
-                disabled: busy || monitor.loading || flow.flow.nodes.length === 0 || monitor.readOnly === true,
-                title: monitor.readOnly === true ? "另一个会话正在控制探针，当前为只读查看" : "",
+                style: CANVAS_BUTTON,
+                disabled: busy || monitor.loading || flow.flow.nodes.length === 0 || monitor.readOnly === true || editingDefinitionId !== "",
+                title: editingDefinitionId !== "" ? "返回主流程后才能运行采样" : (monitor.readOnly === true ? "另一个会话正在控制探针，当前为只读查看" : ""),
                 onClick: () => void run(),
               }, busy ? "启动中…" : "运行流程"),
           e("button", {
             type: "button",
             className: "d32-btn",
-            style: MONITOR_BUTTON,
-            disabled: !active || monitor.readOnly === true,
+            style: CANVAS_BUTTON,
+            disabled: (monitor.samples.length === 0 && !channelActive) || monitor.readOnly === true || editingDefinitionId !== "",
             onClick: () => {
-              if (monitorActive) void monitor.stop();
-              if (channelRuntime !== null && channelRuntime.running === true) channelRuntime.stop();
-            },
-          }, "停止"),
-          e("button", {
-            type: "button",
-            className: "d32-btn",
-            style: MONITOR_BUTTON,
-            disabled: (monitor.samples.length === 0 && !channelActive) || monitor.readOnly === true,
-            onClick: () => {
-              if (monitorActive) void monitor.clear();
+              /* 停止/读取失败后 Monitor 回到 idle，但服务端仍保留最后一批样本，不能只在运行时才清。 */
+              if (monitorActive || monitor.samples.length > 0) void monitor.clear();
               if (channelRuntime !== null) channelRuntime.clear();
+              if (channelRuntime !== null && channelRuntime.running === true) {
+                setNotice(channelRuntime.paused === true ? "已清空通道采样；继续后只显示新收到的样本" : "已清空通道采样，接下来只显示新收到的样本");
+              }
             },
           }, "清空采样"),
         ),
         monitor.error === "" && notice === ""
           ? null
-          : e("div", { className: monitor.error !== "" ? "d32-monitor-error" : "d32-monitor-notice" }, monitor.error !== "" ? monitor.error : notice),
+          : e("div", { className: monitor.error !== "" ? "d32-canvas-error" : "d32-canvas-notice" }, monitor.error !== "" ? monitor.error : notice),
         monitor.readOnly === true
-          ? e("div", { className: "d32-monitor-note", style: { color: "var(--d32-warn)" }, title: "同一个探针只允许一个控制会话；其它会话可查看采样与流程" }, "只读查看 · 另一个会话正在控制探针")
+          ? e("div", { className: "d32-canvas-note", style: { color: "var(--d32-warn)" }, title: "同一个探针只允许一个控制会话；其它会话可查看采样与流程" }, "只读查看 · 另一个会话正在控制探针")
           : null,
-        monitor.status !== null && typeof monitor.status.note === "string" && monitor.status.note !== ""
-          ? e("div", { className: "d32-monitor-note", title: monitor.status.note }, monitor.status.note)
+        monitor.status !== null && typeof monitor.status.note === "string" && monitor.status.note !== "" && monitorRelevant
+          ? e("div", { className: "d32-canvas-note", title: monitor.status.note }, monitor.status.note)
           : null,
-        monitor.status !== null && typeof monitor.status.errorAdvice === "string" && monitor.status.errorAdvice !== ""
-          ? e("div", { className: "d32-monitor-note", style: { color: "var(--d32-err)" } }, "建议：" + monitor.status.errorAdvice)
+        monitorRelevant && monitor.status !== null && typeof monitor.status.errorAdvice === "string" && monitor.status.errorAdvice !== ""
+          ? e("div", { className: "d32-canvas-note", style: { color: "var(--d32-err)" } }, "建议：" + monitor.status.errorAdvice)
           : null,
-        rec === null
-          ? null
-          : e(
-              React.Fragment,
-              null,
-              e("div", { className: "d32-flow-section-title" }, "记录与回放"),
-              e(
-                "div",
-                { className: "d32-monitor-side-row", style: { gap: "4px" } },
-                e("button", {
-                  type: "button",
-                  className: "d32-btn",
-                  style: MONITOR_BUTTON,
-                  disabled: (!active && rec.status?.active !== true) || monitor.readOnly === true,
-                  title: rec.status?.active === true ? "停止把采样写入本地记录文件" : "把接下来的采样写入本地 JSONL 记录文件",
-                  onClick: () => void (rec.status?.active === true ? rec.stop() : rec.start()),
-                }, rec.status?.active === true ? "停止记录" : "开始记录"),
-                e("button", {
-                  type: "button",
-                  className: "d32-btn",
-                  style: MONITOR_BUTTON,
-                  title: "重新读取当前工程的记录文件列表",
-                  onClick: () => void rec.refresh(),
-                }, "刷新记录"),
-              ),
-              rec.status?.active === true
-                ? e("div", { className: "d32-monitor-note" },
-                    "记录中：" + String(rec.status.file || "…") + " · " + String(rec.status.samples) + " 条 · " + String(rec.status.bytes) + " B")
-                : null,
-              typeof rec.error === "string" && rec.error !== ""
-                ? e("div", { className: "d32-monitor-error" }, rec.error)
-                : null,
-              rec.files.length === 0
-                ? e("div", { className: "d32-monitor-note" }, "暂无记录。运行画布后点「开始记录」。")
-                : e(
-                    "div",
-                    { className: "d32-monitor-list", style: { maxHeight: "120px" }, role: "list", "aria-label": "画布历史记录" },
-                    rec.files.slice().reverse().slice(0, 10).map((item) => e(
-                      "div",
-                      { key: item.name, className: "d32-flow-var" },
-                      e("span", { className: "d32-flow-var-main" },
-                        e("span", { className: "d32-flow-var-name" }, item.name),
-                        e("span", { className: "d32-flow-var-meta" }, String(item.samples) + " 条 · " + String(Math.max(1, Math.round(item.bytes / 1024))) + " KB"),
-                      ),
-                      e("button", {
-                        type: "button",
-                        className: "d32-flow-var-add",
-                        title: "回放这条记录",
-                        "aria-label": "回放记录 " + item.name,
-                        onClick: () => void rec.load(item.name),
-                      }, icon("play", { style: { fontSize: "12px", lineHeight: 1 } })),
-                    )),
-                  ),
-              rec.replay === null
-                ? null
-                : e(
-                    React.Fragment,
-                    null,
-                    e("div", { className: "d32-monitor-note", title: rec.replay.file },
-                      "回放：" + String(rec.replay.file) + " · " + String(rec.replay.cursor) + "/" + String(rec.replay.data.samples.length) + " 条"),
-                    e(
-                      "div",
-                      { className: "d32-monitor-side-row", style: { gap: "4px" } },
-                      e("input", {
-                        type: "range",
-                        min: "1",
-                        max: String(Math.max(1, rec.replay.data.samples.length)),
-                        value: String(Math.max(1, Math.min(rec.replay.cursor, Math.max(1, rec.replay.data.samples.length)))),
-                        onChange: (event) => rec.setCursor(Number(event.target.value)),
-                        style: { flex: "1 1 auto" },
-                      }),
-                    ),
-                    e(
-                      "div",
-                      { className: "d32-monitor-side-row", style: { gap: "4px" } },
-                      e("button", {
-                        type: "button",
-                        className: "d32-btn",
-                        style: MONITOR_BUTTON,
-                        disabled: rec.replay.data.samples.length === 0,
-                        onClick: rec.togglePlay,
-                      }, rec.replay.playing === true ? "暂停" : "播放"),
-                      e("button", {
-                        type: "button",
-                        className: "d32-btn",
-                        style: MONITOR_BUTTON,
-                        onClick: () => rec.setCursor(Math.max(0, rec.replay.cursor - 1)),
-                      }, "上一帧"),
-                      e("button", {
-                        type: "button",
-                        className: "d32-btn",
-                        style: MONITOR_BUTTON,
-                        onClick: () => rec.setCursor(Math.min(rec.replay.data.samples.length, rec.replay.cursor + 1)),
-                      }, "下一帧"),
-                      e("button", {
-                        type: "button",
-                        className: "d32-btn",
-                        style: MONITOR_BUTTON,
-                        onClick: rec.exit,
-                      }, "停止回放"),
-                    ),
-                    e(
-                      "div",
-                      { className: "d32-monitor-side-row", style: { gap: "4px" } },
-                      e("button", {
-                        type: "button",
-                        className: "d32-btn",
-                        style: MONITOR_BUTTON,
-                        onClick: rec.exportCsv,
-                      }, "导出 CSV"),
-                      e("button", {
-                        type: "button",
-                        className: "d32-btn",
-                        style: MONITOR_BUTTON,
-                        onClick: rec.exportJson,
-                      }, "导出 JSON"),
-                    ),
-                  ),
-            ),
         e("div", { className: "d32-flow-section-title" }, "配置"),
         e(
           "div",
           { className: "d32-flow-palette" },
           FLOW_CONFIG_TYPES.map((type) => {
             const item = FLOW_CATALOG[type];
+            const exists = flow.flow.nodes.some((node) => node.type === type);
+            const blocked = exists || editingDefinitionId !== "";
             return e(
               "button",
               {
                 key: type,
                 type: "button",
-                title: item.hint,
-                draggable: true,
+                title: editingDefinitionId !== "" ? "模块内部不能添加硬件与采集配置节点" : exists ? item.label + "已存在（每类配置节点只能有一个）" : item.hint,
+                disabled: blocked,
+                draggable: !blocked,
                 onDragStart: (event) => {
                   try {
                     event.dataTransfer.setData("application/x-dsh-flow-type", type);
@@ -5541,7 +6963,7 @@ const FLOW_HEADER_H = 28;
                     event.dataTransfer.effectAllowed = "copy";
                   } catch { /* 忽略 */ }
                 },
-                onClick: () => flow.addNode(type),
+                onClick: () => { if (!blocked) flow.addNode(type); },
               },
               icon(item.icon, { style: { fontSize: "13px" } }),
               e("span", null, item.label),
@@ -5551,52 +6973,181 @@ const FLOW_HEADER_H = 28;
         e("div", { className: "d32-flow-section-title" }, "节点库"),
         e(
           "div",
-          { className: "d32-flow-palette" },
-          FLOW_PALETTE_ORDER.map((type) => {
-            const item = FLOW_CATALOG[type];
+          { className: "d32-flow-palette-tree", role: "tree", "aria-label": "节点库分类" },
+          FLOW_PALETTE_GROUPS.map((sourceGroup) => {
+            const group = { id: sourceGroup.id, label: sourceGroup.label, types: editingDefinitionId === "" ? sourceGroup.types : sourceGroup.types.filter((type) => FLOW_DEFINITION_TYPES.indexOf(type) >= 0) };
+            if (group.types.length === 0) return null;
+            const open = paletteOpen[group.id] !== false;
             return e(
-              "button",
+              "div",
               {
-                key: type,
-                type: "button",
-                title: item.hint,
-                draggable: true,
-                onDragStart: (event) => {
-                  try {
-                    event.dataTransfer.setData("application/x-dsh-flow-type", type);
-                    event.dataTransfer.setData("text/plain", type);
-                    event.dataTransfer.effectAllowed = "copy";
-                  } catch { /* 忽略 */ }
-                },
-                onClick: () => flow.addNode(type),
+                key: group.id,
+                className: "d32-flow-palette-group",
+                "data-group": group.id,
+                "data-open": open ? "1" : "0",
               },
-              icon(item.icon, { style: { fontSize: "13px" } }),
-              e("span", null, item.label),
+              e("button", {
+                type: "button",
+                className: "d32-flow-palette-group-head",
+                role: "treeitem",
+                "aria-expanded": open,
+                "aria-controls": "d32-flow-palette-group-" + group.id,
+                title: (open ? "折叠" : "展开") + group.label,
+                onClick: () => togglePaletteGroup(group.id),
+              },
+                icon(open ? "chevron-down" : "chevron-right", { style: { fontSize: "13px" } }),
+                e("span", { className: "d32-flow-palette-group-label" }, group.label),
+                e("span", { className: "d32-flow-palette-group-count" }, String(group.types.length)),
+              ),
+              open
+                ? e("div", {
+                    id: "d32-flow-palette-group-" + group.id,
+                    className: "d32-flow-palette",
+                    role: "group",
+                    "aria-label": group.label,
+                  }, group.types.map((type) => {
+                    const item = FLOW_CATALOG[type];
+                    return e(
+                      "button",
+                      {
+                        key: type,
+                        type: "button",
+                        title: item.hint,
+                        draggable: true,
+                        onDragStart: (event) => {
+                          try {
+                            event.dataTransfer.setData("application/x-dsh-flow-type", type);
+                            event.dataTransfer.setData("text/plain", type);
+                            event.dataTransfer.effectAllowed = "copy";
+                          } catch { /* 忽略 */ }
+                        },
+                        onClick: () => flow.addNode(type),
+                      },
+                      icon(item.icon, { style: { fontSize: "13px" } }),
+                      e("span", null, item.label),
+                    );
+                  }))
+                : null,
             );
           }),
         ),
-        e("div", { className: "d32-flow-section-title" }, "示例流程"),
+        editingDefinitionId !== "" && editingDefinition !== undefined
+          ? e(
+              React.Fragment,
+              null,
+              e(
+                "div",
+                { "data-module-param-panel": "1" },
+                e("div", { className: "d32-flow-section-title" }, "模块接口"),
+                ["input", "output"].map((direction) => {
+                  const isOutput = direction === "output";
+                  const ports = isOutput ? editingDefinition.outputs : editingDefinition.inputs;
+                  return e(
+                    "div",
+                    { key: "ports-" + direction, "data-module-ports": direction, style: { marginBottom: "6px" } },
+                    e("div", { className: "d32-flow-hint", style: { fontWeight: 600 } }, isOutput ? "输出端口" : "输入端口"),
+                    ports.length === 0
+                      ? e("div", { className: "d32-flow-hint" }, isOutput ? "暂无输出端口" : "暂无输入端口，实例只有一个输出")
+                      : ports.map((port) => e(
+                          "div",
+                          { key: port.id, "data-module-port": direction + ":" + port.id, className: "d32-canvas-side-row", style: { justifyContent: "space-between", gap: "4px", marginBottom: "2px" } },
+                          e("span", { style: { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "12px" } }, port.name + " · " + port.id + " · " + port.type),
+                          e("button", { type: "button", className: "d32-btn", style: Object.assign({}, CANVAS_BUTTON, { padding: "0 6px" }), title: isOutput && ports.length <= 1 ? "至少保留一个输出端口" : "断开引用此端口的连线后才能删除", onClick: () => { if (!window.confirm("删除" + (isOutput ? "输出" : "输入") + "端口「" + port.name + "」？内部边界节点会一起移除。")) return; const result = flow.removeModulePort(editingDefinitionId, direction, port.id); if (result?.ok !== true) { setNotice(result?.error || "删除端口失败"); return; } setNotice("已删除端口 " + port.name + "。"); } }, "删除"),
+                        )),
+                  );
+                }),
+                e(
+                  "div",
+                  { className: "d32-flow-palette", style: { marginTop: "4px", gap: "4px" }, "data-module-port-form": "1" },
+                  e("select", { value: portDraft.direction, "aria-label": "端口方向", onChange: (event) => setPortDraft(Object.assign({}, portDraft, { direction: event.target.value })) }, e("option", { value: "input" }, "新增输入"), e("option", { value: "output" }, "新增输出")),
+                  e("input", { type: "text", value: portDraft.name, placeholder: "端口显示名，如 温度输入", "aria-label": "模块端口显示名称", onChange: (event) => setPortDraft(Object.assign({}, portDraft, { name: event.target.value })) }),
+                  e("select", { value: portDraft.type, "aria-label": "模块端口类型", onChange: (event) => setPortDraft(Object.assign({}, portDraft, { type: event.target.value })) }, e("option", { value: "any" }, "任意类型"), e("option", { value: "number" }, "数字"), e("option", { value: "boolean" }, "布尔"), e("option", { value: "string" }, "文本")),
+                  e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, onClick: () => {
+                    const result = flow.addModulePort(editingDefinitionId, portDraft.direction, portDraft.name, portDraft.type);
+                    if (result?.ok !== true) { setNotice(result?.error || "添加端口失败"); return; }
+                    setNotice("已添加" + (portDraft.direction === "output" ? "输出" : "输入") + "端口 " + result.port.name + "。把新边界节点接入内部节点后再返回主流程。");
+                    setPortDraft(Object.assign({}, portDraft, { name: "" }));
+                  } }, "添加端口"),
+                ),
+                e("div", { className: "d32-flow-section-title" }, "模块参数"),
+                editingDefinition.params.length === 0
+                  ? e("div", { className: "d32-flow-hint" }, "还没有参数。参数节点可接入比较、运算或限幅节点，实例可为每个副本绑定不同的值。")
+                  : editingDefinition.params.map((param) => e("div", { key: param.name, "data-module-param": param.name, className: "d32-canvas-side-row", style: { justifyContent: "space-between", gap: "4px", marginBottom: "2px" } },
+                      e("span", { style: { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "12px" } }, param.label + " · " + param.name + " · " + param.type + " · 默认 " + String(param.default)),
+                      e("button", { type: "button", className: "d32-btn", style: Object.assign({}, CANVAS_BUTTON, { padding: "0 6px" }), onClick: () => { if (!window.confirm("删除参数「" + param.label + "」？参数节点、相关内部连线和各实例上保存的该参数都会清理。")) return; const result = flow.removeModuleParam(editingDefinitionId, param.name); if (result?.ok !== true) { setNotice(result?.error || "删除参数失败"); return; } setNotice("已删除参数 " + param.name + "。"); } }, "删除"),
+                    )),
+                e("div", { className: "d32-flow-palette", style: { marginTop: "6px", gap: "4px" }, "data-module-param-form": "1" },
+                  e("input", { type: "text", value: paramDraft.name, placeholder: "参数名，如 limit", "aria-label": "模块参数名", onChange: (event) => setParamDraft(Object.assign({}, paramDraft, { name: event.target.value })) }),
+                  e("input", { type: "text", value: paramDraft.label, placeholder: "显示名称，如 告警上限", "aria-label": "模块参数显示名称", onChange: (event) => setParamDraft(Object.assign({}, paramDraft, { label: event.target.value })) }),
+                  e("select", { value: paramDraft.type, "aria-label": "模块参数类型", onChange: (event) => setParamDraft(Object.assign({}, paramDraft, { type: event.target.value, defaultValue: event.target.value === "boolean" ? "false" : event.target.value === "number" ? "0" : "" })) },
+                    e("option", { value: "number" }, "数字"), e("option", { value: "boolean" }, "布尔"), e("option", { value: "string" }, "文本")),
+                  paramDraft.type === "boolean"
+                    ? e("select", { value: paramDraft.defaultValue, "aria-label": "模块参数默认值", onChange: (event) => setParamDraft(Object.assign({}, paramDraft, { defaultValue: event.target.value })) }, e("option", { value: "false" }, "默认 假"), e("option", { value: "true" }, "默认 真"))
+                    : e("input", { type: paramDraft.type === "number" ? "number" : "text", step: "any", value: paramDraft.defaultValue, placeholder: "默认值", "aria-label": "模块参数默认值", onChange: (event) => setParamDraft(Object.assign({}, paramDraft, { defaultValue: event.target.value })) }),
+                  e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, onClick: () => {
+                    const result = flow.addModuleParam(editingDefinitionId, paramDraft.name, paramDraft.label, paramDraft.type, paramDraft.defaultValue);
+                    if (result?.ok !== true) { setNotice(result?.error || "添加参数失败"); return; }
+                    setNotice("已添加参数 " + paramDraft.name + "。把新参数节点接到内部运算节点，再返回主流程设置实例值。");
+                    setParamDraft({ name: "", label: "", type: "number", defaultValue: "0" });
+                  } }, "添加参数"),
+                ),
+                notice === "" ? null : e("div", { "data-module-notice": "1", role: "status", className: "d32-flow-hint", style: { marginTop: "6px", whiteSpace: "pre-wrap" } }, notice),
+              ),
+              e(
+                "div",
+                { "data-module-library-editor": "1", style: { marginTop: "10px" } },
+                e("div", { className: "d32-flow-section-title" }, "插入已有模块"),
+                (Array.isArray(flow.flow.definitions) ? flow.flow.definitions : []).map((definition) => e("div", { key: "nested-" + definition.id, className: "d32-canvas-side-row", style: { justifyContent: "space-between", gap: "4px", marginBottom: "4px" } },
+                  e("span", { style: { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "12px" } }, definition.name),
+                  (() => {
+                    const wouldCycle = flowModuleWouldCycle(flow.flow.definitions, editingDefinitionId, definition.id);
+                    return e("button", { type: "button", className: "d32-btn", style: Object.assign({}, CANVAS_BUTTON, { padding: "0 6px" }), disabled: wouldCycle, title: definition.id === editingDefinitionId ? "不能把模块插入自身" : wouldCycle ? "该模块已经直接或间接依赖当前模块，插入会形成循环引用" : "在模块内部插入另一个可复用模块", onClick: () => { if (wouldCycle) return; const id = flow.addNode("subflow", { definitionId: definition.id, label: definition.name }); if (id !== "") setNotice("已插入内部子流程：" + definition.name + "。连接它的端口后即可复用。"); } }, "插入");
+                  })(),
+                )),
+                e("div", { className: "d32-flow-hint" }, "模块内部可继续插入其它模块形成多层嵌套；最多 8 层。可先导出种子模块，再由其它工程导入。"),
+              ),
+            )
+          : e(
+              React.Fragment,
+              null,
+              e("div", { key: "module-title", className: "d32-flow-section-title" }, "可复用模块"),
+              (Array.isArray(flow.flow.definitions) ? flow.flow.definitions : []).length === 0
+                ? e("div", { key: "module-empty", className: "d32-flow-hint" }, "在画布框选运算/逻辑节点并接到选区外，再点画布工具栏「存为模块」即可复用。")
+                : (Array.isArray(flow.flow.definitions) ? flow.flow.definitions : []).map((definition) => e("div", { key: definition.id, className: "d32-canvas-side-row", "data-module-definition": definition.id, style: { justifyContent: "space-between", gap: "4px", marginBottom: "4px" } },
+                    e("span", { title: definition.description || definition.id, style: { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "12px" } }, definition.name),
+                    e("button", { type: "button", className: "d32-btn", style: Object.assign({}, CANVAS_BUTTON, { padding: "0 6px" }), title: "在主画布插入一个独立状态的子流程实例", onClick: () => { const id = flow.addNode("subflow", { definitionId: definition.id, label: definition.name }); if (id !== "") setNotice("已插入子流程：" + definition.name); } }, "插入"),
+                    e("button", { type: "button", className: "d32-btn", style: Object.assign({}, CANVAS_BUTTON, { padding: "0 6px" }), title: active ? "先停止当前运行再编辑模块内部" : "进入模块画布编辑内部", onClick: () => { if (active) { setNotice("先停止当前运行，再编辑模块内部。"); return; } if (flow.beginEditDefinition(definition.id)) setNotice(""); } }, "编辑"),
+                    e("button", { type: "button", className: "d32-btn", style: Object.assign({}, CANVAS_BUTTON, { padding: "0 6px" }), title: "删除未被实例引用的模块定义", onClick: () => { if (!window.confirm("删除模块「" + definition.name + "」的定义？已插入的实例会阻止删除。")) return; const result = flow.removeDefinition(definition.id); if (result?.ok !== true) setNotice(result?.error || "删除失败"); } }, "删除"),
+                  )),
+              e("div", { className: "d32-canvas-side-row", style: { gap: "4px", marginTop: "4px" } },
+                e("button", { type: "button", className: "d32-btn", style: Object.assign({}, CANVAS_BUTTON, { padding: "1px 6px" }), title: "导出全部可复用模块及其嵌套依赖为本工程独立 JSON 库文件", onClick: exportModuleLibrary }, "导出模块库"),
+                e("button", { type: "button", className: "d32-btn", style: Object.assign({}, CANVAS_BUTTON, { padding: "1px 6px" }), title: "从其它工程导出的模块库 JSON 导入，冲突 ID 会被拒绝", onClick: () => { if (moduleFileRef.current !== null) moduleFileRef.current.click(); } }, "导入模块库"),
+                e("input", { type: "file", accept: ".json,application/json", style: { display: "none" }, ref: moduleFileRef, onChange: importModuleLibrary }),
+              ),
+              notice === "" ? null : e("div", { "data-module-notice": "1", role: "status", className: "d32-flow-hint", style: { marginTop: "6px", whiteSpace: "pre-wrap" } }, notice),
+            ),
+        editingDefinitionId !== "" ? null : e("div", { className: "d32-flow-section-title" }, "示例流程"),
         e(
           "div",
-          { className: "d32-monitor-side-row", style: { gap: "4px" } },
-          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "变量读取 → 实时曲线", onClick: () => applyExample("curve") }, "变量 → 曲线"),
-          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "变量与常量比较 → 数值显示", onClick: () => applyExample("threshold") }, "阈值判断"),
-          e("button", { type: "button", className: "d32-btn", style: MONITOR_BUTTON, title: "变量乘常量 → 数值显示", onClick: () => applyExample("scale") }, "线性缩放"),
+          { className: "d32-canvas-side-row", style: { gap: "4px" } },
+          e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, title: "变量读取 → 实时曲线", onClick: () => applyExample("curve") }, "变量 → 曲线"),
+          e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, title: "变量与常量比较 → 数值显示", onClick: () => applyExample("threshold") }, "阈值判断"),
+          e("button", { type: "button", className: "d32-btn", style: CANVAS_BUTTON, title: "变量乘常量 → 数值显示", onClick: () => applyExample("scale") }, "线性缩放"),
         ),
         e("div", { className: "d32-flow-section-title", style: { display: "flex", alignItems: "center", gap: "6px" } },
           "变量",
-          e("button", { type: "button", className: "d32-btn", style: Object.assign({}, MONITOR_BUTTON, { padding: "1px 5px", fontSize: "10px" }), title: "导入 exe-config / JSON / CSV 变量名清单并写入变量组", onClick: () => { if (importFileRef.current !== null) importFileRef.current.click(); } }, "导入清单"),
+          e("button", { type: "button", className: "d32-btn", style: Object.assign({}, CANVAS_BUTTON, { padding: "1px 5px", fontSize: "10px" }), title: "导入 exe-config / JSON / CSV 变量名清单并写入变量组", onClick: () => { if (importFileRef.current !== null) importFileRef.current.click(); } }, "导入清单"),
           e("input", { type: "file", accept: ".json,.csv,.txt,.exe-config,application/json,text/csv", style: { display: "none" }, ref: importFileRef, onChange: importVariableList }),
         ),
         importNotice === "" ? null : e("div", { className: "d32-flow-hint" }, importNotice),
         image === null
-          ? e("div", { className: "d32-monitor-note" }, monitor.loading ? "正在解析 ELF 变量表…" : "先编译出 .elf，再刷新变量。")
+          ? e("div", { className: monitor.error !== "" ? "d32-canvas-error" : "d32-canvas-note" }, monitor.loading ? "正在解析 ELF 变量表…" : monitor.error !== "" ? "ELF 变量表加载失败：" + monitor.error : "未找到可用的 ELF 变量表。请先编译工程并确认 ELF 配置，再点「刷新变量」。")
           : e(
               React.Fragment,
               null,
               e(
                 "div",
-                { className: "d32-monitor-side-row", style: { gap: "6px" } },
+                { className: "d32-canvas-side-row", style: { gap: "6px" } },
                 e("input", {
                   type: "search",
                   className: "d32-flow-search",
@@ -5607,14 +7158,14 @@ const FLOW_HEADER_H = 28;
               ),
               e(
                 "div",
-                { className: "d32-monitor-side-row" },
-                e("span", { className: "d32-monitor-side-label" }, String(symbols.length) + " 个变量 · " + String(symbols.filter((symbol) => symbol.selectable === true).length) + " 个可加入流程"),
+                { className: "d32-canvas-side-row" },
+                e("span", { className: "d32-canvas-side-label" }, String(symbols.length) + " 个变量 · " + String(symbols.filter((symbol) => symbol.selectable === true).length) + " 个可加入流程"),
               ),
               visible.length === 0
-                ? e("div", { className: "d32-monitor-note" }, "没有匹配的变量。")
+                ? e("div", { className: "d32-canvas-note" }, "没有匹配的变量。")
                 : e(
                     "div",
-                    { className: "d32-monitor-list d32-monitor-var-scroll", role: "group", "aria-label": "变量列表" },
+                    { className: "d32-canvas-list d32-canvas-var-scroll", role: "group", "aria-label": "变量列表" },
                     visible.map((symbol) => e(
                       "div",
                       {
