@@ -32,19 +32,29 @@ user's cache with its upstream notices. The files below remain in the package:
    plugin.
 
 --------------------------------------------------------------------------
-Derived factual data and project templates
+Runtime-derived factual data (not redistributed)
 --------------------------------------------------------------------------
 
-The derived device facts (device/<family>/chips.json), condensed F1 SVD facts
-(device/f1/svd/*.json), .ioc templates (ioc/) and generated tables under
-lib/data/ are extracted with the scripts under scripts/assets/ from locally
-installed CubeMX databases, public reference manuals and ST SVD files. The
-npm package ships only assets/manifest.json (paths, byte counts and sha256).
-The derived data and .ioc templates are distributed from the companion public
-repository https://github.com/JingYu-er/dsh-stm32-assets and downloaded on
-demand into the user's cache. Raw CMSIS headers, startup assembly files, raw
-SVD XML and generated linker scripts are not redistributed in the npm package
-or that derived-data repository.
+The npm package publishes no chip-fact, SVD or .ioc snapshots and does not use
+a companion asset repository. On first use of a family, lib/engine/data-assets
+derives device facts in the user's cache from:
+
+- STMicroelectronics/STM32_open_pin_data (ST official; BSD-3-Clause), MCU XML;
+- STMicroelectronics/cmsis-device-<family> (ST official; Apache-2.0 and the
+  notices in each upstream directory), file listings, startup/header names
+  and F1 linker scripts.
+
+F1 condensed SVD tables are generated in the user cache from the raw ST SVD
+files in cmsis-svd/cmsis-svd-data (upstream community data repository).
+When a non-F1 HAL project is created, the locally installed official
+STM32CubeMX generates the minimal .ioc template on the user's machine.
+Source URLs, revisions, file sha256, generation time and license labels are
+recorded in the local cache index. Raw XML, CMSIS sources, SVD XML and
+generated linker scripts are not redistributed in this npm package.
+
+The precomputed lookup tables under lib/data/ remain part of the plugin code;
+the historical assets snapshot under test/fixtures is test-only material and
+is excluded from the published package.
 
 --------------------------------------------------------------------------
 Interoperating software (not redistributed)

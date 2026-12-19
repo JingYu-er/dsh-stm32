@@ -44,6 +44,9 @@ try {
     "lib/index.js",
     "lib/client.js",
     "lib/engine/register-template.js",
+    "lib/engine/data-assets.js",
+    "lib/engine/derive-device-facts.js",
+    "lib/engine/ioc-template.js",
     "lib/engine/flash.js",
     "lib/engine/doctor.js",
     "templates/register/CMakeLists.txt",
@@ -57,14 +60,12 @@ try {
     "templates/scaffold/demo.ioc",
     "templates/scaffold/openocd.cfg",
     "cordis.patch.yml",
-    "assets/manifest.json",
+    "scripts/assets/svd-f1.mjs",
   ];
   for (const rel of mustHave) {
     say(existsSync(join(pkgRoot, rel)), "包内文件存在：" + rel);
   }
-  for (const rel of ["assets/device", "assets/ioc", "assets/ld", "assets/startup", "assets/headers", "assets/templates"]) {
-    say(!existsSync(join(pkgRoot, rel)), "包内不内置可下载资产：" + rel + " 不存在");
-  }
+  say(!existsSync(join(pkgRoot, "assets")), "包内不发布任何派生资产快照：assets/ 不存在");
   // client 源与构建产物等价（copy-client 是原样复制）
   const clientSrc = readFileSync(join(root, "client", "client.js"));
   const clientLib = readFileSync(join(pkgRoot, "lib", "client.js"));
@@ -109,13 +110,21 @@ try {
     hashes[key] = createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex");
   }
   const dataAssetRequests = [];
+  const smokeMcu = '<Mcu DBVersion="V3.0" Family="STM32F1" Package="LQFP48" RefName="STM32F103C(8-B)Tx"><Core>Arm Cortex-M3</Core><Ram>20</Ram><Flash>64</Flash><Flash>128</Flash></Mcu>';
+  const smokeLd = "MEMORY\n{\n  FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 128K\n  RAM (xrw) : ORIGIN = 0x20000000, LENGTH = 20K\n}\n";
   const fakeFetch = async (url) => {
     const address = String(url);
     dataAssetRequests.push(address);
-    // 包内只带目录清单；真实的事实文件由远端按需取。测试用仓库里的同字节夹具应答。
-    if (address.includes("/device/f1/chips.json")) {
-      return new Response(readFileSync(join(root, "assets", "device", "f1", "chips.json")), { status: 200 });
+    // 官方上游假响应：包内没有派生快照，解包产物仍须能自己下载 XML、清单、链接脚本并现算事实。
+    if (address.includes("api.github.com/repos/STMicroelectronics/STM32_open_pin_data/git/trees/")) {
+      return new Response(JSON.stringify({ sha: "pack-smoke-tree", tree: [{ path: "mcu/STM32F103C(8-B)Tx.xml", type: "blob" }] }), { status: 200 });
     }
+    if (address.endsWith("/mcu/STM32F103C(8-B)Tx.xml")) return new Response(smokeMcu, { status: 200 });
+    if (address.startsWith("https://data.jsdelivr.com/")) {
+      const files = ["/Source/Templates/gcc/startup_stm32f103xb.s", "/Include/stm32f103xb.h", "/Source/Templates/gcc/linker/STM32F103XB_FLASH.ld"];
+      return new Response(JSON.stringify({ files: files.map((name) => ({ name })) }), { status: 200 });
+    }
+    if (address.endsWith("/Source/Templates/gcc/linker/STM32F103XB_FLASH.ld")) return new Response(smokeLd, { status: 200 });
     const name = url.split("/").pop();
     const key = Object.keys(SAMPLES).find((candidate) => candidate.endsWith("/" + name));
     return new Response(key === undefined ? "" : SAMPLES[key], { status: 200 });
@@ -123,7 +132,7 @@ try {
   const projectDir = join(work, "proj");
   const cacheDir = join(work, "cache");
   // 显式空 DSH_STM32_ASSETS：按生产关系只从缓存/网络取，绝不因为源码仓库有 assets 夹具就命中。
-  // 解包后的包根只带 manifest.json，所以成功建工程本身也证明默认 loader 不再读随包的大文件。
+  // 解包后的包根没有任何 assets 快照，所以成功建工程本身也证明默认 loader 不读仓库夹具。
   delete process.env.DSH_STM32_ASSETS;
   const env = { DSH_STM32_CACHE: cacheDir, DSH_STM32_ASSETS: "" };
   const report = await mod.createRegisterProject({
@@ -135,10 +144,11 @@ try {
     hashes,
   });
   say(report.ok, "解包产物能建寄存器工程", report.ok ? "" : report.message.slice(0, 300));
-  say(dataAssetRequests.some((url) => url.includes("/device/f1/chips.json")), "解包产物通过按需通道取 device/f1/chips.json");
-  const cachedFacts = join(cacheDir, "assets", "2026.12.19-1", "device", "f1", "chips.json");
-  say(existsSync(cachedFacts), "设备事实落盘到缓存：assets/2026.12.19-1/device/f1/chips.json");
-  say(dataAssetRequests.filter((url) => url.includes("/device/") && !url.includes("/device/f1/chips.json")).length === 0, "建寄存器工程只预取当前族的 chips，不预取其它族或 SVD/ioc");
+  say(dataAssetRequests.some((url) => url.includes("STMicroelectronics/STM32_open_pin_data")) && dataAssetRequests.some((url) => url.includes("cmsis-device-f1")), "解包产物从 ST 官方开放引脚数据与官方 CMSIS 仓现场派生");
+  const cachedFacts = join(cacheDir, "upstream", "device", "f1", "chips.json");
+  say(existsSync(cachedFacts), "设备事实落盘到运行期缓存：upstream/device/f1/chips.json");
+  say(!dataAssetRequests.some((url) => /dsh-stm32-assets|JingYu-er/i.test(url)), "不发往自建或已弃置资产仓");
+  say(dataAssetRequests.filter((url) => /cmsis-device-(?!f1)/.test(url)).length === 0, "建 F1 工程只读 F1 的 CMSIS 清单与链接脚本");
   if (report.ok) {
     const produced = [
       "CMakeLists.txt",

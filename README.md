@@ -90,9 +90,9 @@ dsh plugin --profile desktop add dsh-stm32
 
 只读体检：工具链是否齐备、是否有残留的 openocd / gdb 进程占用探针、gdb 端口是否被占用、工程内 `.elf` 与 `.ioc` 是否就位、`.ioc` 是否存在会导致烧录后失联的配置。
 
-### 按需下载的数据资产
+### 运行期从官方上游派生的数据资产
 
-随 npm 包发布的只有一份小目录 `assets/manifest.json`（路径、字节数、sha256），不内置芯片表、寄存器精简表或 `.ioc` 模板。首次真正用到某颗芯片、产品线或工程系列时才按文件下载到缓存并校验 sha256：设备事实按族、F1 SVD 按 line、非 F1 HAL 模板按系列，不预取整包。缓存默认位于 `%LOCALAPPDATA%\dsh-stm32\cache\assets\<版本>`，之后复用；`stm32_assets list/verify` 查看与校验，`stm32_cache purge` 清理。`DSH_STM32_OFFLINE=1` 时只读缓存。**CMSIS 设备头、启动文件、内核头和原始链接脚本同样不在包内**：寄存器路线按型号从上游下载，HAL 路线从本机 CubeMX 固件包取工程文件。细节见[数据资产说明](docs/data-assets.md)。
+npm 包不发布芯片事实、SVD 精简表或 `.ioc` 模板快照，也不依赖任何自建资产仓。首次真正用到某族时现场生成并缓存：芯片事实取自 ST 官方开放引脚数据 `STMicroelectronics/STM32_open_pin_data` 与官方 CMSIS 设备仓，启动文件/设备头/RAM 以官方清单、XML 与链接脚本为准；F1 SVD 从 CMSIS-SVD 上游的 ST 原始 SVD 现场转换；非 F1 HAL 的 `.ioc` 首次使用时调用**本机已安装的官方 STM32CubeMX** 生成最小配置。缓存默认位于 `%LOCALAPPDATA%\dsh-stm32\cache\upstream`，24 小时内复用、损坏自动重建；`stm32_assets list/verify` 查看与校验，`stm32_cache purge` 清理。`DSH_STM32_OFFLINE=1` 时不访问网络，只读已缓存的数据（本机 CubeMX 生成不是联网下载）。**CMSIS 设备头、启动文件、内核头和原始链接脚本同样不发布在包内**：寄存器路线按型号从官方上游取，HAL 路线从本机 CubeMX 固件包取工程文件。细节见[数据资产说明](docs/data-assets.md)。
 
 ### 从源码安装
 
@@ -130,7 +130,7 @@ pnpm add "link:D:\path\to\dsh-stm32"
 | 5 | 只烧录：program + verify + reset | `stm32_flash` | 2.1–2.6 秒 |
 | 6 | 回读 `GPIOC.ODR`（或地址 `0x4001100C`），确认状态翻转 | `stm32_regs_read` | 0.4–1.3 秒 |
 
-第 6 步的符号写法使用按需下载的 F1 SVD 精简表（首次调用寄存器工具时自动取并校验）。没网或未缓存时可改用地址 `0x4001100C`，报告中不会有寄存器名与位域解释；联网后重试即可恢复符号解释。
+第 6 步的符号写法使用首次调用时从上游 ST 原始 SVD 生成的 F1 精简表（缓存复用）。没网或未缓存时可改用地址 `0x4001100C`，报告中不会有寄存器名与位域解释；联网后重试即可恢复符号解释。
 
 模型侧只需一句：「在 `D:\work\blink` 建一个 STM32F103C8T6 的闪灯工程，编译并烧录」。
 
@@ -159,8 +159,8 @@ pnpm add "link:D:\path\to\dsh-stm32"
 | `stm32_env_install` | 安装 MSYS2 与工具链组件（gcc / gdb / openocd / cmake / ninja），默认只出计划，`dryRun:false` + `confirm:true` 才执行；只写用户级 PATH，不请求管理员权限 |
 | `stm32_download` | 只下载不安装：J-Link 官方直链 + 校验和；CubeMX / CubeProgrammer 打开官方页或校验本地文件 |
 | `stm32_firmware_install` | 下载并组装 STM32Cube 固件包，优先官方压缩包，失败回退 GitHub 拼包；默认只出计划 |
-| `stm32_assets` | 查看、校验按需下载的派生数据资产缓存（21 族 chips、F1 SVD 6 档、`.ioc` 模板）；清理旧版本缓存 |
-| `stm32_cache` | 查看、校验、拉取、清理下载缓存（寄存器版 CMSIS 模板，以及 `assets:<版本>` 数据资产条目） |
+| `stm32_assets` | 查看、校验运行期从官方上游派生的缓存（已生成的族事实、F1 SVD、本机 CubeMX `.ioc` 模板）；清理派生缓存 |
+| `stm32_cache` | 查看、校验、拉取、清理下载缓存（寄存器版 CMSIS 模板，以及 `upstream:*` 运行期派生条目） |
 | `stm32_project_create` | 建工程：`route:"hal"` 用模板 + 固件包，`route:"register"` 建不依赖 CubeMX 的寄存器工程；两条路线均生成 `openocd.cfg` |
 | `stm32_project_export` | 工程打包为 zip，默认排除 `build/`、`.dsh-stm32/`、`node_modules/`、`.git/`，可附编译产物 |
 | `stm32_layout_fix` | 检查并把配置文件归位：工作区索引在 `<工作区>/.dsh-stm32/workspace.conf`、工程描述在工程根；默认只报计划，`apply=true` 才改文件（先备份 `.bak`） |
@@ -377,7 +377,7 @@ DSH 设置内的「STM32 工具链」页提供三张卡片：
 
 ### 下载缓存与固件包
 
-- **按需数据资产**：芯片事实按族、F1 SVD 精简表按 line、非 F1 `.ioc` 模板按系列首次使用时下载；逐文件 sha256 校验，命中校验通过不发网络请求，缓存被改坏会重下。只随包的是 `assets/manifest.json` 小目录；`stm32_assets list/verify` 查看，`stm32_cache purge` 清理。完整触发与远端固定版本说明见[数据资产说明](docs/data-assets.md)。
+- **运行期派生数据**：芯片事实按族由 ST 官方开放引脚数据与官方 CMSIS 仓现场派生；F1 SVD 从上游原始 SVD 现场转换；非 F1 `.ioc` 由本机 CubeMX 现场生成。结果写入 `cache/upstream` 并记录 sha256/来源，24 小时内复用、坏缓存自动重建；包内不发布资产快照。`stm32_assets list/verify` 查看，`stm32_cache purge` 清理。完整触发、来源与缓存口径见[数据资产说明](docs/data-assets.md)。
 - 寄存器版 CMSIS 模板首次使用时下载到缓存（默认 `%LOCALAPPDATA%\dsh-stm32\cache`），之后复用；逐文件校验，变更即拒收。`stm32_cache` 可查看、校验、拉取与清理。
 - HAL 路线使用本机 CubeMX 固件包：F1 默认 `STM32Cube_FW_F1_V1.8.7`，其他族取已安装的最高版本；可用 `firmwarePackage` 指定。缺失时先在 CubeMX 包管理器中安装，或用 `stm32_firmware_install` 下载组装。
 - 可自动组装的族：F1 / F2 / F3 / F4 / F7 / G0 / L1 / L4 / L5 / H5 / H7 / U0 / U3 / U5 / WB / WL / WBA / C0。F4 默认 `STM32Cube_FW_F4_V1.28.0`；不在清单里的族只给手动安装步骤。
@@ -400,7 +400,7 @@ DSH 设置内的「STM32 工具链」页提供三张卡片：
 | `DSH_STM32_EVIDENCE_KEEP_DAYS` | 证据保留天数（0–365，0 = 不清理） | 7 |
 | `DSH_STM32_EVIDENCE_KEEP_SESSIONS` | 证据保留会话数（1–200） | 20 |
 | `DSH_STM32_SNAPSHOTS` | `.ioc` 基线目录 | `~/.dsh-stm32/ioc-snapshots` |
-| `DSH_STM32_OFFLINE` | 设为 `1` 禁止联网下载（按需数据资产、CMSIS 模板与固件包仅用本地缓存；缺缓存会明确报错） | 不设 |
+| `DSH_STM32_OFFLINE` | 设为 `1` 禁止联网（运行期派生事实/SVD、CMSIS 模板与固件包仅用本地缓存；缺缓存会明确报错；本机 CubeMX 生成 `.ioc` 不受阻） | 不设 |
 | `MSYS2_MIRROR` | 安装包镜像，必须与 `MSYS2_INSTALLER_SHA256` 同时设置 | 官方 → TUNA → NJU → 阿里云 |
 | `MSYS2_INSTALLER_URL` / `MSYS2_INSTALLER_SHA256` | 覆盖安装包地址与校验和，必须成对设置 | 官方固定版本 |
 | `DSH_STM32_JLINK_URL` / `DSH_STM32_JLINK_SHA256` | 覆盖 J-Link 直链与校验和，必须成对设置 | SEGGER 官方 |
@@ -467,14 +467,14 @@ source [find target/stm32f1x.cfg]
 | 命令 | 作用 |
 | --- | --- |
 | `npm run build` | `tsc` 编译到 `lib/`，并复制客户端与数据资源 |
-| `node test/run-units.mjs` | 离线单测：117 个套件，共 1576 项通过，不需要板子（按需资产用本机假 fetch，不联网） |
+| `node test/run-units.mjs` | 离线单测：全部套件共 1577 项通过，不需要板子（上游派生用假 fetch，不联网；只有隔离的派生测试读取显式历史夹具） |
 | `node .dsh-stm32/acceptance.mjs` | 本机验收脚本：面板 API、事件流、证据、产物、故障、中断、串口与探针 |
 | `npm run test:pack` | 打包 tarball、解包、用解包产物实际建一次寄存器工程 |
 | `npm run test:size` | 包体与资产护栏 |
 
-发布形态：随包发布的内容限定在 `package.json` 的 `files`（`lib`、`client`、`templates`、`assets/manifest.json`、`docs/reading-guide.md`、`cordis.patch.yml`、两份 README、`LICENSE`、`NOTICE`）。`assets/` 里其余派生数据与模板只作生成结果、测试夹具和发布到公开资产仓的来源；开发用的 `docs/`、`test/`、`scripts/` 不进包。
+发布形态：随包发布的内容限定在 `package.json` 的 `files`（`lib`、`client`、`templates`、运行期 SVD 转换器 `scripts/assets/svd-f1.mjs`、`docs/reading-guide.md`、`cordis.patch.yml`、两份 README、`LICENSE`、`NOTICE`）。包内没有 `assets/`；历史快照只在 `test/fixtures/upstream-derived` 供离线兼容测试和旧值比对，不参与运行时读取。其余 `docs/`、`test/`、开发脚本不进包。
 
-开发调试用的环境变量（日常使用无需设置）：`DSH_STM32_ASSETS`、`DSH_STM32_FACTS` 覆盖资源目录，`DSH_STM32_SERIAL_BRIDGE`、`DSH_STM32_SERIAL_POWERSHELL` 覆盖串口桥路径，`DSH_STM32_PYTHON` 指定解析用的 Python 解释器。
+开发调试用的环境变量（日常使用无需设置）：`DSH_STM32_ASSETS` 仅供离线单测显式指定历史比对夹具；`DSH_STM32_FACTS` 覆盖旧事实夹具目录；`DSH_STM32_REFRESH=1` 强制刷新上游派生缓存，`DSH_STM32_OFFLINE=1` 禁止联网；`DSH_STM32_SERIAL_BRIDGE`、`DSH_STM32_SERIAL_POWERSHELL` 覆盖串口桥路径，`DSH_STM32_PYTHON` 指定解析用的 Python 解释器。
 
 ## 目录结构
 
@@ -524,6 +524,6 @@ docs/               开发笔记、精读指南、规格书、图表
 
 [Apache License 2.0](LICENSE)。
 
-随 npm 包发布的只有 `assets/manifest.json`；派生设备事实、F1 SVD 精简表与 `.ioc` 模板从公开资产仓按需下载到用户缓存。包内不含厂商 CMSIS 源文件；寄存器路线另行按需下载的设备头、启动文件放在用户缓存并保留上游许可声明，链接脚本由随插件的通用模板按型号渲染到工程。`templates/scaffold/Core/Src/syscalls.c` 与 `sysmem.c`
+随包不发布派生资产快照：设备事实由运行时从 ST 官方开放引脚数据与官方 CMSIS 仓（及 CMSIS-SVD 上游原始 SVD）派生并缓存在用户本机，HAL `.ioc` 由本机官方 CubeMX 生成。来源与第三方归属见 `NOTICE` 和[数据资产说明](docs/data-assets.md)。包内不含厂商 CMSIS 源文件；寄存器路线按型号从上游取到的设备头、启动文件放在用户缓存并保留上游许可声明，链接脚本由随插件的通用模板按型号渲染到工程。`templates/scaffold/Core/Src/syscalls.c` 与 `sysmem.c`
 是保留原文件头许可声明的 STM32CubeMX 生成模板。`templates/openocd/stm32c0x.cfg` 与 `stm32u0x.cfg` 是 OpenOCD 上游
 GPL-2.0-or-later 的修改副本，随插件作为配置数据分发、由用户自己的 OpenOCD 进程加载。完整归属见 [NOTICE](NOTICE)。

@@ -1,7 +1,7 @@
 {
   "name": "dsh-stm32",
   "version": "0.1.16",
-  "description": "DSH 插件：STM32 全流程工具层（HAL 多族 + 寄存器 21 族）—— 环境探测、.ioc 事务、生成工程、编译、烧录、调试；芯片事实与模板首次使用时按需下载并缓存",
+  "description": "DSH 插件：STM32 全流程工具层（HAL 多族 + 寄存器 21 族）—— 环境探测、.ioc 事务、生成工程、编译、烧录、调试；芯片事实从 ST 官方上游现场派生、HAL 族模板由本机 CubeMX 现场生成并缓存",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -13,7 +13,7 @@
     "lib",
     "client",
     "templates",
-    "assets/manifest.json",
+    "scripts/assets/svd-f1.mjs",
     "docs/reading-guide.md",
     "cordis.patch.yml",
     "README.md",

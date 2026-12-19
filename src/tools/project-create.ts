@@ -16,7 +16,8 @@
 import { dirname, resolve } from "node:path";
 
 import { ensureAssets } from "../engine/assets.js";
-import { ensureDataAsset, ensureIocFamily, familiesInRequest, usesLegacyAssetOverride } from "../engine/data-assets.js";
+import { ensureDataAsset, familiesInRequest, usesLegacyAssetOverride } from "../engine/data-assets.js";
+import { ensureIocFamily } from "../engine/ioc-template.js";
 import { createProjectScaffold, preflightTarget } from "../engine/scaffold.js";
 import { createRegisterProject } from "../engine/register-template.js";
 import { ensureToolchain, gateReportNotes } from "../engine/toolchain-gate.js";
@@ -339,12 +340,18 @@ export function registerProjectCreate(ctx: DshContext): void {
         };
         return { message, report: blocked };
       }
+      const config = resolveSearchConfig(process.env, args.cubeMxRoots === undefined ? {} : { cubeMxRoots: args.cubeMxRoots });
       if (route === "hal" && !usesLegacyAssetOverride(process.env)) {
         for (const family of families) {
           if (family === "STM32F1") continue;
-          const prepared = await ensureIocFamily(family.replace(/^STM32/u, ""), { signal: exec.signal });
+          const prepared = await ensureIocFamily(family.replace(/^STM32/u, ""), {
+            signal: exec.signal,
+            env: process.env,
+            cubeMxRoots: config.cubeMxRoots,
+            ...(args.mcu === undefined ? {} : { mcu: args.mcu }),
+          });
           if (!prepared.ok) {
-            const message = "HAL 的 .ioc 系列模板还没就绪（" + prepared.path + "）：" + prepared.message + " 联网后重试即可；F1 之外的族不能套 F1 的模板。";
+            const message = "HAL 的族 .ioc 模板尚未由本机 CubeMX 生成（" + prepared.path + "）：" + prepared.message + "；模板不随插件内置，也不从自建资产站下载。";
             return {
               message,
               report: {
@@ -436,7 +443,6 @@ export function registerProjectCreate(ctx: DshContext): void {
         return { message: normalized.message, report: normalized };
       }
 
-      const config = resolveSearchConfig(process.env, args.cubeMxRoots === undefined ? {} : { cubeMxRoots: args.cubeMxRoots });
       const scaffold = createProjectScaffold({
         targetDir: args.targetDir,
         ...(args.projectName === undefined ? {} : { projectName: args.projectName }),

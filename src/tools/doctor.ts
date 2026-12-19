@@ -244,7 +244,7 @@ export function registerDoctor(ctx: DshContext): void {
         const state = dataAssetsState(process.env);
         const facts = state.files.filter((file) => file.path.startsWith("device/") && file.path.endsWith("/chips.json"));
         const ok = facts.some((file) => file.valid);
-        assets = { ok, status: "", message: ok ? "" : "当前还没有已校验的设备事实缓存（随包目录 " + state.total + " 项；联网后首次使用会自动按需下载）" };
+        assets = { ok, status: "", message: ok ? "" : "当前还没有已校验的设备事实缓存（运行期派生记录 " + state.total + " 项；联网后首次使用会从 ST 官方上游现场生成）" };
       }
       const report = await runDoctor(subprocess, {
         projectDir: resolution.projectDir,

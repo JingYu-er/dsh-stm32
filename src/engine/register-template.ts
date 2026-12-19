@@ -113,7 +113,7 @@ export async function ensureCmsisTemplate(request: TemplateRequest = {}): Promis
       return emptyResult(
         info.root,
         "facts-missing",
-        "设备事实还没就绪：找不到插件内置的芯片表（assets/device/…）；先跑 stm32_assets verify 确认安装完整（缺文件就重装插件），再建工程。",
+        "设备事实还没就绪：本机还没有当前族的芯片表。请联网后重试，让工具从 ST 官方开放引脚数据与官方 CMSIS 仓现场生成；生成的来源与状态可用 stm32_assets list 查看。",
       );
     }
     // F103 家族里上游没有的容量档要单独说清楚（A24）：说"认不出"会让人以为插件坏了。
@@ -132,7 +132,7 @@ export async function ensureCmsisTemplate(request: TemplateRequest = {}): Promis
       info.root,
       "unsupported-mcu",
       "寄存器版暂时不支持这颗芯片：" + (asked || "(没给型号)") + "。支持 " + Object.keys(CMSIS_FAMILIES).join("/") + " 这 " + String(Object.keys(CMSIS_FAMILIES).length) +
-        " 族（芯片事实来自内置资源 chips.json：先跑 stm32_assets verify，或确认这一版内置资源收了该族）；" +
+        " 族（芯片事实由官方上游现场派生，当前缓存没有该族；联网重试或用 stm32_assets verify 查看派生记录）；" +
         "其它族走 HAL 路线（stm32_project_create route=hal，需要 CubeMX 固件包）。",
     );
   }

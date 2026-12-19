@@ -2,7 +2,7 @@
 
 > 页面命名统一：调试台中的原 Monitor 页面现称“画布”（活动标识 `canvas`，文件/接口/组件用 canvas）；下文历史里程碑保留当时的文字，后端 MonitorService 仍是采样引擎名称。
 
-> 最新资源交付口径（2026-12-19）：§85「assets/ 随包分发」已被按需下载取代。npm 包只保留 `assets/manifest.json`，设备事实、SVD 与 `.ioc` 模板在首次使用时按文件取到用户缓存并校验；当前口径见 `docs/data-assets.md` 与文末「按需派生数据」记录。
+> 最新资源交付口径（2026-12-19）：§85「assets/ 随包分发」与 §373「自建仓按需下载」均已被 §374 取代。自建数据仓已弃置；npm 包不发布任何 `assets/**` 快照，设备事实从 ST 官方开放引脚数据/官方 CMSIS 仓现场派生，F1 SVD 从上游原始 ST SVD 现场转换，非 F1 `.ioc` 由本机官方 CubeMX 生成并写入用户缓存。当前口径见 `docs/data-assets.md` 与 §374；旧快照已移到 `test/fixtures/upstream-derived`，只作离线测试比对。
 
 > 这是 0.1.0 发布前的开发记录：里程碑、宿主契约踩坑、19 个工具的实现细节、A1–A13 验收与宿主侧复验。
 > 面向使用者的说明已移到仓库根目录的 [README.md](../README.md)。
@@ -11536,3 +11536,14 @@ S420 把选区存成绝对 `quoteRange` 之后，还有三处状态没收干净�
 边界：同步 loader（device-facts / svd / scaffold）生产默认只读缓存，不偷读仓库 assets；异步入口预取：`withToolEvents` 按工具参数和工程 `.ioc` 只补当前族 facts，`stm32_regs_read`/`stm32_ioc_plan` 按 F1 line 取 SVD，Web `/svd/tree` 同样预取，`ensureCmsisTemplate` 先取事实，HAL 非 F1 在 scaffold 前取 `ioc/family/<FAM>.ioc`。SVD 是可选增强，缺失可降级地址读取。`ioc/minimal` 当前核心运行路径不读，仍进入公开数据仓但不触发下载。`DSH_STM32_ASSETS` 非空只作开发/测试旧夹具覆盖；`run-units` 给历史夹具套件显式设置它，新 `data-assets-units` 清空后走生产默认。
 
 验证：`test/data-assets-units.test.mjs` 8 项（默认不回退仓库、只取一份/校验/重下、错误 sha、离线、缓存命中零请求、族解析、工具预取/执行顺序、HAL 模板回退）；全量 `run-units` 1576 pass / 0 fail；`test:pack` 解包只含 manifest 并用解包代码真实走 F1 facts 按需请求再建寄存器工程；`test:size` 通过。`docs/data-assets.md`（原 assets/README.md 移动并重写）记录触发、地址、缓存、许可与更新步骤。
+
+## 三百七十四、运行期从官方上游派生：撤除自建数据仓与静态模板（2026-12-19，取代 §373）
+
+用户弃置 `JingYu-er/dsh-stm32-assets` 并明确要求数据从网上现取或本机官方工具生成，不维护、不更新静态资产。旧 §373 仅留作历史，不能据此配置远端。
+
+- **事实**：`src/engine/derive-device-facts.ts` 从 ST 官方 `STM32_open_pin_data` MCU XML（容量档/RefName/封装/RAM）与 ST 官方 `cmsis-device-<族>` 文件清单（startup/header/define）派生；F1 各档 RAM 读官方 `STM32F1xx_*_FLASH.ld`，H7/U5 等只做经取证的官方映射，不覆盖未知。与旧测试快照同模型比对，F1 111 旧值全部一致，含新增型号共 125；其余族增量/跳过均由官方文件缺失记录到 `skipped`，不猜。
+- **F1 SVD**：随包 `scripts/assets/svd-f1.mjs` 将上游 `cmsis-svd/cmsis-svd-data` 的 ST 原始 XML 现场转换、严格解析后写精简表。真实 103 源生成 322382 B，53 外设 / 722 寄存器 / 4833 位域，与旧快照语义一致。该仓是上游社区 CMSIS-SVD 数据源；本机 Keil DFP 可选优先路径保留，不要求另下 50 MB pack。
+- **非 F1 HAL `.ioc`**：`src/engine/ioc-template.ts` 在本机官方 CubeMX 中由 db 查代表芯片的封装/名称/SWD 引脚，生成最小 SWS 并规范为可渲染模板。本机实测 F4/STM32F407VGT6 21.5 s 成功，随后 HAL scaffold 成功产出 15 工程文件 + 344 固件文件。CubeMX 不可用时明确失败，不内置静态模板。`DSH_STM32_OFFLINE` 只禁网络，不禁止这项本地生成。
+- **唯一运行入口**：重写 `src/engine/data-assets.ts` 为官方上游派生/缓存层，路径 `<DSH_STM32_CACHE>/upstream/...`，索引 `upstream:<逻辑路径>`（kind data），记录真实来源与 sha256，TTL 24 h；损坏重建，网络刷新失败沿用有效旧缓存；原 `ensureDataAsset` 仅保留兼容转发。`src/tools/assets.ts` 改为显示/验证/清理派生缓存；`device-facts/svd/project-create/tools doctor` 等当前提示同步为运行期派生口径。默认同步 loader 仍只读本店缓存、不在读取时发网络。
+- **发布**：`package.json files` 删 `assets/manifest.json`、加入运行时依赖 `scripts/assets/svd-f1.mjs`；`scripts/pack-size.mjs` 禁止任何 `assets/**`；`scripts/pack-smoke.mjs` 对解包产物用官方上游假响应现场派生 F1 事实、落 `upstream/device/f1/chips.json` 并建寄存器工程。npm 包约 2.4 MB tarball，无 `assets/`。历史快照及旧生成器不作为运行时来源；旧生成脚本仅保留研究用途，不参与构建发布。
+- **测试**：新增/重写 `test/data-assets-units.test.mjs` 9 项；`assets-units` 13 项；历史 fixture 调用只在单测环境显式指定 `test/fixtures/upstream-derived`。真实网络与真实 CubeMX 另做开发验收，不放入离线套件。完整离线套件结果与打包烟测见最终交付记录。

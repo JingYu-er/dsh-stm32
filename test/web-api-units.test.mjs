@@ -1122,7 +1122,7 @@ test("GET /artifacts：返回 elf 与芯片容量；没有构建目录时 elf �
     method: "GET",
     path: WEB_API_PREFIX + "/artifacts",
     query: { projectDir: dir },
-    deps: { subprocess: fakeSubprocess, env: {} },
+    deps: { subprocess: fakeSubprocess, env: { DSH_STM32_ASSETS: path.resolve("test/fixtures/upstream-derived") } },
   });
   assert.equal(good.status, 200);
   assert.equal(good.body.artifacts.elf.name, "demo.elf");

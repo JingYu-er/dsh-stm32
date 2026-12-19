@@ -1,92 +1,96 @@
-# 按需下载的 STM32 数据资产
+# 运行期从官方上游派生的数据资产
 
-插件包内只放一份很小的 `assets/manifest.json` 目录。设备事实、寄存器精简表与 `.ioc`
-模板在**首次真正用到时**按文件下载到缓存，校验 sha256 后复用；没有全量预取，也不会把
-数据塞回源码常量表。
+插件包不发布芯片事实、SVD 精简表或 `.ioc` 模板快照，也不读取任何自建资产仓。
+首次真正用到某族时才现场派生，写入本机缓存并记录来源；宿主不负责维护或发布这些数据。
 
-宿主通过 `src/engine/data-assets.ts` 管理这件事，旧 CMSIS 设备头 / 启动文件 / 内核头仍由
-`stm32_cache` 与 `register-template` 管理，两者共用缓存根，但索引条目不同：
-数据资产是 `assets:<版本>`，CMSIS 模板是 `cmsis:<族>:<line><档>`。
+实现入口是 `src/engine/data-assets.ts`（上游下载、派生、缓存）与
+`src/engine/ioc-template.ts`（调用本机 CubeMX 生成 HAL 基础模板）。旧 CMSIS 设备头 /
+启动文件 / 内核头仍由 `stm32_cache` 与 `register-template` 管理。两类缓存共用根目录，
+索引条目不同：运行期派生数据是 `upstream:<逻辑路径>`，CMSIS 模板是 `cmsis:<族>:<line><档>`。
 
 ## 取到哪些东西
 
-| 逻辑路径 | 内容 | 数量 | 首次触发 |
+| 逻辑路径 | 内容 | 真实来源 | 首次触发 |
 | --- | --- | --- | --- |
-| `device/<族>/chips.json` | CPN、启动文件名、设备宏、Flash / RAM、引脚数等 | 21 族 | 工具参数或工程 `.ioc` 里的型号所属族，或显式 `stm32_cache action=fetch` |
-| `device/f1/svd/<line>.json` | F1 各产品线外设 → 寄存器 → 位域精简表 | 6 | `stm32_regs_read`、`stm32_ioc_plan` 处理 F1；Web API `GET /svd/tree` |
-| `ioc/family/<FAM>.ioc` | 非 F1 的 CubeMX 认证基础 `.ioc` 模板 | 20 | HAL 建工程给非 F1 型号/族 |
-| `ioc/minimal/<器件>.ioc` | F1 各容量档的参考 `.ioc` | 14 | 当前核心运行路径不读这组文件；写入公开资产仓供显式取用与参考 |
+| `upstream/device/<族>/chips.json` | CPN、启动文件、设备宏、设备头、Flash / RAM、引脚数、封装与跳过项 | ST 官方开放引脚数据 `STMicroelectronics/STM32_open_pin_data` 的 `mcu/*.xml` + ST 官方 `STMicroelectronics/cmsis-device-<族>` 的官方文件清单；F1 的逐档 RAM 另从官方 `STM32F1xx_*_FLASH.ld` 读取 | 工具参数或工程 `.ioc` 的型号所属族；`stm32_cache action=fetch` |
+| `upstream/device/f1/svd/<line>.json` | F1 各产品线外设 → 寄存器 → 位域精简表 | `cmsis-svd/cmsis-svd-data` 仓库里的 ST 原始 `data/STMicro/STM32F103xx.svd` 等；由随包 `scripts/assets/svd-f1.mjs` 现场解析、精简 | `stm32_regs_read`、`stm32_ioc_plan` 处理 F1；Web API `GET /svd/tree` |
+| `upstream/ioc/family/<族>.ioc` | 非 F1 的最小 HAL `.ioc` 基础配置 | **本机已安装的官方 STM32CubeMX 命令行**：从 db 取该族一颗代表芯片的封装/名称，用 SWD 引脚生成并 `config save` | HAL 建工程给非 F1 型号/族 |
 
-共 61 个清单文件。`profile=core` 与旧的 `full` 同义，均覆盖 `device/**`、`ioc/**`。
-上游 SVD 压缩后的精简事实也在资产仓，但原始 SVD XML、厂商头/源码不在包或资产仓里。
+没有任何全量预取；没有静态 `device/<族>/chips.json`、`ioc/family/*.ioc` 或 SHA 目录。
+CMSIS 原始 XML、头文件、启动文件与链接脚本仍由另一条缓存通道按型号取，不属于派生表。
+F1 HAL 的基础模板仍是随插件的 `templates/scaffold/demo.ioc`，不调用 CubeMX 生成。
 
-`templates/family/` 是仓库 `scripts/assets/` 生成 `ioc/family/` 的输入，不是运行时资产；
-它不随 npm 包发布，也不在 manifest 里。仓库的 `assets/device/`、`assets/ioc/` 同样只留作
-生成结果、开发夹具和发布到资产仓的来源；`package.json files` 只点名 `assets/manifest.json`。
+## 派生规则
 
-## 触发与预取
+- **芯片型号与容量档**从 ST 官方 MCU XML 的 `RefName`、`Package`、`Flash`、`Ram` 展开；
+  启动文件、设备头与设备宏必须同时存在于官方 CMSIS 仓的清单，否则记入 `skipped`，不猜。
+  F1 的 RAM 以官方链接脚本的 `MEMORY` 为准（低容量 x6 档沿用 XML 的 `<Ram>`），Flash 以 XML 档位为准。
+  H7/U5 等按官方链接脚本的已知映射同样只做解析，不把最大值套给所有容量档。
+- **运行时严格解析**：芯片事实写 `chips.json`（schema 2，带 `generatedBy`、来源仓库/ref/commit、
+  原始文件与跳过原因）；SVD 写紧凑的 53 外设级表，保留上游源名、文件与仓库。写盘后由真实 loader
+  / parser 复核；解析不出就直接失败，不编造事实。
+- **`.ioc`**：把 Mcu.CPN/Family/Name/Package/UserName、SWD 的 PA13/PA14 信号按本机 db 写入最小 SWS，
+  交给本机 CubeMX 的 `config load` / `config save`。输出中的 `ProjectName` 与文件名规范为
+  `__PROJECT_NAME__`，建指定工程时由现有 renderer 替换。CubeMX 缺失/启动失败时报明确原因，
+  不内置静态模板来兜底。
 
-- 所有 `stm32_*` 工具由 `withToolEvents` 统一包一层。执行原工具前，`prefetchDataAssetsForTool`
-  从参数中的型号/族与 `projectDir` 的 `.ioc` 找需要的事实，先补当前族的 `chips.json`；
-  不预取整包。显式夹具根 `DSH_STM32_ASSETS` 非空时完全跳过预取。
-- 指令解析 / 寄存器读取等需要 SVD 的路径在调用同步 loader 前预取对应 F1 line。
-  SVD 是可选增强：没网或没缓存时寄存器回退到纯地址，ioc 规划仍可继续。
-- `ensureCmsisTemplate`、寄存器工具、Web API SVD 路由与 HAL 建工程有显式预取，直接调用
-  引擎/HTTP 也覆盖；同步 loader 本身只读缓存，绝不发网络请求。
-- 实测不到型号所需资产或断网时，返回 `ok:false` 与下载失败原因；不编造芯片型号、启动文件
-  名或模板内容。
+## 官方上游与获取顺序
 
-## 来源、校验与缓存
+- 事实：<https://github.com/STMicroelectronics/STM32_open_pin_data>（ST 官方，BSD-3-Clause）
+  与 `https://github.com/STMicroelectronics/cmsis-device-<族>`（ST 官方，Apache-2.0；保留各目录 NOTICE）。
+  从 `master` 的 GitHub tree API 读取当前 commit/文件清单，再经 jsDelivr / Fastly / GitHub raw
+  取原始 XML 与清单；F1 的官方 linker 文件同样从 CMSIS 仓取。
+- SVD：<https://github.com/cmsis-svd/cmsis-svd-data> 的 ST 原始 SVD。这是上游 CMSIS-SVD
+  社区数据仓（不是 ST 官网）；本机 Keil DFP 缓存若已存在仍可按旧优先级作为可选来源。
+- HAL `.ioc`：`cube-mx://<代表型号>/config-load-save`（本机官方 CubeMX，属于本地生成，
+  `DSH_STM32_OFFLINE=1` 不会阻止这一步）。
+- 下载失败时记录每条候选原因并对 403/429/临时网络错误退避重试；并发限制为每族两颗/两路。
+  上游没有固定到我们维护的不可变标签：使用官方当前 `master`，缓存与索引记录实际取得的
+  tree sha / 各文件 URL 和 sha256 供复核。上游变化后最多 24 小时刷新到新数据。
 
-- 远端公开仓：<https://github.com/JingYu-er/dsh-stm32-assets>，托管分支 `lazy-v1`、不可变标签
-  `assets-2026.12.19-1`。URL **固定到完整 commit**（`DATA_ASSET_REF`），别名分支只作发布点，
-  不直接进 URL。
-- 每个文件按顺序尝试 fastly.jsDelivr → jsDelivr → GitHub raw → ghproxy；首选成功即停止。
-  所有候选失败会带每条原因；sha256 不符、像 HTML 或过短的响应当场丢弃，不留半成品。
-- 缓存位置：`<DSH_STM32_CACHE>/assets/<manifest.version>/<逻辑路径>`；默认缓存根
-  `%LOCALAPPDATA%\dsh-stm32\cache`（可用 `DSH_STM32_CACHE` 覆盖）。数据资产版本是
-  `2026.12.19-1`，上游版本变化时改 `assets/VERSION`、`assets/manifest.json` 与
-  `DATA_ASSET_REF`，旧版本目录可由工具清理。
-- 命中前检查文件存在、字节数与 sha256 都一致；同样长度被替换的缓存也会被发现并重下。
-  下载后再次复核才登记 `CacheEntry(kind:"data")`。索引里只列当前真正下载过的文件。
-- `DSH_STM32_OFFLINE=1` 或 `download:false` 时只读缓存；未缓存就返回明确原因，不联网。
-- `DSH_STM32_ASSETS`（开发/测试）非空时沿用旧的 flat/历史布局读取夹具，不触发按需网络。
+## 校验、缓存与离线
 
-## 查看、清理与测试
+- 缓存位置 `<DSH_STM32_CACHE>/upstream`，默认根 `%LOCALAPPDATA%\dsh-stm32\cache`。
+- 生成完成后先写缓存临时文件，再登记 `CacheEntry(kind:"data")`：包含逻辑路径、字节数、
+  真实 sha256、每个源 URL、生成时间、来源与许可说明。`state.fresh` 为 24 小时有效。
+- 每次使用读取缓存文件、最后修改时间、字节数与 sha256；损坏则重建，命中且新鲜时不联网。
+  `DSH_STM32_REFRESH=1` 或请求 `refresh:true` 强制刷新；刷新失败但旧缓存有效时继续用旧缓存，
+  返回信息说明是回退，不把它伪装成新生成。文件成功落盘后由 loader / parser 实装验证。
+- `DSH_STM32_OFFLINE=1` 或 `download:false` 时不联网：仅可复用已经存在且校验通过的 SVD/事实；
+  无缓存明确失败（`offline` / `missing` 等）。`DSH_STM32_OFFLINE` 不禁止本机 CubeMX 生成 `.ioc`。
+- `DSH_STM32_ASSETS` 只保留给离线测试显式指定历史夹具；生产默认值为空，忽略仓库里的任何快照。
 
-- `stm32_assets action=list`：看 61 项目录及 `ok`（在缓存且校验通过）、`not-cached`
-  （尚未用到）、`broken`（缓存被改坏，下次用到会重下）。
-- `stm32_assets action=verify`（`refresh` 为兼容别名）：校验已下载内容；未下载不等于损坏。
-  `prune` 清旧版目录。`stm32_cache list/verify/purge` 也显示与清理数据资产条目。
-- `stm32_cache action=fetch mcu=STM32F407VGT6` 可显式先取该族事实（仍会为该芯片准备 CMSIS
-  模板）；日常直接调用需要的工具即可自动触发。
-- 离线单测 `test/data-assets-units.test.mjs` 覆盖：目录与默认不回退仓库夹具、只下载一份、
-  sha256 错/短响应/离线、缓存命中零请求、坏缓存重下、族解析、按工具预取、HAL 模板与
-  `withToolEvents` 执行顺序。`test/run-units.mjs` 只给这些历史夹具套件设置显式
-  `DSH_STM32_ASSETS=<仓库>/assets`；按需套件显式清空它进入生产默认。
-- `scripts/pack-smoke.mjs` 从 npm tarball 解包、确认只带 manifest、用解包代码下载 F1 事实
-  并真实建一次寄存器工程；`scripts/pack-size.mjs` 禁止包内出现 manifest 以外的 `assets/**`。
+## 触发、查看与清理
 
-## 生成物与 manifest
+- `withToolEvents` 在执行工具前调用 `prefetchDataAssetsForTool`：从型号/族与工程 `.ioc`
+  找所需族，只补当前族事实；只有 `stm32_regs_read` / `stm32_ioc_plan` 才补 F1 SVD；
+  不再为了预取而访问 `.ioc` 模板。直接调用引擎/HTTP 的显式路径同样预取，同步 loader 本身只读缓存。
+- `stm32_assets action=list`：列出已生成的族/SVD/模板记录及状态（valid / broken）、来源、
+  生成时间、是否新鲜；空缓存是尚未使用，不是缺安装。
+- `stm32_assets action=verify`（`refresh` 为兼容别名）：校验已生成文件；`prune` 清空
+  `cache/upstream` 与对应索引。`stm32_cache list/verify/purge` 同样能显示与清理这些条目。
+- `stm32_cache action=fetch mcu=...` 可显式提前生成该族事实（仍会为该芯片准备 CMSIS 模板）。
 
-生成文件由 `scripts/assets/` 产出，不手改；写模式与 `--check` 仍会检测旧原始资源残留。
+## 测试、发布与历史夹具
 
-```bash
-node scripts/assets/build-assets.mjs --check
-node scripts/assets/build-assets.mjs
-node scripts/assets/build-assets.mjs --families C0,F4
-node scripts/assets/build-assets.mjs --svd path/to/STM32F103.svd --svd-dir path/to/svd-dir
-```
+- `test/data-assets-units.test.mjs`：离线假 fetch 覆盖官方模型派生、F1 XML+官方 linker、
+  缓存命中零请求、坏缓存重建、刷新失败回退、离线零请求、SVD 上游 XML 严格解析、
+  按工具预取、CubeMX 模板缓存/prune、输出不访问自建仓。
+- `test/assets-units.test.mjs`：历史资产引擎兼容测试与 `stm32_assets` 工具契约；
+  历史比对快照仅在 `test/fixtures/upstream-derived`，由 `run-units.mjs` 显式指给旧测试，
+  不是运行时资产。默认生产路径不读取它。
+- 真实验收（开发时手动）：真实网络生成 F4/F1 事实与 F1 SVD；本机 CubeMX 生成 F4 `.ioc`；
+  用新事实真实建 F1 寄存器工程与 F4 HAL 骨架。不把这些缓慢网络测试放进离线套件。
+- `scripts/pack-smoke.mjs` 从 npm tarball 解包：包内必须没有 `assets/`，必须包含运行时
+  `scripts/assets/svd-f1.mjs`；用解包代码对官方假上游派生 F1 事实并建一次寄存器工程。
+  `scripts/pack-size.mjs` 拒绝任何 `assets/**` 进入 tarball。
+- `scripts/assets/build-assets.mjs`、`family-assets.mjs` 只是历史上的离线生成器/研究脚本，
+  不参与运行时、发布与构建；旧的 `assets/` 输出已移到测试夹具，不再维护更新。
 
-总入口、族生成器与 SVD 压缩器分别见 `scripts/assets/build-assets.mjs`、
-`family-assets.mjs`、`svd-f1.mjs`。事实只来自本机 CubeMX db、固件包与 ST SVD，缺输入宁可
-构建失败也不手写。清单是 v2（版本、profiles、逐文件 bytes/sha256/source）；运行时读它生成
-远端地址和校验值。
+## 许可与第三方归属
 
-## 许可与来源
-
-代码模板 `templates/register/`、`templates/scaffold/` 随 npm 包发布；其中 STM32CubeMX 生成的
-`Core/Src/syscalls.c`、`sysmem.c` 保留各自头部的许可声明。按需下载的派生设备事实、精简 SVD
-事实与 `.ioc` 模板来自本项目的生成流程，随数据仓库公开分发；原始 ST SVD、CMSIS 头/启动文件
-不在 npm 包内，原始 CMSIS 文件由寄存器路线另一条缓存通道下载并写上游声明。完整归属见仓库根
-`NOTICE`。
+代码模板 `templates/register/`、`templates/scaffold/` 随 npm 包发布；CubeMX 生成的
+`Core/Src/syscalls.c`、`sysmem.c` 保留各自头部的许可声明。运行期向官方上游取到的 XML、
+CMSIS 头/启动文件/链接脚本和 SVD 原始文件不进入 npm 包，落在用户本机缓存；来源 URL、
+sha256、许可与生成器版本写入缓存索引和 NOTICE 对应说明。事实与 `.ioc` 的派生逻辑属于
+本项目代码，不复制厂商源码；完整归属见仓库根 `NOTICE`。

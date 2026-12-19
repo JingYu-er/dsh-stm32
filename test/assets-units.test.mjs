@@ -1,8 +1,6 @@
-// assets 引擎旧夹具兼容 + stm32_assets 按需下载诊断工具单元测试（全部离线，不联网）。
-//
-// 2026-11 起资源随插件包发布（assets/ 是 flat 布局：manifest.json 与 device/、ioc/ 同层），
-// 下载器已经删除。这里覆盖四件事：flat/历史布局的发现、manifest 校验、逐文件完整性检查、
-// 以及"内置根绝不被 prune 删除"这条安全边界。
+// 历史离线夹具兼容 + stm32_assets 运行期派生缓存诊断测试（全部离线，不联网）。
+// 生产不再发布 assets 快照；test/fixtures/upstream-derived 只供显式 DSH_STM32_ASSETS
+// 的历史单测/生成器比对使用，不参与默认运行时路径。
 //
 // 运行：node --test test/assets-units.test.mjs（需先 npm run build）
 
@@ -10,6 +8,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 import {
@@ -26,7 +25,8 @@ import {
   verifyInstalled,
 } from "../lib/engine/assets.js";
 import { ASSETS_TOOL, outputSchema, registerAssets } from "../lib/tools/assets.js";
-import { dataAssetCacheRoot, readDataAssetCatalog } from "../lib/engine/data-assets.js";
+import { dataAssetCachePath, dataAssetCacheRoot } from "../lib/engine/data-assets.js";
+import { sha256OfFile, upsertCacheEntry } from "../lib/engine/cache.js";
 
 /* ------------------------------ 宿主契约守卫 ------------------------------ */
 
@@ -82,6 +82,7 @@ function reportProblems(label, schema, value) {
 
 const CORE_GLOBS = ["device/**", "ioc/**"];
 const FULL_GLOBS = [...CORE_GLOBS];
+const SNAPSHOT = fileURLToPath(new URL("./fixtures/upstream-derived", import.meta.url));
 const CORPUS = [
   { path: "device/f1/chips.json", body: '{"chips":[{"cpn":"STM32F103C8T6","flashBytes":65536,"ramBytes":20480}]}\n' },
   { path: "device/f1/svd/103.json", body: '{"peripherals":[]}\n' },
@@ -161,19 +162,19 @@ const BUNDLED_ENV = { DSH_STM32_ASSETS: "" };
 
 /* ------------------------------ 用例 ------------------------------ */
 
-test("assetsRootInfo：默认指向插件内置 assets/，DSH_STM32_ASSETS 仍可覆盖", () => {
+test("assetsRootInfo：默认路径仍可解析，历史 DSH_STM32_ASSETS 覆盖只指向测试夹具", () => {
   const bundled = assetsRootInfo(BUNDLED_ENV);
   assert.equal(bundled.root, bundledAssetsRoot());
   assert.match(bundled.origin, /插件内置/u);
-  assert.ok(existsSync(join(bundled.root, "manifest.json")), "内置 assets/ 必须有 manifest.json");
+  assert.equal(existsSync(join(bundled.root, "manifest.json")), false, "生产包不再发布 assets 快照");
 
-  const override = assetsRootInfo({ DSH_STM32_ASSETS: "D:/tmp/some-assets" });
+  const override = assetsRootInfo({ DSH_STM32_ASSETS: SNAPSHOT });
   assert.match(override.origin, /DSH_STM32_ASSETS/u);
-  assert.match(override.root, /some-assets/u);
+  assert.equal(override.root, SNAPSHOT);
 });
 
-test("真实内置 manifest：v2、21 族事实都在，且不预置 F1 原始固件资产", () => {
-  const root = bundledAssetsRoot();
+test("历史比对夹具：v2、21 族事实都在，且不预置 F1 原始固件资产", () => {
+  const root = SNAPSHOT;
   const parsed = parseManifest(readFileSync(join(root, "manifest.json"), "utf8"));
   assert.equal(parsed.error, "");
   const manifest = parsed.manifest;
@@ -254,7 +255,7 @@ test("flat 与历史版本并存：flat 优先且只有它 current", () => {
 });
 
 test("ensureAssets：内置真实资源 ok/cache/bundled；缺 chips.json 时 missing 并指向重装插件", async () => {
-  const bundled = await ensureAssets({ env: BUNDLED_ENV });
+  const bundled = await ensureAssets({ env: envFor(SNAPSHOT) });
   assert.equal(bundled.ok, true, bundled.message);
   assert.equal(bundled.status, "cache");
   assert.equal(bundled.source, "bundled");
@@ -321,12 +322,7 @@ test("verifyInstalled：逐文件 sha256 对上才 ok；改一个字节变成 ch
   }
 });
 
-test("prune：内置根绝不删除；历史版本按 keep 清理，.tmp- 残留一起清", () => {
-  const bundled = pruneOldVersions(BUNDLED_ENV, 2);
-  assert.deepEqual(bundled.removed, []);
-  assert.match(bundled.message, /不会被删除/u);
-  assert.ok(existsSync(join(bundledAssetsRoot(), "manifest.json")));
-
+test("历史 prune：显式版本目录按 keep 清理，.tmp- 残留一起清", () => {
   const root = tempRoot();
   try {
     writeVersioned(root, "2026.09.01-1");
@@ -358,70 +354,68 @@ test("parseManifest：重复 path 与绝对路径都拒绝", () => {
 
 const LAZY_ENV = (cache) => ({ DSH_STM32_ASSETS: "", DSH_STM32_CACHE: cache });
 
-test("工具 list：按需目录列全 61 项，空缓存是未下载而不是缺安装", async () => {
+test("工具 list：运行期派生缓存初始为空，尚未使用的族不算损坏", async () => {
   const cache = tempRoot();
   try {
-    const catalog = readDataAssetCatalog();
     const value = await runTool(LAZY_ENV(cache), { action: "list" });
     assert.equal(value.ok, true, value.message);
-    assert.equal(value.source, "on-demand cache");
-    assert.match(value.origin, /按需下载/u);
-    assert.equal(value.version, catalog.version);
-    assert.equal(value.fileCount, catalog.files.length);
-    assert.equal(value.fileCount, 61);
-    assert.equal(value.files.length, value.fileCount);
-    assert.ok(value.files.every((file) => file.status === "not-cached"));
+    assert.equal(value.source, "runtime upstream derivation");
+    assert.match(value.origin, /ST 官方\/CMSIS 上游现场派生/u);
+    assert.equal(value.version, "upstream");
+    assert.equal(value.fileCount, 0);
+    assert.equal(value.files.length, 0);
     assert.equal(value.root, dataAssetCacheRoot(LAZY_ENV(cache)));
-    assert.match(value.message, /未下载的文件.*首次使用.*自动获取/u);
+    assert.match(value.message, /尚未使用.*不是损坏/u);
   } finally {
     rmSync(cache, { recursive: true, force: true });
   }
 });
 
-test("工具 verify/refresh：缺失不算损坏；错哈希点名为 broken 且不阻断 list", async () => {
+test("工具 verify/refresh：空缓存通过；篡改缓存点名为 broken，下次使用自动重建", async () => {
   const cache = tempRoot();
   try {
     const env = LAZY_ENV(cache);
     const verified = await runTool(env, { action: "verify" });
-    assert.equal(verified.ok, true, "尚未下载任何文件时 verify 不该判损坏");
-    assert.equal(verified.fileCount, 61);
-    assert.ok(verified.files.every((file) => file.status === "not-cached"));
+    assert.equal(verified.ok, true, "尚未派生任何文件时 verify 不该判损坏");
+    assert.equal(verified.fileCount, 0);
     const refreshed = await runTool(env, { action: "refresh" });
     assert.equal(refreshed.ok, true, refreshed.message);
-    assert.match(refreshed.message, /只做校验/u);
+    assert.match(refreshed.message, /旧别名.*只校验/u);
 
-    const target = join(dataAssetCacheRoot(env), "device", "f1", "chips.json");
+    const rel = "device/f1/chips.json";
+    const target = dataAssetCachePath(rel, env);
     mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, "tampered\n");
+    writeFileSync(target, JSON.stringify({ chips: [{ cpn: "STM32F103C8T6" }] }) + "\n");
+    upsertCacheEntry({
+      id: "upstream:" + rel, kind: "data", family: "STM32F1", label: "测试用派生记录", root: dataAssetCacheRoot(env),
+      createdAt: new Date().toISOString(), totalBytes: 1, files: [{ path: rel, bytes: 1, sha256: "00", url: "unit-test" }], sources: ["unit-test"], license: "test",
+    }, env);
+    assert.notEqual(sha256OfFile(target), "00");
     const bad = await runTool(env, { action: "verify" });
     assert.equal(bad.ok, false);
-    const item = bad.files.find((file) => file.path === "device/f1/chips.json");
+    const item = bad.files.find((file) => file.path === rel);
     assert.equal(item.status, "broken");
-    assert.match(item.detail, /下次用到时.*重新/u);
-    assert.match(bad.message, /损坏 1 个/u);
+    assert.match(item.detail, /下次使用会重新生成/u);
+    assert.match(bad.message, /异常项 1 个/u);
   } finally {
     rmSync(cache, { recursive: true, force: true });
   }
 });
 
-test("工具 prune：只清按需缓存下的旧版本，不碰随包 manifest 与旧夹具引擎", async () => {
+test("工具 prune：清空 upstream 派生缓存并移除索引记录，不碰旧夹具引擎", async () => {
   const cache = tempRoot();
   try {
     const env = LAZY_ENV(cache);
     const current = dataAssetCacheRoot(env);
-    const old = join(dirname(current), "2020.01.01-old");
-    mkdirSync(old, { recursive: true });
-    writeFileSync(join(old, "junk.bin"), "old");
     mkdirSync(current, { recursive: true });
-    writeFileSync(join(current, "keep.bin"), "current");
+    writeFileSync(join(current, "junk.bin"), "derived-junk");
+    assert.equal((await runTool(env, { action: "list" })).ok, true);
     const pruned = await runTool(env, { action: "prune" });
     assert.equal(pruned.ok, true, pruned.message);
-    assert.match(pruned.message, /2020\.01\.01-old/u);
-    assert.ok(!existsSync(old));
-    assert.ok(existsSync(current));
-    assert.ok(existsSync(join(bundledAssetsRoot(), "manifest.json")));
-    const invalid = await runTool(env, { action: "prune", keep: 0 });
-    assert.equal(invalid.ok, false);
+    assert.match(pruned.message, /已清空 upstream/u);
+    assert.ok(!existsSync(current));
+    assert.ok(existsSync(join(SNAPSHOT, "manifest.json")), "测试夹具不归运行期 upstream prune 管");
+    assert.equal((await runTool(env, { action: "list" })).fileCount, 0);
   } finally {
     rmSync(cache, { recursive: true, force: true });
   }

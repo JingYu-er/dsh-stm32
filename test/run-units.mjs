@@ -241,9 +241,9 @@ for (const name of suites) {
       stdio: ["ignore", "pipe", "pipe"],
       // 单测不许受开发机上真实存在的 ~/.dsh-stm32/config.json 影响（装了工具链的机器上
       // search-roots 的"默认候选"断言会因此变红）；toolchain-units 自己会清掉这个变量再测配置读取。
-      // 这些是离线单测：默认让历史事实/SVD/工程用例继续显式读仓库里的 assets 夹具。
-      // 按需下载走 data-assets-units.test.mjs（套件自己清掉这个覆盖，进真实缓存路径）。
-      env: { ...process.env, DSH_STM32_ASSETS: path.join(fileURLToPath(new URL("..", import.meta.url)), "assets"), DSH_STM32_NO_CONFIG: "1", DSH_STM32_HOME: memoHome },
+      // 这些是离线单测：默认让历史事实/SVD/工程用例显式读 test/fixtures 的历史比对快照。
+      // 快照不是运行时资产；data-assets-units 自己清掉覆盖，验证默认派生/缓存路径。
+      env: { ...process.env, DSH_STM32_ASSETS: path.join(fileURLToPath(new URL("..", import.meta.url)), "test", "fixtures", "upstream-derived"), DSH_STM32_NO_CONFIG: "1", DSH_STM32_HOME: memoHome },
     });
   } catch (error) {
     out = String(error.stdout ?? "") + String(error.stderr ?? "");

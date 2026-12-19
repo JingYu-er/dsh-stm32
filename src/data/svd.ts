@@ -29,7 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { assetsRootInfo, errText, listInstalledVersions } from "../engine/assets.js";
-import { dataAssetCachePath, dataAssetCacheRoot, dataAssetMeta, readDataAssetCatalog, usesLegacyAssetOverride } from "../engine/data-assets.js";
+import { dataAssetCacheRoot, usesLegacyAssetOverride } from "../engine/data-assets.js";
 import { dfpPackNameForPart, dfpRootInfo, findCachedDfp, selectDfpDevice } from "../engine/dfp.js";
 import { locateCubemxDb, readMcuFacts } from "../engine/cubemx-db.js";
 import { resolveSearchConfig } from "./search-roots.js";
@@ -366,8 +366,7 @@ interface SvdLocation {
 function svdLocations(env: NodeJS.ProcessEnv): SvdLocation[] {
   const out: SvdLocation[] = [];
   if (!usesLegacyAssetOverride(env)) {
-    const catalog = readDataAssetCatalog();
-    return catalog.version === "" ? [] : [{ dir: dataAssetCacheRoot(env), version: catalog.version, profiles: ["full"], layout: "versioned" }];
+    return [{ dir: dataAssetCacheRoot(env), version: "upstream", profiles: ["full"], layout: "versioned" }];
   }
   const seen = new Set<string>();
   for (const installed of listInstalledVersions(env)) {
@@ -552,12 +551,6 @@ export function loadSvd(line: string, env: NodeJS.ProcessEnv = process.env): Svd
   }
   const locations = svdLocations(env);
   if (locations.length === 0) {
-    if (!usesLegacyAssetOverride(env)) {
-      return {
-        device: null,
-        failure: failureOf("assets-missing", wanted, dataAssetCachePath(SVD_REL_DIR + "/" + wanted + ".json", env), "读不到随包的 assets/manifest.json，无法定位按需 SVD 精简表；插件安装不完整，重装插件修复。"),
-      };
-    }
     const root = assetsRootInfo(env).root;
     return {
       device: null,
@@ -612,7 +605,7 @@ export function loadSvd(line: string, env: NodeJS.ProcessEnv = process.env): Svd
 
   if (!usesLegacyAssetOverride(env)) {
     const rel = SVD_REL_DIR + "/" + wanted + ".json";
-    const available = dataAssetMeta(rel) !== undefined;
+    const available = SVD_KNOWN_LINES.includes(wanted);
     return {
       device: null,
       failure: failureOf(
@@ -620,8 +613,8 @@ export function loadSvd(line: string, env: NodeJS.ProcessEnv = process.env): Svd
         wanted,
         tried[0] ?? "",
         available
-          ? "SVD 精简表 " + rel + " 尚未下载到缓存；首次在寄存器视图、寄存器读取或规划里用到这条 F1 产品线时会自动按需下载并校验 sha256。" + SVD_FULL_PROFILE_HINT + "。"
-          : "按需资产目录没有 SVD 精简表 " + rel + "（目前只收录 F1 的 " + SVD_KNOWN_LINES.join(" / ") + "）；不会为未收录的产品线下载 F1 数据。" + SVD_FULL_PROFILE_HINT + "。",
+          ? "SVD 精简表 " + rel + " 尚未现场生成到缓存；首次在寄存器视图、寄存器读取或规划里用到这条 F1 产品线时会从上游 ST 原始 SVD 自动解析。" + SVD_FULL_PROFILE_HINT + "。"
+          : "上游没有这条 F1 产品线的 SVD（目前支持 " + SVD_KNOWN_LINES.join(" / ") + "）；不会拿别的产品线数据顶替。" + SVD_FULL_PROFILE_HINT + "。",
       ),
     };
   }
@@ -795,8 +788,8 @@ export function loadSvdForChip(chip: string, env: NodeJS.ProcessEnv = process.en
     pack: "",
     version: loaded.device === null ? "" : loaded.device.version,
     note: loaded.device === null
-      ? (usesLegacyAssetOverride(env) ? "DFP 未缓存，内置资源也读不到" : "DFP 未缓存，SVD 精简表也不在按需缓存中或下载失败")
-      : (usesLegacyAssetOverride(env) ? "位域解释来自内置资源 SVD line=" + line : "位域解释来自按需下载的 SVD 精简表 line=" + line),
+      ? (usesLegacyAssetOverride(env) ? "DFP 未缓存，离线比对夹具也读不到" : "DFP 未缓存，运行期派生 SVD 缓存尚未生成或上游获取失败")
+      : (usesLegacyAssetOverride(env) ? "位域解释来自离线比对夹具 SVD line=" + line : "位域解释来自运行期由上游原始 SVD 现场派生的精简表 line=" + line),
   };
 }
 
