@@ -1,12 +1,12 @@
-# dsh-stm32
+# dsh-firmware
 
-[![GitHub stars](https://img.shields.io/github/stars/JingYu-er/dsh-stm32?color=4a6cf7)](https://github.com/JingYu-er/dsh-stm32)
-[![license](https://img.shields.io/github/license/JingYu-er/dsh-stm32)](LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/JingYu-er/dsh-firmware?color=4a6cf7)](https://github.com/JingYu-er/dsh-firmware)
+[![license](https://img.shields.io/github/license/JingYu-er/dsh-firmware)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4a6cf7)](#已知限制)
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#已知限制)
-[![version](https://img.shields.io/badge/version-0.1.17-orange)](https://github.com/JingYu-er/dsh-stm32/releases)
+[![version](https://img.shields.io/badge/version-0.2.0-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
 
-STM32 全流程工具层，以 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件形式分发：41 个工具、7 条斜杠命令与 1 个随包下发的 SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另含串口交互（Windows）与会话内的「调试台」面板。
+`dsh-firmware` 是面向多芯片固件开发的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件，当前完整支持 STM32：41 个工具、7 条斜杠命令与 1 个随包下发的 SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另含串口交互（Windows）与会话内的「调试台」面板。ESP32 为后续芯片平台，尚不在当前支持范围。
 
 在支持范围内，同一套工具从 F1 到 H7 用法一致；遇到不支持的芯片或功能，调用时会直接说明缺什么，不会给出一份猜出来的结果。
 
@@ -54,14 +54,25 @@ STM32 全流程工具层，以 [DeepSeek Harness (DSH)](https://github.com/deeps
 只需先具备 DSH 本体，工具链可以稍后补。
 
 ```powershell
-dsh plugin --profile desktop add dsh-stm32
+dsh plugin --profile desktop add dsh-firmware
 ```
 
-`dsh plugin` 等价于在 profile 目录执行 `pnpm add`，并把 `dsh-stm32` 写入该 profile 的 `dsh.profile.bundles`。安装后完全退出 DSH 再启动（插件层只在进程启动时加载）。
+`dsh plugin` 等价于在 profile 目录执行 `pnpm add`，并把 `dsh-firmware` 写入该 profile 的 `dsh.profile.bundles`。安装后完全退出 DSH 再启动（插件层只在进程启动时加载）。
 
-- 校验：`dsh plugin --profile desktop why dsh-stm32` 显示 `0.1.17`
-- 卸载：`dsh plugin --profile desktop remove dsh-stm32`，随后重启 DSH
+- 校验：`dsh plugin --profile desktop why dsh-firmware` 显示 `0.2.0`
+- 卸载：`dsh plugin --profile desktop remove dsh-firmware`，随后重启 DSH
 - 装到 Web：把 `desktop` 换成 `web`
+
+### 从 dsh-stm32 0.1.x 升级
+
+0.2.0 起仓库、npm 包和 DSH 插件名改为 `dsh-firmware`。旧包不会自动升级为不同包名的新包，请先卸载旧包，再安装新包：
+
+```powershell
+dsh plugin --profile desktop remove dsh-stm32
+dsh plugin --profile desktop add dsh-firmware@0.2.0
+```
+
+此版本只迁移对外身份，**现有工程与用户数据不需要迁移**：工具仍叫 `stm32_*`、斜杠命令仍叫 `stm32-*`，API 仍使用 `/dsh-stm32/api/*`，工程清单与缓存路径仍为 `.dsh-stm32`、`%LOCALAPPDATA%\dsh-stm32`、`~/.dsh-stm32`，环境变量仍识别 `DSH_STM32_*`。这些旧名称属于兼容层，不代表仍只支持 STM32；多厂商工具的 `firmware_*` 命名将在 ESP32 等后续平台落地时统一引入。
 
 ### 补齐工具链
 
@@ -99,8 +110,8 @@ npm 包不发布芯片事实或 SVD 精简表快照，也不依赖任何自建�
 仅开发或需要改代码时使用。`npm install` 与 `npm run build` 的说明见[开发与测试](#开发与测试)。
 
 ```powershell
-git clone https://github.com/JingYu-er/dsh-stm32.git
-cd dsh-stm32
+git clone https://github.com/JingYu-er/dsh-firmware.git
+cd dsh-firmware
 npm install --no-audit --no-fund   # 仅安装 typescript
 npm run build                      # tsc -> lib/，提交前必须执行
 ```
@@ -109,9 +120,9 @@ npm run build                      # tsc -> lib/，提交前必须执行
 
 ```powershell
 cd "$env:USERPROFILE\.dsh\profiles\desktop"
-pnpm add "link:D:\path\to\dsh-stm32"
+pnpm add "link:D:\path\to\dsh-firmware"
 
-# 在同一目录的 package.json 中把 "dsh-stm32" 追加到 dsh.profile.bundles
+# 在同一目录的 package.json 中把 "dsh-firmware" 追加到 dsh.profile.bundles
 # 随后重启 dsh（插件层只在进程启动时加载）
 ```
 
@@ -453,7 +464,7 @@ source [find target/stm32f1x.cfg]
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| 插件未加载 | profile 的 `dsh.profile.bundles` 未包含 `dsh-stm32`，或未重启 | 重装并重启 DSH；用 `dsh plugin --profile desktop why dsh-stm32` 校验 |
+| 插件未加载 | profile 的 `dsh.profile.bundles` 未包含 `dsh-firmware`，或未重启 | 重装并重启 DSH；用 `dsh plugin --profile desktop why dsh-firmware` 校验 |
 | 修改代码后行为未变 | 用 `file:` 安装，宿主读取的是拷贝 | 改用 `link:`，重新 `npm run build` 并重启 DSH |
 | 报缺工具链 | 未安装或路径未收录 | 先跑 `/stm32-env` 看缺什么，再 `/stm32-setup` 安装；或手工设置 `binDirs` |
 | 烧录报探针占用 | 其他调试器（VS Code、残留 openocd）持有探针 | `/stm32-stop`，关闭其他调试器后重试；`stm32_doctor` 会列出残留进程 |
@@ -467,7 +478,7 @@ source [find target/stm32f1x.cfg]
 | 命令 | 作用 |
 | --- | --- |
 | `npm run build` | `tsc` 编译到 `lib/`，并复制客户端与数据资源 |
-| `node test/run-units.mjs` | 离线单测：全部套件共 1577 项通过，不需要板子（上游派生用假 fetch，不联网；只有隔离的派生测试读取显式历史夹具） |
+| `node test/run-units.mjs` | 离线单测：全部套件共 1580 项通过，不需要板子（上游派生用假 fetch，不联网；只有隔离的派生测试读取显式历史夹具） |
 | `node .dsh-stm32/acceptance.mjs` | 本机验收脚本：面板 API、事件流、证据、产物、故障、中断、串口与探针 |
 | `npm run test:pack` | 打包 tarball、解包、用解包产物实际建一次寄存器工程 |
 | `npm run test:size` | 包体与资产护栏 |
@@ -492,7 +503,7 @@ lib/                tsc 产物与复制后的资源（随包发布）
 assets/ioc/        仓库保存并随包发布的 .ioc 族模板（family）与 F1 参考模板（minimal）
 assets/templates/  .ioc 模板的仓库原始输入，仅开发参考，不进 npm 包
 templates/          建工程模板、寄存器模板、串口桥与 RTT 模板
-test/               117 个离线 *-units.test.mjs 套件及验收 / e2e 脚本
+test/               118 个离线 *-units.test.mjs 套件及验收 / e2e 脚本
 scripts/            构建、打包、体积与冒烟脚本
 docs/               开发笔记、精读指南、规格书、图表
 ```
@@ -503,7 +514,7 @@ docs/               开发笔记、精读指南、规格书、图表
 - [开发笔记](docs/development-notes.md)：里程碑、宿主契约问题、各工具实现细节与实测数据
 - [画布说明](docs/canvas.md)：命名与工程身份、采样、节点与子流程、仪表盘、持久化与 Web API
 - [画布路线图](docs/canvas-plan.md)：已完成能力、历史计划与版本迁移说明
-- [源码精读指南](docs/reading-guide.md)：早期源码快照的分层阅读顺序与不变量；0.1.17 的数据派生入口见更新日志
+- [源码精读指南](docs/reading-guide.md)：早期源码快照的分层阅读顺序与不变量；0.2.0 的包更名与兼容边界、0.1.17 的数据派生入口见更新日志
 - [浏览器桥接调试台](docs/browser-bridge.md)：普通浏览器接真实 DSH 后端的步骤、Cookie 注入、会话参数与排查
 - 发布说明：按版本随发布页提供，历史见 git 历史与开发笔记
 - 可视化：[架构总览](docs/diagrams/dsh-stm32-architecture.html) / [主线旅程](docs/diagrams/dsh-stm32-journey.html)（单文件 HTML，离线可开）

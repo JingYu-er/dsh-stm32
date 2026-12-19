@@ -1,7 +1,7 @@
-# dsh-stm32 源码精读指南
+# dsh-firmware 源码精读指南（原 dsh-stm32）
 
 > 面向：第一次读这个仓库、并且要改它的人。
-> **版本说明（0.1.17）**：第 1–13 章是早期源码快照，其中的行数、工具数、路由数、路由名与套件数只作阅读顺序参考，**不是当前统计**。当前口径是 **41 个工具、7 条斜杠命令、117 个离线单测套件 / 1577 项通过**；工具数量与契约见 [README](../README.md)，画布、Agent 工具、子流程与 revision 见 [画布说明](canvas.md)，运行期从官方上游派生的芯片事实、SVD 与仓库保存的 `.ioc` 模板见 [数据资产说明](data-assets.md)，变更全量见 [更新日志](../CHANGELOG.md)。画布相关入口：`src/tools/canvas.ts`、`src/engine/canvas-scene.ts`、`src/engine/flow-store.ts`、`src/engine/project-conf.ts`、`client/src/02-flow.js`、`client/src/03-canvas-dashboard.js`；派生资产入口：`src/engine/data-assets.ts`、`src/engine/derive-device-facts.ts`；`.ioc` 模板保存在 `assets/ioc/family`，读取入口 `src/engine/scaffold.ts`。前端源码已拆为 `client/src/` 下多个片段，构建时拼为 `client/client.js` 再复制到 `lib/client.js`。
+> **版本说明（0.2.0）**：第 1–13 章是早期源码快照，其中的行数、工具数、路由数、路由名与套件数只作阅读顺序参考，**不是当前统计**。当前口径是 **41 个工具、7 条斜杠命令、118 个离线单测套件 / 1580 项通过**；工具数量与契约见 [README](../README.md)，画布、Agent 工具、子流程与 revision 见 [画布说明](canvas.md)，运行期从官方上游派生的芯片事实、SVD 与仓库保存的 `.ioc` 模板见 [数据资产说明](data-assets.md)，变更全量见 [更新日志](../CHANGELOG.md)。画布相关入口：`src/tools/canvas.ts`、`src/engine/canvas-scene.ts`、`src/engine/flow-store.ts`、`src/engine/project-conf.ts`、`client/src/02-flow.js`、`client/src/03-canvas-dashboard.js`；派生资产入口：`src/engine/data-assets.ts`、`src/engine/derive-device-facts.ts`；`.ioc` 模板保存在 `assets/ioc/family`，读取入口 `src/engine/scaffold.ts`。前端源码已拆为 `client/src/` 下多个片段，构建时拼为 `client/client.js` 再复制到 `lib/client.js`。
 >
 > **历史快照的原始规模**：165 个 TypeScript 文件约 62.9k 行，外加一个手写的浏览器 bundle（`client/client.js`，6329 行）；当时芯片事实随包内置（`src/data/device-facts.ts` 读 `assets/device/f1/chips.json`），`DSH_STM32_ASSETS` 可覆盖。**最新更新**：运行期不再发布设备事实或 SVD 快照，它们从 ST 官方开放引脚数据/官方 CMSIS 仓与上游原始 SVD 现场派生到 upstream 缓存；非 F1 HAL `.ioc` 模板保留在仓库 `assets/ioc/family` 并随包发布，建工程直接读取。正文里“随包内置事实/查内置 resources/按需下载静态表/运行期生成模板”的历史描述以 `docs/data-assets.md` 与 §375 为准；`DSH_STM32_ASSETS` 仅用于离线测试夹具。第 1–11 章的按文件行数与工具数保留 D 阶段口径。
 > 读完这份指南你应该能回答：一次工具调用从宿主进来到 openocd 退出中间经过了谁；哪几条不变量破了一定出事；要改某个功能得动哪几个文件；哪些行为有测试兜着、哪些只能上板子验。
@@ -101,7 +101,7 @@ flowchart TD
 
 三件事，只有三件：
 
-1. **声明身份与依赖**：`export const name = "dsh-stm32"`、`export const inject = ["tools", "subprocess", "jobs"]`。这三个是硬依赖，缺了插件不加载。
+1. **声明身份与依赖**：`export const name = "dsh-firmware"`（0.1.x 及早期快照为 `"dsh-stm32"`）、`export const inject = ["tools", "subprocess", "jobs"]`。这三个是硬依赖，缺了插件不加载。
 2. **apply(ctx) 里按「先探测、再操作」的顺序注册 37 个工具**：env_install → download → firmware_install → project_create → project_export → code_patch → generate → ioc_inspect → ioc_plan → ioc_apply → ioc_verify → build → flash → debug_run → debug_session → regs_read → route_plan → schematic → rtt → watch → assets → cache → doctor → serial → web_routes。顺序本身不影响功能（工具注册是平铺的），但排列是「用户上手顺序」。
 3. **注册可选层并挂三个事件**：commands / skills 走 `ctx.inject([...], scope => ...)`，宿主没组合这些服务时静默跳过，工具照常工作；webServer 路由在`registerWebRoutes` 里自己判断。
 

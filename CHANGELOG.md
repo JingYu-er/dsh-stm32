@@ -1,5 +1,25 @@
 # 更新日志
 
+## 0.2.0 — 2026-12-19
+
+### 变更
+
+- **仓库、npm 包与 DSH 插件更名为 `dsh-firmware`**：从“STM32 专用工具”调整为面向多芯片固件的全流程插件；当前唯一完整支持的平台仍是 STM32，ESP32 及 `firmware_*` 统一工具面属于后续版本。Host 导出名、`cordis.patch.yml` 的包引用、客户端模块 ID 与设置页标题（`DSH Firmware 设置`）同步更新，包描述和 README 中英文同步为新的跨芯片定位。
+- **旧版兼容层保持不变**：41 个工具继续使用 `stm32_*`，7 条斜杠命令继续使用 `stm32-*`；`cordis` entry id 仍为 `stm32`，HTTP API 仍为 `/dsh-stm32/api/*`，项目元数据与缓存仍使用 `.dsh-stm32`、`%LOCALAPPDATA%\dsh-stm32`、`~/.dsh-stm32`，环境变量仍识别 `DSH_STM32_*`。0.2.0 只改对外身份，不要求用户迁移工程、画布、调试台布局或缓存；不存在的 `firmware_*` 兼容别名不会虚报。
+- **MCU 事实输出与内置 Skill 使用新品牌**：`dsh/mcu.json` 的 `generator.plugin` 改为 `dsh-firmware`（schema 仍为 `dsh-mcu/1`）；随包 STM32 Skill 的标题、说明与包安装示例更新为新名称，工具与工作流约束本身不变。
+- **新增身份迁移单测**：核对包元数据、Host/loader/客户端名称一致，以及旧 API 前缀、项目清单 kind 与画布存储路径仍稳定。发布版共 118 个离线套件、1580 项通过、0 失败；npm tarball 2510.0 KB / 解包 365 个文件，解包烟测与包体护栏通过。
+
+### 升级
+
+由于 npm 包名变化，已安装的 `dsh-stm32` 不会原地升级。先卸载旧包再安装新包并重启 DSH：
+
+```powershell
+dsh plugin --profile desktop remove dsh-stm32
+dsh plugin --profile desktop add dsh-firmware@0.2.0
+```
+
+仓库地址改为 <https://github.com/JingYu-er/dsh-firmware>；`v0.1.17` 及更早的 `dsh-stm32` 发布记录保留。
+
 ## 0.1.17 — 2026-12-19
 
 ### 变更

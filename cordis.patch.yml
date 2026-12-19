@@ -1,6 +1,7 @@
 # dsh bundle layer: 只挂载宿主侧工具（无 UI）。
 # 安装方式见 README：把本包放进 profile 的 node_modules，并在 profile 的
-# package.json 的 dsh.profile.bundles 里加 "dsh-stm32"。
+# package.json 的 dsh.profile.bundles 里加 "dsh-firmware"。
+# id 保留 0.1.x 的稳定技术标识；包名与展示名从 0.2.0 起为 dsh-firmware。
 - insert:
     - id: stm32
-      name: dsh-stm32
+      name: dsh-firmware

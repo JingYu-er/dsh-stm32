@@ -1,5 +1,5 @@
 /**
- * MCU 事实文件（S184）：dsh-stm32 把 .ioc 里的事实写成一份 JSON，别的插件只读它。
+ * MCU 事实文件（S184）：dsh-firmware（原 dsh-stm32）把 .ioc 里的事实写成一份 JSON，别的插件只读它。
  *
  * 设计约束：单一写者、工程相对路径、带来源指纹（sha256 + mtime）、字段稳定排序，
  * 同一输入同字节，便于提交与 diff。事实不是配置：手改这个文件没有意义，下一次生成会覆盖。
@@ -93,7 +93,7 @@ export function collectMcuInfo(projectDir: string, env: NodeJS.ProcessEnv = proc
   if (report.warnings.length > 0) notes.push("引脚检查有 " + String(report.warnings.length) + " 条提醒，见 stm32_ioc_inspect。");
   const info: McuInfo = {
     schema: MCU_INFO_SCHEMA,
-    generator: { plugin: "dsh-stm32", version: pluginVersion() },
+    generator: { plugin: "dsh-firmware", version: pluginVersion() },
     generatedAt: new Date().toISOString(),
     source: {
       ioc: relative(dir, report.iocPath).replace(/\\/gu, "/"),

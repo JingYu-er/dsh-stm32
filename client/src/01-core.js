@@ -284,7 +284,7 @@
     /* ------------------------------ 面板主体 ------------------------------ */
 
     /**
-     * 设置页里的「DSH-STM32 设置」一节（S238）：工具链 + 调试台。
+     * 设置页里的「DSH Firmware 设置」一节（S238）：工具链 + 调试台。
      * 组件自己取数据：注册时不传 locale、不传 inject，宿主只负责把这块内容
      * 摆进设置面板的内容列（settings.section 的所有者只保证一个 close 回调）。
      */
@@ -705,7 +705,7 @@
       return e(
         "div",
         { style: styles.root, className: "d32-page" },
-        e("h2", { style: styles.title }, "DSH-STM32 设置"),
+        e("h2", { style: styles.title }, "DSH Firmware 设置"),
         e(
           "p",
           { style: styles.lead },

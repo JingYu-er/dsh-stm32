@@ -1,5 +1,5 @@
 /**
- * dsh-stm32 —— 插件入口（宿主侧，无 UI）。
+ * dsh-firmware（原 dsh-stm32）—— 插件入口（宿主侧，无 UI）。
  *
  * 结构：L0 engine/subprocess-runner（进程）→ L1 engine/*（纯逻辑）→
  *      L3 tools/*（模型可见工具）← 本文件只做装配。
@@ -59,7 +59,7 @@ import { monitorService } from "./engine/monitor/service.js";
 import { watchRecorder } from "./engine/watch-record.js";
 import type { DshContext, WorkingDirectoryService } from "./types.js";
 
-export const name = "dsh-stm32";
+export const name = "dsh-firmware";
 export const inject = ["tools", "subprocess", "jobs"];
 
 /**

@@ -1,7 +1,7 @@
 {
-  "name": "dsh-stm32",
-  "version": "0.1.17",
-  "description": "DSH 插件：STM32 全流程工具层（HAL 多族 + 寄存器 21 族）—— 环境探测、.ioc 事务、生成工程、编译、烧录、调试；芯片事实从 ST 官方上游现场派生，.ioc 族模板保存在仓库",
+  "name": "dsh-firmware",
+  "version": "0.2.0",
+  "description": "DSH 插件：面向多芯片的固件开发全流程工具（当前支持 STM32）—— 环境探测、.ioc 配置、工程生成、编译、烧录、调试与实时观测",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -44,20 +44,22 @@
     "arm",
     "embedded",
     "firmware",
+    "firmware-development",
+    "microcontroller",
     "stm32cubemx",
     "openocd",
     "cmsis-dap",
     "gdb"
   ],
   "license": "Apache-2.0",
-  "author": "dsh-stm32 contributors",
+  "author": "dsh-firmware contributors",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/JingYu-er/dsh-stm32.git"
+    "url": "git+https://github.com/JingYu-er/dsh-firmware.git"
   },
-  "homepage": "https://github.com/JingYu-er/dsh-stm32#readme",
+  "homepage": "https://github.com/JingYu-er/dsh-firmware#readme",
   "bugs": {
-    "url": "https://github.com/JingYu-er/dsh-stm32/issues"
+    "url": "https://github.com/JingYu-er/dsh-firmware/issues"
   },
   "dsh": {
     "bundle": {

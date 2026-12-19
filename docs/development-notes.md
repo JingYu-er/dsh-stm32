@@ -1,5 +1,19 @@
 # 开发笔记（原 README）
 
+## 2026-12-19：dsh-firmware 0.2.0 更名与兼容边界
+
+判断：仓库、npm 包与展示品牌先迁移为芯片中性的 `dsh-firmware`；当前只有 STM32 适配，因此不提前把 41 个工具改成 `firmware_*`。0.2.0 只变更对外身份，现有工具、斜杠命令、配置与工程数据保持原路径，等 ESP32 等平台落地时再统一公共工具面，避免“通用前缀包着 STM32 专用工具”以及新旧两套工具同时注册造成数量翻倍。
+
+改动与取舍：
+
+- `package.json`、`package-lock.json`、`cordis.patch.yml` 的包引用、Host `export const name`、浏览器模块 `id` 与设置标题统一为 `dsh-firmware`；发布版本 `0.2.0`，包描述与中英文 README 使用“面向多芯片、当前支持 STM32”的如实表述。
+- `cordis.patch.yml` 的 entry `id: stm32` 暂保留。它是已有 profile 的稳定技术标识，不等同于包名；同时修改它会把升级放大成两套身份迁移。
+- **兼容性是有意保留，不是漏改**：`stm32_*` 工具、`stm32-*` 命令、`/dsh-stm32/api/*`、`.dsh-stm32/` 工程元数据与画布文件、`%LOCALAPPDATA%\dsh-stm32` / `~/.dsh-stm32` 缓存、`DSH_STM32_*` 环境变量与浏览器存储键均不动。工程里的持久化字段尤其不能只换名字，否则旧工程会从列表消失。
+- `dsh/mcu.json` 的 `generator.plugin` 是新写入的机器可读生成者身份，改为 `dsh-firmware`；schema `dsh-mcu/1` 不变。STM32 单片机的 Skill 口径仍只声明 STM32，不把 ESP32 写成已支持。
+- 安装层是显式破坏点：npm 包名变了，旧 `dsh-stm32` 不会自动更新为 `dsh-firmware`；升级必须先卸载旧包再安装新包，README 中英文都给出命令。GitHub 旧仓库地址只作平台重定向，不当作长期安装方案。
+
+验收：新增 `test/identity-units.test.mjs` 3 项，核对包与 Host/loader/客户端身份，并钉住 API/项目/画布兼容路径。改动后 118 个离线套件 **1580 项通过、0 失败**；`npm run test:pack` 全部通过；包体 **2510.0 KB / 365 个文件**，护栏通过。教训：品牌更名要列清“哪些名字是契约”，不能全局查找替换；**用户数据路径和已发布的 API 名属于契约，展示名和包安装身份才属于品牌**。
+
 > 页面命名统一：调试台中的原 Monitor 页面现称“画布”（活动标识 `canvas`，文件/接口/组件用 canvas）；下文历史里程碑保留当时的文字，后端 MonitorService 仍是采样引擎名称。
 
 > 最新资源交付口径（2026-12-19）：§85「assets/ 随包分发」、§373「自建仓按需下载」被 §374 取代；随后用户确认 `.ioc` 模板可以保留在仓库，§375 恢复模板随仓库/包分发。自建数据仓已弃置；npm 包不发布设备事实或 SVD 快照，它们从 ST 官方开放引脚数据/官方 CMSIS 仓及上游原始 SVD 现场派生到运行期缓存。非 F1 HAL `.ioc` 族模板保存在 `assets/ioc/family` 并随 npm 包发布，建工程直接读取，不再运行时生成。当前口径见 `docs/data-assets.md` 与 §375；历史全量快照留在 `test/fixtures/upstream-derived`，只作离线测试比对。

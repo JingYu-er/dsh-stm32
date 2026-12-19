@@ -37,7 +37,7 @@ assignees: ''
 | 项 | 值 |
 | --- | --- |
 | dsh-stm32 版本（`package.json` 的 `version`） | 0.1.0 |
-| 安装方式 | `link:` 本地路径 / `dsh plugin add dsh-stm32`（npm）/ `github:JingYu-er/dsh-stm32` / 其它 |
+| 安装方式 | `link:` 本地路径 / `dsh plugin add dsh-firmware`（npm）/ `github:JingYu-er/dsh-firmware` / 旧版 `dsh-stm32` / 其它 |
 | dsh 版本 / 启动方式（桌面端 / `dsh web` / CLI） | |
 | Windows 版本（`winver`） | |
 | Node 版本（`node -v`） | |

@@ -1,12 +1,12 @@
-# dsh-stm32
+# dsh-firmware
 
-[![GitHub stars](https://img.shields.io/github/stars/JingYu-er/dsh-stm32?color=4a6cf7)](https://github.com/JingYu-er/dsh-stm32)
-[![license](https://img.shields.io/github/license/JingYu-er/dsh-stm32)](LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/JingYu-er/dsh-firmware?color=4a6cf7)](https://github.com/JingYu-er/dsh-firmware)
+[![license](https://img.shields.io/github/license/JingYu-er/dsh-firmware)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4a6cf7)](#known-limitations)
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#known-limitations)
-[![version](https://img.shields.io/badge/version-0.1.17-orange)](https://github.com/JingYu-er/dsh-stm32/releases)
+[![version](https://img.shields.io/badge/version-0.2.0-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
 
-Full-chain STM32 tooling distributed as a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin: 41 tools, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel.
+`dsh-firmware` is a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin for end-to-end firmware development across MCU families, with complete STM32 support today. It provides 41 tools, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel. ESP32 is a planned target and is not supported yet.
 
 Within the supported range the same tools behave the same way from F1 to H7; for an unsupported family or capability the call states what is missing instead of returning a guessed result.
 
@@ -54,14 +54,25 @@ This plugin puts the hardware side inside DSH: the `.ioc` is readable and writab
 Only DSH itself is required at this point; the toolchain can be added later.
 
 ```powershell
-dsh plugin --profile desktop add dsh-stm32
+dsh plugin --profile desktop add dsh-firmware
 ```
 
-`dsh plugin` runs `pnpm add` inside the profile directory and appends `dsh-stm32` to that profile's `dsh.profile.bundles`. Exit DSH completely and start it again afterwards; bundle layers load at process start only.
+`dsh plugin` runs `pnpm add` inside the profile directory and appends `dsh-firmware` to that profile's `dsh.profile.bundles`. Exit DSH completely and start it again afterwards; bundle layers load at process start only.
 
-- Verify: `dsh plugin --profile desktop why dsh-stm32` prints `0.1.17`
-- Uninstall: `dsh plugin --profile desktop remove dsh-stm32`, then restart DSH
+- Verify: `dsh plugin --profile desktop why dsh-firmware` prints `0.2.0`
+- Uninstall: `dsh plugin --profile desktop remove dsh-firmware`, then restart DSH
 - Web profile: replace `desktop` with `web`
+
+### Upgrade from dsh-stm32 0.1.x
+
+Starting with 0.2.0, the repository, npm package and DSH plugin name are `dsh-firmware`. An installed `dsh-stm32` package will not update automatically across a package rename; remove it first, then install the new package:
+
+```powershell
+dsh plugin --profile desktop remove dsh-stm32
+dsh plugin --profile desktop add dsh-firmware@0.2.0
+```
+
+This release migrates the public identity only; **existing projects and user data need no migration**. Tools remain `stm32_*`, slash commands remain `stm32-*`, the API remains under `/dsh-stm32/api/*`, project metadata and caches remain under `.dsh-stm32`, `%LOCALAPPDATA%\dsh-stm32` and `~/.dsh-stm32`, and `DSH_STM32_*` environment variables are still recognized. These legacy names are compatibility identifiers, not a statement that only STM32 is supported; cross-vendor `firmware_*` names will be introduced together with ESP32 and later platforms.
 
 ### Add the toolchain
 
@@ -99,8 +110,8 @@ The npm package publishes no chip-fact or condensed-SVD snapshots, and does not 
 Only for development or when the code itself must change. Build and test commands are listed under [Development and testing](#development-and-testing).
 
 ```powershell
-git clone https://github.com/JingYu-er/dsh-stm32.git
-cd dsh-stm32
+git clone https://github.com/JingYu-er/dsh-firmware.git
+cd dsh-firmware
 npm install --no-audit --no-fund   # typescript only
 npm run build                      # tsc -> lib/, required before committing
 ```
@@ -109,9 +120,9 @@ Mount a working copy with `link:`, not `file:`:
 
 ```powershell
 cd "$env:USERPROFILE\.dsh\profiles\desktop"
-pnpm add "link:D:\path\to\dsh-stm32"
+pnpm add "link:D:\path\to\dsh-firmware"
 
-# append "dsh-stm32" to dsh.profile.bundles in that directory's package.json
+# append "dsh-firmware" to dsh.profile.bundles in that directory's package.json
 # restart dsh afterwards (bundle layers load at process start only)
 ```
 
@@ -431,7 +442,7 @@ Without `openocd.cfg`, the debug script follows the chip family in the `.ioc` (F
 
 | Symptom | Cause | Action |
 | --- | --- | --- |
-| Plugin not loaded | `dsh.profile.bundles` lacks `dsh-stm32`, or DSH was not restarted | Reinstall and restart; verify with `dsh plugin --profile desktop why dsh-stm32` |
+| Plugin not loaded | `dsh.profile.bundles` lacks `dsh-firmware`, or DSH was not restarted | Reinstall and restart; verify with `dsh plugin --profile desktop why dsh-firmware` |
 | Code changes have no effect | Installed via `file:`, so the host reads a copy | Switch to `link:`, rebuild with `npm run build`, restart DSH |
 | Missing toolchain reported | Not installed, or path not discovered | Run `/stm32-env` to see what is missing, then `/stm32-setup`; or set `binDirs` manually |
 | Flash reports the probe is busy | Another debugger (VS Code, leftover openocd) holds the probe | `/stm32-stop`, close other debuggers, retry; `stm32_doctor` lists leftover processes |
@@ -445,7 +456,7 @@ Without `openocd.cfg`, the debug script follows the chip family in the `.ioc` (F
 | Command | Purpose |
 | --- | --- |
 | `npm run build` | `tsc` into `lib/`, copying client and data assets |
-| `node test/run-units.mjs` | Offline unit tests: 1577 passing checks across all suites, no board required (upstream derivation uses a fake fetch; only isolated derivation tests read an explicit history fixture) |
+| `node test/run-units.mjs` | Offline unit tests: 1580 passing checks across all suites, no board required (upstream derivation uses a fake fetch; only isolated derivation tests read an explicit history fixture) |
 | `node .dsh-stm32/acceptance.mjs` | Local acceptance script: panel API, event stream, evidence, artifacts, faults, interrupts, serial, probe |
 | `npm run test:pack` | Pack, unpack and scaffold a register project with the unpacked build |
 | `npm run test:size` | Package and asset guards |
@@ -481,7 +492,7 @@ docs/               development notes, reading guide, spec, diagrams
 - [Development notes](docs/development-notes.md): milestones, host-contract issues, per-tool implementation details and measurements
 - [Canvas guide](docs/canvas.md): naming and project identity, sampling, nodes and subflows, dashboards, persistence and Web API
 - [Canvas roadmap](docs/canvas-plan.md): completed capabilities, historical plan and version migration notes
-- [Source reading guide](docs/reading-guide.md): layered reading order and invariants from an early source snapshot; see the changelog for 0.1.17 data-derivation changes
+- [Source reading guide](docs/reading-guide.md): layered reading order and invariants from an early source snapshot; see the changelog for the 0.2.0 package rename and compatibility boundary, and the 0.1.17 data-derivation changes
 - Release notes: provided per release on the release page; history lives in git and the development notes
 - Visuals: [architecture](docs/diagrams/dsh-stm32-architecture.html) / [main journey](docs/diagrams/dsh-stm32-journey.html) — single-file HTML, opens offline
 

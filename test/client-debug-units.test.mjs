@@ -106,7 +106,7 @@ test("调试台按 VSCode 的习惯给了快捷键，设置页能显示与调整
   assert.ok(source.includes("api.indentWithTab"), "Tab 缩进交给内核，不再手写插空格");
   assert.ok(source.includes("const WB_KEYS_KEY ="), "Tab 宽度单独存一份");
   assert.ok(source.includes("dsh-stm32: settings section"), "设置节仍然注册");
-  assert.ok(source.includes('label: () => "DSH-STM32 设置"'), "设置页改名为 DSH-STM32 设置");
+  assert.ok(source.includes('label: () => "DSH Firmware 设置"'), "设置页使用 DSH Firmware 品牌名");
   assert.ok(source.includes('"重置调试台布局"'), "布局存坏了要能一键复位");
   assert.ok(source.includes('gridTemplateColumns: "190px minmax(0, 1fr)"'), "快捷键表两列（S250 去掉来源列），键位与说明不能竖排（S238）");
   assert.ok(source.includes('{ keys: "Ctrl+Alt+G", action: "跳到指定行" }'), "列出来的键位必须是内核真正绑了的（S250）");
@@ -218,7 +218,7 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
   try {
     await import("../lib/client.js");
     assert.ok(loaded !== null, "client.js 必须调用 __ModuleLoader__.load");
-    assert.equal(loaded.id, "dsh-stm32");
+    assert.equal(loaded.id, "dsh-firmware");
     const exports = loaded.factory((name) => {
       if (name === "react") return React;
       if (name === "react/jsx-runtime") return { jsx: React.createElement, jsxs: React.createElement };
@@ -245,7 +245,7 @@ test("client.js：注册设置面板与调试台两个槽位，调试台可渲�
     const debug = registered.find((item) => item.definition.name === "conversation.view");
     assert.ok(settings !== undefined, "设置面板槽位不能丢");
     assert.equal(settings.definition.id, "stm32");
-    assert.equal(settings.definition.label(), "DSH-STM32 设置");
+    assert.equal(settings.definition.label(), "DSH Firmware 设置");
     assert.ok(debug !== undefined, "调试台槽位必须注册");
     assert.equal(debug.definition.id, "stm32-debug");
     assert.equal(debug.definition.label(), "调试台");

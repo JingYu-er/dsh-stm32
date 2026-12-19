@@ -327,7 +327,7 @@
                 name: "settings.section",
                 id: "stm32",
                 order: 40,
-                label: () => "DSH-STM32 设置",
+                label: () => "DSH Firmware 设置",
               },
               Stm32Section,
             ),
