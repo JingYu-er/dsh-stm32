@@ -4,6 +4,7 @@
 
 ### 修复
 
+- **剩余派生数据与 `.ioc` 模板全部改为按需下载**：npm 包现在只带 `assets/manifest.json` 目录（路径、字节数、sha256），不再内置 21 族芯片事实、F1 SVD 精简表或 `.ioc` 模板；解包体积约减少 2.7 MB。文件固定到公开资产仓的完整 commit，实际触发才按单文件下载到 `<DSH_STM32_CACHE>/assets/<version>/`，四源回退、sha256 校验、命中零请求、坏缓存重下；`DSH_STM32_OFFLINE=1` / `download=false` 离线只读缓存。`stm32_assets` 改为按需目录/缓存诊断，`stm32_cache` 可列出与清理数据资产条目；`src/engine/tool-events.ts` 在工具执行前按参数与工程 `.ioc` 只预取所需的族，寄存器读取 / ioc 规划按 F1 line 取 SVD，HAL 建工程按非 F1 族取 `.ioc`。新增 `test/data-assets-units.test.mjs`；打包烟测从「包含真实文件」改为只带 manifest 并用解包产物实际下载到缓存后建工程。详见 `docs/data-assets.md`。
 - **不再预置 F1 原始固件资产**：删除 `assets/headers/f1`、`assets/startup/f1`、`assets/ld/f1` 的 44 个文件，F1 与其它系列统一由寄存器路线按型号首次下载 CMSIS 设备头/启动文件到用户缓存并校验；链接脚本继续由通用模板按型号渲染。资源生成器不再产出这些副本，写模式会清理旧残留，`--check` 会将旧目录视为多余文件。
 - **内置资源清单与许可归属同步**：资产版本升至 `2026.12.19-1`，只保留 27 个派生设备事实与 34 个 `.ioc` 模板（共 61 个）；`core` / `full` 保留为同义兼容入口。NOTICE、资产 README 及中英文文档明确区分随包事实/工程模板、运行时下载的厂商文件与缓存中的第三方声明。
 

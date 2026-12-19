@@ -36,6 +36,7 @@ import type { SvdDevice, SvdFailure, SvdField, SvdPeripheral } from "../data/svd
 import { readIocMcuName } from "../engine/svd-tree.js";
 import type { DshContext, JsonSchema, SubprocessService, ToolExec } from "../types.js";
 import { resolveFirmwareDir, validateToolArgs } from "./project-dir.js";
+import { ensureDataAsset, ensureDeviceFactsFor, svdRelForLine, usesLegacyAssetOverride } from "../engine/data-assets.js";
 
 export const REGS_TOOL = "stm32_regs_read";
 
@@ -596,6 +597,14 @@ export function registerRegsRead(ctx: DshContext): void {
       }
 
       const resolution = await resolveFirmwareDir(ctx, args.projectDir, exec);
+      if (!usesLegacyAssetOverride(process.env)) {
+        const cpn = readIocCpn(resolution.projectDir);
+        if (cpn !== "") {
+          await ensureDeviceFactsFor(cpn, { signal: exec.signal });
+          const line = lineFromChip(cpn);
+          if (svdRelForLine(line) !== null) await ensureDataAsset("device/f1/svd/" + line + ".json", { signal: exec.signal });
+        }
+      }
 
       // D2：先把符号名/外设名解析成地址（零成本、不占探针）。解析不了就直接失败——
       // 没解析清楚就去借探针，等于白占一次硬件。

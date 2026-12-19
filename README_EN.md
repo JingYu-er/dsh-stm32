@@ -90,9 +90,9 @@ When the missing piece is unclear, check the diagnosis first:
 
 Read-only checks: toolchain completeness, leftover openocd / gdb processes holding the probe, gdb port usage, whether `.elf` and `.ioc` exist in the project, and whether the `.ioc` has a configuration that would lose SWD after flashing.
 
-### Bundled assets
+### On-demand data assets
 
-The plugin bundles only derived facts and project templates: the mapping from part number to startup filename, device macro and Flash / RAM size, `.ioc` templates, and condensed F1 SVD register facts. It does **not** bundle CMSIS device headers, startup files or raw linker scripts for any family. Like every other family, the register route downloads the files it needs by part on first use into the user cache, verifies them with sha256, and reuses that cache afterwards; the HAL route takes project files from the locally installed CubeMX firmware package. `stm32_assets verify` checks the bundled facts manifest and points to a reinstall when files are missing.
+The npm package ships only a small `assets/manifest.json` catalog (path, byte count, sha256); it does not bundle chip tables, condensed register tables or `.ioc` templates. Files are downloaded individually on first actual use and verified with sha256: device facts per family, F1 SVD by line, and non-F1 HAL templates per family. Nothing prefetches the whole pack. The cache defaults to `%LOCALAPPDATA%\dsh-stm32\cache\assets\<version>` and is reused afterwards; `stm32_assets list/verify` inspect it and `stm32_cache purge` removes it. With `DSH_STM32_OFFLINE=1`, only cached files are used. CMSIS headers, startup files, core headers and raw linker scripts are also not bundled: the register route downloads them per part from upstream, and the HAL route uses the locally installed CubeMX firmware package. See [data assets](docs/data-assets.md) for triggers, pinned remote URLs and cache details.
 
 ### Install from source
 
@@ -130,7 +130,7 @@ This chain was verified on real hardware, driven entirely by tool calls. Every s
 | 5 | Flash only: program + verify + reset | `stm32_flash` | 2.1–2.6 s |
 | 6 | Read `GPIOC.ODR` (or address `0x4001100C`) and confirm the state toggles | `stm32_regs_read` | 0.4–1.3 s |
 
-Step 6 uses symbolic names, which rely on the bundled register tables. With an incomplete installation the address form `0x4001100C` still works, but the report carries no register names or bitfields.
+Step 6 uses symbolic names from the on-demand F1 condensed SVD table (downloaded and verified on the first register-tool call). Without network or cache, the address form `0x4001100C` still works, but the report carries no register names or bitfields; retry online to restore symbolic decoding.
 
 On the model side a single sentence suffices: "Create an STM32F103C8T6 blink project in `D:\work\blink`, build it and flash it".
 
@@ -159,8 +159,8 @@ Boundaries are listed under [Known limitations](#known-limitations): HAL scaffol
 | `stm32_env_install` | Installs MSYS2 and toolchain components (gcc / gdb / openocd / cmake / ninja); plan only by default, executes with `dryRun:false` + `confirm:true`; writes user-level PATH only, no administrator rights |
 | `stm32_download` | Download without installing: J-Link direct link with checksum; CubeMX / CubeProgrammer open the official page or validate a local file |
 | `stm32_firmware_install` | Downloads and assembles STM32Cube firmware packages, official archive first, GitHub assembly as fallback; plan only by default |
-| `stm32_assets` | Lists, verifies and prunes bundled assets (chip data, `.ioc` templates, linker scripts, startup files, register tables) |
-| `stm32_cache` | Lists, verifies, fetches and prunes the download cache (register-route CMSIS templates) |
+| `stm32_assets` | Lists/verifies the on-demand derived-data cache (21-family chips, six F1 SVD lines, `.ioc` templates) and prunes old cached versions |
+| `stm32_cache` | Lists, verifies, fetches and prunes the download cache (register-route CMSIS templates plus `assets:<version>` data entries) |
 | `stm32_project_create` | Scaffolds a project: `route:"hal"` from templates plus firmware package, `route:"register"` without CubeMX; both emit `openocd.cfg` |
 | `stm32_layout_fix` | Check and normalise the config files: the workspace index lives in `<workspace>/.dsh-stm32/workspace.conf`, the project description in the project root; dry run unless `apply=true` (backing up each rewritten file as `.bak`) |
 | `stm32_project_export` | Packs a project as a zip, excluding `build/`, `.dsh-stm32/`, `node_modules/`, `.git/` by default, optionally with prebuilt artifacts |
@@ -356,6 +356,7 @@ The "STM32 toolchain" page under DSH settings offers three cards:
 
 ### Download cache and firmware packages
 
+- **On-demand data assets**: chip facts download per family, condensed F1 SVD per line, and non-F1 `.ioc` templates per family on first use. Each file is sha256-verified; a verified cache hit makes no network request, and a tampered file is downloaded again. Only the small `assets/manifest.json` catalog is shipped in the package. Use `stm32_assets list/verify` to inspect and `stm32_cache purge` to clear; see [data assets](docs/data-assets.md) for triggers and pinned URLs.
 - Register-route CMSIS templates are downloaded on first use into the cache (default `%LOCALAPPDATA%\dsh-stm32\cache`) and reused afterwards; files are verified and mismatches rejected. `stm32_cache` lists, verifies, fetches and prunes entries.
 - The HAL route uses locally installed CubeMX firmware packages: F1 defaults to `STM32Cube_FW_F1_V1.8.7`, other families use the highest installed version; `firmwarePackage` overrides. When missing, install it through the CubeMX package manager or use `stm32_firmware_install`.
 - `stm32_download` only downloads or verifies installers (default directory `%LOCALAPPDATA%\dsh-stm32\downloads`); it never executes them and never requests administrator rights.
@@ -377,7 +378,7 @@ The "STM32 toolchain" page under DSH settings offers three cards:
 | `DSH_STM32_EVIDENCE_KEEP_DAYS` | Evidence retention in days (0–365, 0 = keep) | 7 |
 | `DSH_STM32_EVIDENCE_KEEP_SESSIONS` | Evidence retention in sessions (1–200) | 20 |
 | `DSH_STM32_SNAPSHOTS` | `.ioc` baseline directory | `~/.dsh-stm32/ioc-snapshots` |
-| `DSH_STM32_OFFLINE` | Set to `1` to forbid network downloads (cache only) | unset |
+| `DSH_STM32_OFFLINE` | Set to `1` to forbid network downloads; on-demand data assets, CMSIS templates and firmware packages use local cache only and explicitly report missing entries | unset |
 | `MSYS2_MIRROR` | Installer mirror; must be set together with `MSYS2_INSTALLER_SHA256` | official → TUNA → NJU → Aliyun |
 | `MSYS2_INSTALLER_URL` / `MSYS2_INSTALLER_SHA256` | Installer URL and checksum overrides; must be set together | official pinned release |
 | `DSH_STM32_JLINK_URL` / `DSH_STM32_JLINK_SHA256` | J-Link direct link and checksum overrides; must be set together | SEGGER official |
@@ -424,7 +425,7 @@ Without `openocd.cfg`, the debug script follows the chip family in the `.ioc` (F
 | Generation and scaffolding need CubeMX plus the family firmware package | F1 defaults to `STM32Cube_FW_F1_V1.8.7` | Pass `firmwarePackage`, or install the package in CubeMX first |
 | RTT is channel 0 only with a custom frame | 13-byte header (length, level, timestamp, UTF-8 text) | Filter by level; put structured data in the text; channels and ring size in `rtt.h` |
 | Serial is Windows-only | No streaming UI, no auto-reconnect, one port at a time | Use a system serial tool, or a later release |
-| Register names and bitfields need the bundled register tables | Covers F1 lines 100 / 101 / 102 / 103 / 105 / 107 | Use `0x` addresses; `stm32_assets verify` checks the installation |
+| Register names and bitfields need the cached SVD table | Covers F1 lines 100 / 101 / 102 / 103 / 105 / 107 | Use `0x` addresses; retry online, or run `stm32_assets verify` to check cached files for corruption |
 
 ## Troubleshooting
 
@@ -444,12 +445,12 @@ Without `openocd.cfg`, the debug script follows the chip family in the `.ioc` (F
 | Command | Purpose |
 | --- | --- |
 | `npm run build` | `tsc` into `lib/`, copying client and data assets |
-| `node test/run-units.mjs` | Offline unit tests: 116 suites, 1568 passing checks, no board required |
+| `node test/run-units.mjs` | Offline unit tests: 117 suites, 1576 passing checks, no board required (on-demand assets use a local fake fetch, no network) |
 | `node .dsh-stm32/acceptance.mjs` | Local acceptance script: panel API, event stream, evidence, artifacts, faults, interrupts, serial, probe |
 | `npm run test:pack` | Pack, unpack and scaffold a register project with the unpacked build |
 | `npm run test:size` | Package and asset guards |
 
-Release shape: published content is limited to `files` in `package.json` (`lib`, `client`, `templates`, `assets`, `docs/reading-guide.md`, `cordis.patch.yml`, both READMEs, `LICENSE`). `docs/`, `test/` and `scripts/` stay out of the package.
+Release shape: published content is limited to `files` in `package.json` (`lib`, `client`, `templates`, `assets/manifest.json`, `docs/reading-guide.md`, `cordis.patch.yml`, both READMEs, `LICENSE`, `NOTICE`). The rest of repository `assets/` contains generator output, test fixtures and the source published to the public asset repository; `docs/`, `test/` and `scripts/` stay out of the package.
 
 Development-only environment variables (not needed in daily use): `DSH_STM32_ASSETS` and `DSH_STM32_FACTS` override asset directories, `DSH_STM32_SERIAL_BRIDGE` and `DSH_STM32_SERIAL_POWERSHELL` override the serial bridge path, `DSH_STM32_PYTHON` selects the Python interpreter used for parsing.
 
@@ -466,9 +467,9 @@ src/
 client/src/        debug-console source split into plain JS + React fragments, assembled at build time
 client/client.js   assembled output; lib/client.js is the published client entry
 lib/                tsc output and copied assets (published)
-assets/             chip data, .ioc templates, linker scripts, startup files, register tables
+assets/             repository derived data and generated .ioc files (published to asset repo); npm ships only manifest.json
 templates/          scaffolding templates, register route, serial bridge, RTT
-test/               116 offline *-units.test.mjs suites plus acceptance / e2e scripts
+test/               117 offline *-units.test.mjs suites plus acceptance / e2e scripts
 scripts/            build, pack, size and smoke scripts
 docs/               development notes, reading guide, spec, diagrams
 ```
@@ -501,8 +502,9 @@ Thanks also to the upstream projects this plugin depends on or follows:
 
 [Apache License 2.0](LICENSE).
 
-`assets/` redistributes only derived device facts and `.ioc` templates, not vendor CMSIS source
-files. Device headers and startup files downloaded on demand by the register route live in the
+The npm package ships only `assets/manifest.json`; derived device facts, condensed F1 SVD tables
+and `.ioc` templates are downloaded on demand into the user cache from the public companion data
+repository. The package contains no vendor CMSIS source files. Device headers and startup files downloaded on demand by the register route live in the
 user cache with their upstream notices; the linker script is rendered per part from the generic
 plugin template. `templates/scaffold/Core/Src/syscalls.c` and `sysmem.c` are STM32CubeMX-generated
 templates that retain the license notices in their headers. `templates/openocd/stm32c0x.cfg` and

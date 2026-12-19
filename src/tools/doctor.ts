@@ -6,6 +6,7 @@
  */
 
 import { ensureAssets } from "../engine/assets.js";
+import { dataAssetsState, usesLegacyAssetOverride } from "../engine/data-assets.js";
 import { runDoctor } from "../engine/doctor.js";
 import type { DoctorProcess, DoctorReport } from "../engine/doctor.js";
 import { describeFacts, mcuFromIoc, readFactsFor } from "../engine/facts.js";
@@ -233,10 +234,18 @@ export function registerDoctor(ctx: DshContext): void {
         };
       }
       const resolution = await resolveFirmwareDir(ctx, args.projectDir, exec);
-      // 芯片型号 / 启动文件 / 引脚一致性都要设备事实：插件不再内置芯片表，事实来自内置资源。
+      // 芯片型号 / 启动文件 / 引脚一致性都要设备事实：默认来自按需缓存，显式夹具根仍走旧检查。
       // 这里**不硬失败**——体检本来就是用来回答"为什么现在烧不了"，网络不通不该让整张报告消失；
       // 拿不到事实就把原因写进 notes，其余检查（工具链/探针/端口/构建产物）照跑。
-      const assets = await ensureAssets({ signal: exec.signal });
+      let assets: { ok: boolean; status: string; message: string };
+      if (usesLegacyAssetOverride(process.env)) {
+        assets = await ensureAssets({ signal: exec.signal });
+      } else {
+        const state = dataAssetsState(process.env);
+        const facts = state.files.filter((file) => file.path.startsWith("device/") && file.path.endsWith("/chips.json"));
+        const ok = facts.some((file) => file.valid);
+        assets = { ok, status: "", message: ok ? "" : "当前还没有已校验的设备事实缓存（随包目录 " + state.total + " 项；联网后首次使用会自动按需下载）" };
+      }
       const report = await runDoctor(subprocess, {
         projectDir: resolution.projectDir,
         ...(args.binDirs === undefined ? {} : { binDirs: args.binDirs }),

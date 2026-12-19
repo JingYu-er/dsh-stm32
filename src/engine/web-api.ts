@@ -81,7 +81,9 @@ import { monitorService } from "./monitor/service.js";
 import { PROJECT_FLOW_VERSION, readProjectFlow, writeProjectFlow } from "./flow-store.js";
 import { PROJECT_DASHBOARD_VERSION, readProjectDashboard, writeProjectDashboard } from "./dashboard-store.js";
 import { monitorAccess } from "./monitor/access.js";
-import { readSvdTree } from "./svd-tree.js";
+import { readIocChip, readSvdTree } from "./svd-tree.js";
+import { lineFromChip } from "../data/svd.js";
+import { ensureDataAsset, ensureDeviceFactsFor, svdRelForLine, usesLegacyAssetOverride } from "./data-assets.js";
 import { readClockTree } from "./clocks.js";
 import { readArtifacts } from "./artifacts.js";
 import { decodeFault, groupFaults } from "./fault-hints.js";
@@ -1213,7 +1215,18 @@ export async function handleWebApi(input: {
     if (projectDir === "") return fail(400, "缺少 projectDir");
     const peripheral = typeof query["peripheral"] === "string" ? query["peripheral"] : "";
     const register = typeof query["register"] === "string" ? query["register"] : "";
-    const tree = readSvdTree(projectDir, { ...(peripheral === "" ? {} : { peripheral }), ...(register === "" ? {} : { register }) });
+    const env = envOf(input.deps);
+    if (!usesLegacyAssetOverride(env)) {
+      const cpn = readIocChip(projectDir);
+      if (cpn !== "") {
+        await ensureDeviceFactsFor(cpn, { env, ...(input.deps.signal === undefined ? {} : { signal: input.deps.signal }) });
+        const line = lineFromChip(cpn);
+        if (svdRelForLine(line) !== null) {
+          await ensureDataAsset("device/f1/svd/" + line + ".json", { env, ...(input.deps.signal === undefined ? {} : { signal: input.deps.signal }) });
+        }
+      }
+    }
+    const tree = readSvdTree(projectDir, { env, ...(peripheral === "" ? {} : { peripheral }), ...(register === "" ? {} : { register }) });
     if (!tree.ok) return fail(404, tree.message);
     return ok({ svd: tree });
   }

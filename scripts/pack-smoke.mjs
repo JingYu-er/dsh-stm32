@@ -58,14 +58,12 @@ try {
     "templates/scaffold/openocd.cfg",
     "cordis.patch.yml",
     "assets/manifest.json",
-    "assets/device/f1/chips.json",
-    "assets/ioc/minimal/STM32F103C8Tx.ioc",
   ];
   for (const rel of mustHave) {
     say(existsSync(join(pkgRoot, rel)), "包内文件存在：" + rel);
   }
-  for (const rel of ["assets/ld", "assets/startup", "assets/headers"]) {
-    say(!existsSync(join(pkgRoot, rel)), "包内不预置 F1 原始固件资产：" + rel + " 不存在");
+  for (const rel of ["assets/device", "assets/ioc", "assets/ld", "assets/startup", "assets/headers", "assets/templates"]) {
+    say(!existsSync(join(pkgRoot, rel)), "包内不内置可下载资产：" + rel + " 不存在");
   }
   // client 源与构建产物等价（copy-client 是原样复制）
   const clientSrc = readFileSync(join(root, "client", "client.js"));
@@ -110,15 +108,22 @@ try {
   for (const [key, text] of Object.entries(SAMPLES)) {
     hashes[key] = createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex");
   }
+  const dataAssetRequests = [];
   const fakeFetch = async (url) => {
+    const address = String(url);
+    dataAssetRequests.push(address);
+    // 包内只带目录清单；真实的事实文件由远端按需取。测试用仓库里的同字节夹具应答。
+    if (address.includes("/device/f1/chips.json")) {
+      return new Response(readFileSync(join(root, "assets", "device", "f1", "chips.json")), { status: 200 });
+    }
     const name = url.split("/").pop();
     const key = Object.keys(SAMPLES).find((candidate) => candidate.endsWith("/" + name));
     return new Response(key === undefined ? "" : SAMPLES[key], { status: 200 });
   };
   const projectDir = join(work, "proj");
   const cacheDir = join(work, "cache");
-  // 设备事实必须来自**解包后的**内置 assets/：显式清掉 DSH_STM32_ASSETS，让 lib/engine/assets.js
-  // 的 ../../assets 解析到包根。这一步同时验证 assets/ 真的进了 tarball（而不是只在本机仓库里）。
+  // 显式空 DSH_STM32_ASSETS：按生产关系只从缓存/网络取，绝不因为源码仓库有 assets 夹具就命中。
+  // 解包后的包根只带 manifest.json，所以成功建工程本身也证明默认 loader 不再读随包的大文件。
   delete process.env.DSH_STM32_ASSETS;
   const env = { DSH_STM32_CACHE: cacheDir, DSH_STM32_ASSETS: "" };
   const report = await mod.createRegisterProject({
@@ -130,6 +135,10 @@ try {
     hashes,
   });
   say(report.ok, "解包产物能建寄存器工程", report.ok ? "" : report.message.slice(0, 300));
+  say(dataAssetRequests.some((url) => url.includes("/device/f1/chips.json")), "解包产物通过按需通道取 device/f1/chips.json");
+  const cachedFacts = join(cacheDir, "assets", "2026.12.19-1", "device", "f1", "chips.json");
+  say(existsSync(cachedFacts), "设备事实落盘到缓存：assets/2026.12.19-1/device/f1/chips.json");
+  say(dataAssetRequests.filter((url) => url.includes("/device/") && !url.includes("/device/f1/chips.json")).length === 0, "建寄存器工程只预取当前族的 chips，不预取其它族或 SVD/ioc");
   if (report.ok) {
     const produced = [
       "CMakeLists.txt",

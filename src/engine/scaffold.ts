@@ -36,6 +36,7 @@ import {
 } from "./hal-chip.js";
 import { describeDroppedPlaceholder, detectVscodeFill, fillVscodeTemplate } from "./vscode-config.js";
 import { readLocalManifest } from "./assets.js";
+import { dataAssetCachePath, usesLegacyAssetOverride } from "./data-assets.js";
 import { bundledOpenocdConfig, familyProfileOf } from "../data/family.js";
 
 export const DEFAULT_FIRMWARE_PACKAGE = "STM32Cube_FW_F1_V1.8.7";
@@ -282,10 +283,15 @@ export function resolveFamilyFirmwareRoot(
  * 为什么不能套 F1 的模板：.ioc 的时钟树/IP 列表是逐族的（RCC 键名、PLL 参数、Mcu.IP 清单全不同），
  * 拿 F1 的骨架改成 F4 的型号，CubeMX 打开就会报配置不一致。
  */
-export function assetsFamilyIocText(familyLine: string): string | null {
-  const state = readLocalManifest();
-  if (state.versionDir === "") return null;
-  const file = path.join(state.versionDir, "ioc", "family", familyLine.toUpperCase() + ".ioc");
+export function assetsFamilyIocText(familyLine: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  let file: string;
+  if (usesLegacyAssetOverride(env)) {
+    const state = readLocalManifest(env);
+    if (state.versionDir === "") return null;
+    file = path.join(state.versionDir, "ioc", "family", familyLine.toUpperCase() + ".ioc");
+  } else {
+    file = dataAssetCachePath("ioc/family/" + familyLine.toUpperCase() + ".ioc", env);
+  }
   try {
     return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
   } catch {

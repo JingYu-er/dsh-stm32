@@ -39,7 +39,7 @@ export interface CacheEntry {
    * 兼容读取，见 resolveCacheEntry()。
    */
   id: string;
-  kind: "cmsis";
+  kind: "cmsis" | "data";
   family: string;
   label: string;
   /** 条目根目录（绝对路径）。 */

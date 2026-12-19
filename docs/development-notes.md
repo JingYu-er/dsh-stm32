@@ -2,6 +2,8 @@
 
 > 页面命名统一：调试台中的原 Monitor 页面现称“画布”（活动标识 `canvas`，文件/接口/组件用 canvas）；下文历史里程碑保留当时的文字，后端 MonitorService 仍是采样引擎名称。
 
+> 最新资源交付口径（2026-12-19）：§85「assets/ 随包分发」已被按需下载取代。npm 包只保留 `assets/manifest.json`，设备事实、SVD 与 `.ioc` 模板在首次使用时按文件取到用户缓存并校验；当前口径见 `docs/data-assets.md` 与文末「按需派生数据」记录。
+
 > 这是 0.1.0 发布前的开发记录：里程碑、宿主契约踩坑、19 个工具的实现细节、A1–A13 验收与宿主侧复验。
 > 面向使用者的说明已移到仓库根目录的 [README.md](../README.md)。
 # dsh-stm32
@@ -11524,3 +11526,13 @@ S420 把选区存成绝对 `quoteRange` 之后，还有三处状态没收干净�
 - H7 条目数 68,267 > 65,535，必须走 zip64 EOCD；中央目录本身 12.8 MB，是 H7 按需取的固定开销。
 
 验证：`zip-http-units` 5 项（store/deflate、CRC 篡改、选择规则、404 不抛异常）；实装 F1 1.8.7 9.6 s、239 文件、16 MB 解压内容、`verify` 5 项全过、`source=official`；`run-units` 1427 pass / 0 fail（连跑两次）。
+
+## 三百七十三、派生数据按需下载：包内只剩 manifest 小目录（2026-12-19，取代 §85）
+
+动机：上一阶段删掉随包原始 CMSIS 后，包内还剩 21 份 chips、6 份 F1 SVD 精简表、34 份 `.ioc`（约 2.8 MB 解压文本）。用户要求像 CMSIS 一样用到才下载，不把动态数据长期随 npm 包分发。
+
+实现：`src/engine/data-assets.ts` 作为唯一通道；公开仓库 `JingYu-er/dsh-stm32-assets` 用 orphan 分支 `lazy-v1` 托管当前 61 文件，URL 固定到 commit `16611612bb072f30cefe2baa5f64e81bdbc5f9eb`。manifest 仍留在源码仓库做生成结果/夹具，但 `package.json files` 只点名 `assets/manifest.json`。缓存落 `<DSH_STM32_CACHE>/assets/<version>/`，四源顺序下载，sha256 全文件命中校验，坏缓存重下，`DSH_STM32_OFFLINE=1` / `download:false` 不碰网络；共享 cache 索引以 `kind:"data"` 登记，`stm32_cache list/verify/purge` 可管理。
+
+边界：同步 loader（device-facts / svd / scaffold）生产默认只读缓存，不偷读仓库 assets；异步入口预取：`withToolEvents` 按工具参数和工程 `.ioc` 只补当前族 facts，`stm32_regs_read`/`stm32_ioc_plan` 按 F1 line 取 SVD，Web `/svd/tree` 同样预取，`ensureCmsisTemplate` 先取事实，HAL 非 F1 在 scaffold 前取 `ioc/family/<FAM>.ioc`。SVD 是可选增强，缺失可降级地址读取。`ioc/minimal` 当前核心运行路径不读，仍进入公开数据仓但不触发下载。`DSH_STM32_ASSETS` 非空只作开发/测试旧夹具覆盖；`run-units` 给历史夹具套件显式设置它，新 `data-assets-units` 清空后走生产默认。
+
+验证：`test/data-assets-units.test.mjs` 8 项（默认不回退仓库、只取一份/校验/重下、错误 sha、离线、缓存命中零请求、族解析、工具预取/执行顺序、HAL 模板回退）；全量 `run-units` 1576 pass / 0 fail；`test:pack` 解包只含 manifest 并用解包代码真实走 F1 facts 按需请求再建寄存器工程；`test:size` 通过。`docs/data-assets.md`（原 assets/README.md 移动并重写）记录触发、地址、缓存、许可与更新步骤。

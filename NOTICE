@@ -35,12 +35,16 @@ user's cache with its upstream notices. The files below remain in the package:
 Derived factual data and project templates
 --------------------------------------------------------------------------
 
-assets/device/<family>/chips.json, assets/device/f1/svd/*.json, assets/ioc/
-and the generated tables under lib/data/ are derived fact data extracted with
-the scripts under scripts/assets/ from locally installed CubeMX databases,
-public reference manuals and ST SVD files. assets/ only keeps this derived
-data and ioc templates; raw CMSIS headers, startup assembly files and linker
-scripts are not redistributed in the npm package.
+The derived device facts (device/<family>/chips.json), condensed F1 SVD facts
+(device/f1/svd/*.json), .ioc templates (ioc/) and generated tables under
+lib/data/ are extracted with the scripts under scripts/assets/ from locally
+installed CubeMX databases, public reference manuals and ST SVD files. The
+npm package ships only assets/manifest.json (paths, byte counts and sha256).
+The derived data and .ioc templates are distributed from the companion public
+repository https://github.com/JingYu-er/dsh-stm32-assets and downloaded on
+demand into the user's cache. Raw CMSIS headers, startup assembly files, raw
+SVD XML and generated linker scripts are not redistributed in the npm package
+or that derived-data repository.
 
 --------------------------------------------------------------------------
 Interoperating software (not redistributed)

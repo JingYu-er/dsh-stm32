@@ -3,9 +3,9 @@
  * 包体护栏：npm 包必须保持轻量。
  *
  * 规则（docs/development-notes.md 的「随包 / 进仓库 / 现造」三分法）：
- *   - tarball ≤ 4 MB —— assets/ 源文件约 12.5 MB，但主要是文本（设备头压缩率高），实测 1.76 MB。
-     芯片事实、.ioc 模板、链接脚本、启动文件、CMSIS 设备头随包发布（2026-11 起不再拆独立资源仓，
-     也就没有联网下载失败这条路）。超出上限说明混进了固件包、架构图或 RM 这类不该随包的东西。
+ *   - tarball ≤ 4 MB —— 派生设备事实 / SVD / ioc 模板和 CMSIS 原始文件都按需下载进缓存；
+     包内只留 assets/manifest.json 小目录（version/bytes/sha256）。超出上限说明混进了数据资产、
+     固件包、架构图或 RM 这类不该随包的东西。
  *   - templates/** 里的**运行时资产** ≤ 40 KB —— 这里只算工具真的会读进内存用的文件
  *     （.ioc / .xml / .ld / .json / .cfg / .svd / .csv）。Markdown 文档和 C/CMake 源码不算资产：
  *     前者是给人读的，后者是模板工程的一部分，二者都靠 tarball 上限兜住。单文件再过一道 24 KB。
@@ -34,7 +34,7 @@ const FORBIDDEN = /\.(png|jpe?g|gif|webp|bmp|pdf|html?|zip|7z|exe|dll)$/i;
 /** 这些文档必须在包里（docs/*.md 是白名单，别把整个 docs 排除掉）。 */
 const REQUIRED = [
   "README.md", "README_EN.md", "LICENSE", "NOTICE", "cordis.patch.yml", "docs/reading-guide.md",
-  "assets/manifest.json", "assets/device/f1/chips.json", "assets/ioc/minimal/STM32F103C8Tx.ioc",
+  "assets/manifest.json",
 ];
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -86,6 +86,11 @@ for (const f of files) {
 }
 for (const need of REQUIRED) {
   if (!files.some((f) => f.path === need)) problems.push("包里缺必需文件：" + need);
+}
+for (const f of files) {
+  if (f.path.startsWith("assets/") && f.path !== "assets/manifest.json") {
+    problems.push("包内不许内置可下载资产：" + f.path + "（" + kb(Number(f.size ?? 0)) + "）；放到公开资产仓走按需下载/缓存");
+  }
 }
 const biggest = [...files].sort((a, b) => Number(b.size ?? 0) - Number(a.size ?? 0)).slice(0, 5);
 

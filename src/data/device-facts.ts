@@ -18,6 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ASSETS_DEVICE_FACTS_FILE, ASSETS_REFRESH_HINT, errText, readLocalManifest } from "../engine/assets.js";
+import { dataAssetCachePath, readDataAssetCatalog, usesLegacyAssetOverride } from "../engine/data-assets.js";
 import { familyIdOfPart, familyProfileOf } from "./family.js";
 
 /** 无缓存/无该芯片时提供给用户的可执行提示（所有结构化错误均携带该提示）。 */
@@ -303,20 +304,26 @@ export function familyFactsRelOf(familyId: string): string {
  */
 export function loadFamilyDeviceFacts(familyId: string, env: NodeJS.ProcessEnv = process.env): DeviceFacts {
   const rel = familyFactsRelOf(familyId);
-  const state = readLocalManifest(env);
-  const filePath = state.versionDir === "" ? path.join(state.root, ...rel.split("/")) : path.join(state.versionDir, ...rel.split("/"));
-  if (state.versionDir === "") {
-    return emptyFacts(filePath, "", (state.error === "" ? "找不到插件内置资源" : state.error) + "；设备事实只从内置资源读，" + DEVICE_FACTS_HINT + "。");
+  const legacy = usesLegacyAssetOverride(env);
+  const state = legacy ? readLocalManifest(env) : null;
+  const catalog = legacy ? null : readDataAssetCatalog();
+  const version = legacy ? (state?.version ?? "") : catalog?.version ?? "";
+  const filePath = legacy
+    ? (state?.versionDir === "" ? path.join(state.root, ...rel.split("/")) : path.join(state!.versionDir, ...rel.split("/")))
+    : dataAssetCachePath(rel, env);
+  if (legacy && state!.versionDir === "") {
+    return emptyFacts(filePath, "", (state!.error === "" ? "找不到插件内置资源" : state!.error) + "；设备事实只从内置资源读，" + DEVICE_FACTS_HINT + "。");
+  }
+  if (!legacy && (catalog!.version === "" || catalog!.files.length === 0)) {
+    return emptyFacts(filePath, "", "读不到随包的 assets/manifest.json（插件安装不完整，重装插件修复）。");
   }
   let stat: fs.Stats;
   try {
     stat = fs.statSync(filePath);
   } catch {
-    return emptyFacts(
-      filePath,
-      state.version,
-      "内置资源 " + state.version + " 里没有 " + rel + "（" + filePath + "）：这一版内置资源不含 " + familyId + " 的芯片表；" + DEVICE_FACTS_HINT + "。",
-    );
+    return emptyFacts(filePath, version, legacy
+      ? "内置资源 " + version + " 里没有 " + rel + "（" + filePath + "）：这一版内置资源不含 " + familyId + " 的芯片表；" + DEVICE_FACTS_HINT + "。"
+      : "设备事实 " + rel + " 还没有下载到缓存（" + filePath + "）：首次使用这颗芯片/这个系列的工具会自动按需下载；如果刚离线失败，联网后重试即可。");
   }
   const key = filePath + ":" + String(stat.size) + ":" + String(stat.mtimeMs);
   const hit = cache.get(filePath);
@@ -325,9 +332,9 @@ export function loadFamilyDeviceFacts(familyId: string, env: NodeJS.ProcessEnv =
   try {
     text = fs.readFileSync(filePath, "utf8");
   } catch (error) {
-    return emptyFacts(filePath, state.version, "设备事实读不了（" + filePath + "）：" + errText(error) + "；" + DEVICE_FACTS_HINT + "。");
+    return emptyFacts(filePath, version, "设备事实读不了（" + filePath + "）：" + errText(error) + "；" + (legacy ? DEVICE_FACTS_HINT + "。" : "可清理数据资产缓存后重试，让它重新下载。"));
   }
-  const facts = parseDeviceFacts(text, filePath, state.version);
+  const facts = parseDeviceFacts(text, filePath, version);
   cache.set(filePath, { key, facts });
   return facts;
 }

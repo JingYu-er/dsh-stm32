@@ -9,6 +9,7 @@
  */
 
 import { emitEvent, setEventSessionKey } from "./event-bus.js";
+import { prefetchDataAssetsForTool } from "./data-assets.js";
 import { beginToolCall } from "./progress.js";
 import type { DshContext, ToolDefinition, ToolExec, ToolsService } from "../types.js";
 
@@ -64,6 +65,7 @@ export function withToolEvents(definition: ToolDefinition): ToolDefinition {
         session: owner,
       });
       try {
+        await prefetchDataAssetsForTool(definition.name, args, { signal: running.signal });
         const value = await original(args, exec === undefined ? exec : { ...exec, signal: running.signal });
         emitEvent({
           source: "model",

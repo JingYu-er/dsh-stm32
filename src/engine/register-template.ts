@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { CMSIS_FAMILIES, cmsisTemplatePlan, startupChoiceFor, type StartupChoice } from "../data/cmsis-sources.js";
 import { deviceFactsSource } from "../data/device-facts.js";
 import { cacheRootInfo, checkCacheEntry, readCacheIndex, resolveCacheEntry, sha256OfFile, upsertCacheEntry, type CacheEntry, type CacheFile } from "./cache.js";
+import { ensureDataAsset, familiesInRequest, usesLegacyAssetOverride } from "./data-assets.js";
 import { fetchAll, type FetchOptions, type FetchOutcome } from "./fetch.js";
 import { planGenericClock, planRegisterClock, renderClockInit, renderGenericClockInit, type GenericClockPlan, type RegisterClockPlan } from "./register-clock.js";
 import { renderLedFunctions } from "./register-gpio.js";
@@ -90,6 +91,20 @@ function emptyResult(cacheRoot: string, error: string, message: string): Templat
 export async function ensureCmsisTemplate(request: TemplateRequest = {}): Promise<TemplateResult> {
   const env = request.env ?? process.env;
   const info = cacheRootInfo(env);
+  if (!usesLegacyAssetOverride(env)) {
+    const askedFamilies = familiesInRequest({ ...(request.mcu === undefined ? {} : { mcu: request.mcu }), ...(request.family === undefined ? {} : { family: request.family }) });
+    const families = askedFamilies.length === 0 && (request.mcu ?? "").trim() === "" && (request.family ?? "").trim() === "" ? ["STM32F1"] : askedFamilies;
+    for (const family of families) {
+      const prepared = await ensureDataAsset("device/" + family.replace(/^STM32/u, "").toLowerCase() + "/chips.json", {
+        env,
+        ...(request.fetchImpl === undefined ? {} : { fetchImpl: request.fetchImpl }),
+        ...(request.signal === undefined ? {} : { signal: request.signal }),
+        ...(request.download === undefined ? {} : { download: request.download }),
+        ...(request.onProgress === undefined ? {} : { onProgress: request.onProgress }),
+      });
+      if (!prepared.ok) return emptyResult(info.root, prepared.error === "" ? "facts-missing" : prepared.error, "设备事实还没就绪：" + prepared.message);
+    }
+  }
   const choice = resolveStartupChoice(request, env);
   if (choice === null) {
     const asked = (request.mcu ?? request.family ?? "").trim();

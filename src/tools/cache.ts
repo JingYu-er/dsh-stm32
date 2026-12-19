@@ -18,6 +18,7 @@ import {
   type CacheIndex,
 } from "../engine/cache.js";
 import { ensureAssets } from "../engine/assets.js";
+import { ensureDataAsset, familiesInRequest, usesLegacyAssetOverride } from "../engine/data-assets.js";
 import { ensureCmsisTemplate } from "../engine/register-template.js";
 import type { DshContext, JsonSchema, ToolExec } from "../types.js";
 
@@ -198,9 +199,16 @@ export function registerCache(ctx: DshContext): void {
         // cmsis 条目 id 里带着启动文件与设备宏（cmsis:F1:103xb），那要靠设备事实算：
         // 插件不再内置芯片表，因此先准备好内置资源；无法取得时明确说明，避免报出「认不出这颗芯片」
         // （该文案会让用户以为型号写错）。
-        const assets = await ensureAssets({ signal: exec.signal });
-        if (!assets.ok) {
-          return empty("认芯片型号需要设备事实，但内置资源还没就绪：" + assets.message + " 装好后重试 action=fetch。");
+        if (usesLegacyAssetOverride(process.env)) {
+          const assets = await ensureAssets({ signal: exec.signal });
+          if (!assets.ok) return empty("认芯片型号需要设备事实，但内置资源还没就绪：" + assets.message + " 装好后重试 action=fetch。");
+        } else {
+          const families = familiesInRequest({ ...(args.mcu === undefined ? {} : { mcu: args.mcu }), ...(args.family === undefined ? {} : { family: args.family }) });
+          if (families.length === 0) return empty("认不出这个芯片/系列要准备哪一份设备事实：" + (args.mcu ?? args.family ?? "") + "。");
+          for (const family of families) {
+            const prepared = await ensureDataAsset("device/" + family.replace(/^STM32/u, "").toLowerCase() + "/chips.json", { signal: exec.signal });
+            if (!prepared.ok) return empty("设备事实还没就绪：" + prepared.message + " 联网后重试 action=fetch。");
+          }
         }
         const result = await ensureCmsisTemplate({
           ...(args.mcu === undefined ? {} : { mcu: args.mcu }),
@@ -253,7 +261,7 @@ export function registerCache(ctx: DshContext): void {
       // purge
       if (args.id !== undefined) {
         // 同样先解析别名：0.1 的 id 写法也得删得掉，否则用户以为删了、下次还是旧文件。
-        const target = resolveCacheEntry(index, args.id);
+        const target = resolveCacheEntry(index, args.id) ?? index.entries.find((entry) => entry.kind === "data" && entry.id === args.id) ?? null;
         const removed = target === null ? { removed: false, indexPath: info.indexPath } : removeCacheEntry(target.id, process.env);
         const after = readCacheIndex(process.env).index;
         const entries = listEntries(after, false);
