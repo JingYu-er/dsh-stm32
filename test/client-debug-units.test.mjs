@@ -57,6 +57,24 @@ test("工作台是三栏：左文件树、中代码区、右会话栏（S229 →
   assert.ok(source.includes("text: files.text === null ? null : files.draft,"), "交给内核的是整段文本，不是 /file 的 lines 结构（S249.1）");
 });
 
+test("S488：页面统一称画布，流程保存带 revision，空闲时后台修改自动载入", () => {
+  const core = readFileSync(new URL("../client/src/01-core.js", import.meta.url), "utf8");
+  const flow = readFileSync(new URL("../client/src/02-flow.js", import.meta.url), "utf8");
+  const dashboard = readFileSync(new URL("../client/src/03-canvas-dashboard.js", import.meta.url), "utf8");
+  assert.ok(core.includes('{ key: "canvas", label: "画布"') && core.includes('if (saved === "monitor") return "canvas";'), "画布是规范活动标识，旧 Monitor 活动值只用于迁移");
+  assert.ok(!core.includes("activity === \"monitor\""), "活动判断不再使用旧名称");
+  assert.ok(flow.includes('const CANVAS_INTERVAL_KEY = "dsh-stm32:canvas-interval"') && flow.includes("CANVAS_INTERVAL_LEGACY_KEY"), "间隔使用新键并读取旧键迁移");
+  assert.ok(flow.includes('callApi("POST", "canvas/flow"') && flow.includes('callApi("GET", "canvas/flow?projectDir="'), "浏览器只调用新的画布接口名");
+  assert.ok(flow.includes("expectedRevision: revisionRef.current") && flow.includes("if (force === true) body.force = true"), "手工保存携带乐观锁，覆盖需显式 force");
+  assert.ok(flow.includes("result.status === 409") && flow.includes("conflictRef.current = message"), "服务端 revision 冲突进入冲突横幅而不直接覆盖");
+  assert.ok(flow.includes("const timer = setInterval(async () => {") && flow.includes("}, 1200);") && flow.includes('pushHistory("remote-canvas")'), "空闲时轮询 revision 并把 Agent 修改载入本地撤销历史");
+  assert.ok(flow.includes('if (dirtyRef.current === true || savingRef.current === true || conflictRef.current !== "") return;'), "本地有未保存编辑时不让远程修改覆盖");
+  assert.ok(!flow.includes("function createMonitorSyncChannel") && flow.includes("function createCanvasSyncChannel"), "页面级广播和同步函数用 canvas 名称");
+  assert.ok(dashboard.includes('"dsh-stm32:canvas-dashboard:"') && dashboard.includes('"dsh-stm32:monitor-dashboard:"'), "仪表盘存储新键优先、旧键只读兼容");
+  assert.ok(!core.includes("d32-monitor") && !flow.includes("d32-monitor") && !dashboard.includes("d32-monitor"), "DOM 类名与样式选择器同时使用 canvas，避免只有样式改名导致页面裸样式");
+  assert.ok(!flow.includes("03-monitor-dashboard") && !dashboard.includes("function MonitorPage"), "页面文件与组件名不再残留旧页名");
+});
+
 test("页签能同时开多个文件，关掉激活的那个才换正文（S232）", () => {
   const source = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(source.includes("const [open, setOpen] = useState([]);"), "打开的文件要记成一个数组");
@@ -2231,11 +2249,12 @@ test("S366：SPP 走 serial 桶，BLE 有连接/断开按钮", () => {
   assert.ok(client.includes("disabled: bleLink.ok === true || bleLink.busy === true"), "已连接或连接中禁用设备下拉");
 });
 
-test("S424：Monitor 是独立的左侧活动视图，流程画布、节点库、连线与实时曲线齐备", () => {
+test("S424：画布是独立的左侧活动视图，流程画布、节点库、连线与实时曲线齐备", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes('{ key: "monitor", label: "Monitor"'), "左侧活动条有 Monitor 按钮");
+  assert.ok(client.includes('{ key: "canvas", label: "画布", title: "流程画布：变量节点、运算、曲线与 CSV"'), "左侧活动条有画布按钮");
+  assert.ok(client.includes('? "画布"') && client.includes('className: "d32-canvas-head-title" }, "流程画布"'), "画布页标题与流程画布头部同步改名");
   assert.ok(client.includes("function FlowSidebar(props)"), "有流程侧栏");
-  assert.ok(client.includes("function MonitorPage(props)"), "有 Monitor 工作区");
+  assert.ok(client.includes("function CanvasPage(props)"), "有 Monitor 工作区");
   assert.ok(client.includes("function useMonitor(projectDir, flowOptions)"), "有独立轮询钩子");
   assert.ok(client.includes("function useFlow(projectDir)"), "有流程状态与持久化钩子");
   assert.ok(client.includes("function evaluateFlow(flow, samples, image)"), "有流程求值器");
@@ -2245,11 +2264,11 @@ test("S424：Monitor 是独立的左侧活动视图，流程画布、节点库�
   assert.ok(client.includes('callApi("GET", "monitor/symbols?projectDir="'), "解析 ELF 变量表");
   assert.ok(client.includes('callApi("GET", "monitor/state"'), "增量拉取采样");
   assert.ok(client.includes('callApi("POST", "monitor/start"'), "开始采集走真实后端");
-  assert.ok(client.includes("function exportMonitorCsv("), "支持导出 CSV");
+  assert.ok(client.includes("function exportCanvasCsv("), "支持导出 CSV");
   assert.ok(client.includes('className: "d32-flow-canvas"'), "流程画布有独立样式钩子");
   assert.ok(client.includes('className: "d32-flow-edge"'), "连接线有样式钩子");
   assert.ok(client.includes('className: "d32-flow-node"'), "流程节点有样式钩子");
-  assert.ok(client.includes('activity === "monitor"'), "编辑器区域有 Monitor 分支");
+  assert.ok(client.includes('activity === "canvas"'), "编辑器区域有画布分支");
 });
 
 test("S425：Monitor 增加探针配置、ELF 配置与变量组配置节点", () => {
@@ -2283,19 +2302,21 @@ test("S426：Monitor 支持触发、快照、多核访问端口与探针连接�
 
 test("S427：流程画布支持空白拖拽平移与滚轮缩放", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes("const FLOW_ZOOM_MIN = 0.4;"), "滚轮缩放下限");
-  assert.ok(client.includes("const FLOW_ZOOM_MAX = 2.5;"), "滚轮缩放上限");
+  assert.ok(client.includes("const FLOW_ZOOM_MIN = 0.1;"), "无限画布滚轮缩放下限");
+  assert.ok(client.includes("const FLOW_ZOOM_MAX = 4;"), "无限画布滚轮缩放上限");
   assert.ok(client.includes("const [view, setView] = useState({ x: 0, y: 0, scale: 1 });"), "画布视图状态");
   assert.ok(client.includes("const beginPan = (event) =>"), "空白拖拽平移入口");
   assert.ok(client.includes('node.addEventListener("wheel", onWheel, { passive: false });'), "空白滚轮缩放监听");
   assert.ok(client.includes('"data-panning": panning ? "1" : "0"'), "平移中状态标记");
   assert.ok(client.includes('"data-flow-zoom": String(Math.round(view.scale * 100))'), "缩放百分比标记");
   assert.ok(client.includes('transform: "translate(" + view.x + "px, " + view.y + "px) scale(" + view.scale + ")"'), "画布变换");
-  assert.ok(client.includes("const scale = rect.width > 0 ? rect.width / FLOW_WORLD.width : 1;"), "缩放后的坐标换算");
+  assert.ok(client.includes("return { x: (clientX - rect.left - view.x) / scale, y: (clientY - rect.top - view.y) / scale };"), "按当前视图平移与缩放换算世界坐标");
+  assert.ok(!client.includes("FLOW_WORLD"), "画布不再依赖固定世界边界");
   assert.ok(client.includes("(moveEvent.clientX - origin.x) / dragScale"), "缩放后的节点拖拽步长");
-  assert.ok(client.includes("/* 节点与连线同样响应滚轮缩放；仅跳过面板控件，避免与输入控件滚动冲突。 */"), "滚轮缩放应覆盖节点与连线区域");
-  const flowWheel = client.slice(client.indexOf("/* 节点与连线同样响应滚轮缩放"), client.indexOf("node.addEventListener(\"wheel\", onWheel"));
+  assert.ok(client.includes("/* 节点、连线与工具栏按钮都响应滚轮缩放；只跳过可输入控件，避免与数值/文本选择滚动冲突。"), "滚轮缩放应覆盖节点、连线与工具栏按钮区域");
+  const flowWheel = client.slice(client.indexOf("/* 节点、连线与工具栏按钮都响应滚轮缩放"), client.indexOf("node.addEventListener(\"wheel\", onWheel"));
   assert.ok(!flowWheel.includes(".d32-flow-node") && !flowWheel.includes(".d32-flow-edge-hit"), "滚轮缩放不应跳过节点/连线");
+  assert.ok(flowWheel.includes('target.closest("input, select, textarea") !== null') && !flowWheel.includes('closest("button, input, select, textarea")'), "按钮不阻断滚轮：点击整理后指针仍停在工具栏按钮上时缩放也必须生效");
 });
 
 test("S428：Monitor 触发配置支持电平/保持/超时/连续/预触发与当前值、触发标记", () => {
@@ -2334,44 +2355,39 @@ test("S430：Monitor 变量检查器支持写入变量与确认提示", () => {
   assert.ok(client.includes("只允许写标量变量与 RAM 地址"), "标量/RAM 提示");
 });
 
-test("S431：Monitor 自动记录、历史回放与 CSV/JSON 导出界面", () => {
+test("S431：画布页已移除 Monitor 记录与回放界面及客户端调用", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes("function useMonitorRecording(projectDir, monitor)"), "记录状态 hook");
-  assert.ok(client.includes('"monitor/record/start"'), "开始记录 API");
-  assert.ok(client.includes('"monitor/record/stop"'), "停止记录 API");
-  assert.ok(client.includes("monitor/recordings?projectDir="), "读取记录列表");
-  assert.ok(client.includes("monitor/recording?projectDir="), "读取单条记录");
-  assert.ok(client.includes('"记录与回放"'), "记录与回放区域");
-  assert.ok(client.includes("开始记录"), "开始记录按钮");
-  assert.ok(client.includes("停止回放"), "停止回放按钮");
-  assert.ok(client.includes("导出 JSON"), "JSON 导出按钮");
-  assert.ok(client.includes("monitorRecordingCsvText"), "CSV 导出实现");
-  assert.ok(client.includes("monitorRecordingJsonText"), "JSON 导出实现");
-  assert.ok(client.includes("useMonitorRecording(projectDir, monitor)"), "App 创建共享记录状态");
+  for (const text of ["记录与回放", "开始记录", "停止回放", "导出 JSON", "monitor/record/start", "monitor/record/stop", "monitor/recordings?projectDir=", "monitor/recording?projectDir="]) {
+    assert.ok(!client.includes(text), "画布页不再包含记录回放入口：" + text);
+  }
+  for (const helper of ["useMonitorRecording", "flowReplayBinding", "monitorRecordingCsvText", "monitorRecordingJsonText", "downloadMonitorRecording"]) {
+    assert.ok(!client.includes(helper), "客户端不再保留记录回放实现：" + helper);
+  }
+  assert.ok(!client.includes("recording: monitorRecording"), "Monitor 页面不再接收记录回放状态");
 });
 
 test("S432：Monitor 监视表与仪表盘视图（含网格布局与插入流程）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes("function MonitorTableView(props)"), "监视表组件");
-  assert.ok(client.includes("function MonitorDashboardView(props)"), "仪表盘组件");
+  assert.ok(client.includes("function CanvasTableView(props)"), "监视表组件");
+  assert.ok(client.includes("function CanvasDashboardView(props)"), "仪表盘组件");
   assert.ok(client.includes('"监视表"'), "监视表视图入口");
   assert.ok(client.includes('"仪表盘"'), "仪表盘视图入口");
   assert.ok(client.includes("当前值") && client.includes("变化") && client.includes("地址") && client.includes("类型"), "监视表列");
   assert.ok(client.includes("d32-dash-switch"), "开关组件");
   assert.ok(client.includes("d32-dash-progress-bar"), "进度条组件");
-  assert.ok(client.includes("monitorDashboardLayoutKey") && client.includes("dsh-stm32:monitor-dashboard-layout:"), "网格布局按工程保存");
-  assert.ok(client.includes("monitorDashboardGridKey") && client.includes("dsh-stm32:monitor-dashboard-grid:"), "网格行列数按工程保存");
-  assert.ok(client.includes("readMonitorDashboardLayout") && client.includes("writeMonitorDashboardLayout"), "读取/保存卡片格子位置与跨度");
-  assert.ok(client.includes("clampMonitorDashboardPlacement") && client.includes("colSpan") && client.includes("rowSpan"), "格子坐标与跨度");
+  assert.ok(client.includes("canvasDashboardLayoutKey") && client.includes("dsh-stm32:monitor-dashboard-layout:"), "网格布局按工程保存");
+  assert.ok(client.includes("canvasDashboardGridKey") && client.includes("dsh-stm32:monitor-dashboard-grid:"), "网格行列数按工程保存");
+  assert.ok(client.includes("readCanvasDashboardLayout") && client.includes("writeCanvasDashboardLayout"), "读取/保存卡片格子位置与跨度");
+  assert.ok(client.includes("clampCanvasDashboardPlacement") && client.includes("colSpan") && client.includes("rowSpan"), "格子坐标与跨度");
   assert.ok(client.includes("gridColumn:") && client.includes("gridRow:"), "卡片按 CSS 网格定位");
   assert.ok(client.includes("onPointerDown: startMove") && client.includes("onPointerDown: startResize"), "拖动移动与右下角调整大小");
   assert.ok(client.includes('className: "d32-dash-resize"'), "调整大小手柄");
   assert.ok(client.includes('"插入到仪表盘"') && client.includes("[data-flow-node]"), "流程节点右键菜单插入仪表盘");
   assert.ok(client.includes("startPlacement") && client.includes('className: "d32-dash-mini-grid"') && client.includes('className: "d32-dash-mini-occupied"') && client.includes('className: "d32-dash-place-box"'), "缩略网格框选格子放置");
-  assert.ok(client.includes("MONITOR_DASHBOARD_DEFAULT_GRID") && client.includes("cols: 12") && client.includes("rows: 8"), "默认网格 12x8");
+  assert.ok(client.includes("CANVAS_DASHBOARD_DEFAULT_GRID") && client.includes("cols: 12") && client.includes("rows: 8"), "默认网格 12x8");
   assert.ok(client.includes("重置布局"), "重置布局按钮");
   assert.ok(client.includes("table: {") && client.includes('label: "监视表"'), "监视表节点");
-  assert.ok(client.includes("e(MonitorTableView, { symbols: Array.isArray(props.symbols) ? props.symbols : [], samples: Array.isArray(props.samples) ? props.samples : [] })"), "监视表节点接入采样");
+  assert.ok(client.includes("e(CanvasTableView, { symbols: Array.isArray(props.symbols) ? props.symbols : [], samples: Array.isArray(props.samples) ? props.samples : [], hiddenVariables: Array.isArray(node.config?.hiddenVariables) ? node.config.hiddenVariables : [] })"), "监视表节点接入采样，并把显示隐藏偏好传给表格");
   assert.ok(!client.includes('["table", "监视表"]'), "不再有独立监视表页面");
 });
 
@@ -2404,7 +2420,7 @@ test("S433：Monitor 流程支持撤销/重做、未保存保护与快捷键", (
 
 test("S445：Monitor 顶部只保留状态，视图切换移到左侧，流程操作移入画布右键菜单", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes('title: "Monitor 视图"'), "视图切换下拉在左侧栏");
+  assert.ok(client.includes('title: "画布视图"'), "视图切换下拉在左侧栏");
   assert.ok(client.includes('className: "d32-flow-ctx-menu"'), "流程画布右键菜单");
   assert.ok(client.includes('label: "撤销", hint: "Ctrl+Z"'), "右键菜单含撤销");
   assert.ok(client.includes('label: "重做", hint: "Ctrl+Y"'), "右键菜单含重做");
@@ -2447,10 +2463,10 @@ test("S435：Monitor 流程节点扩展（映射/滤波/限幅/取反/选择器/
     assert.ok(end > start, name + " 要有顶层收尾");
     return client.slice(start, end + (client.indexOf("\n    }\n", start) >= 0 ? 7 : 3));
   };
-  const constStart = client.indexOf("const FLOW_WORLD");
-  const constEnd = client.indexOf("function readMonitorInterval");
+  const constStart = client.indexOf("const FLOW_STORAGE_PREFIX");
+  const constEnd = client.indexOf("function readCanvasInterval");
   assert.ok(constStart >= 0 && constEnd > constStart, "流程常量块");
-  const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("evaluateFlow")
+    const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("flowSamplePlotTime") + grab("flowExpandRuntime") + grab("evaluateFlow")
     + "; return { evaluateFlow };";
   const api = new Function(src)();
   const nodes = [
@@ -2503,8 +2519,8 @@ test("S435：Monitor 流程节点扩展（映射/滤波/限幅/取反/选择器/
 
 test("S436：Monitor 流程保存到工程文件（读取/迁移/保存/失败提示）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes('callApi("GET", "monitor/flow?projectDir="'), "从工程文件读取流程");
-  assert.ok(client.includes('callApi("POST", "monitor/flow"'), "保存流程到工程文件");
+  assert.ok(client.includes('callApi("GET", "canvas/flow?projectDir="'), "从工程文件读取流程");
+  assert.ok(client.includes('callApi("POST", "canvas/flow"'), "保存流程到工程文件");
   assert.ok(client.includes("旧版流程已迁移，但写回工程失败"), "v1 迁移写回提示");
   assert.ok(client.includes("流程已保存到工程文件"), "保存成功提示");
   assert.ok(client.includes("读取工程流程失败"), "读取失败提示");
@@ -2525,8 +2541,8 @@ test("S437：Monitor 多核目标核列表与多会话只读查看界面", () =>
 test("S438：Monitor 小地图右上角、平滑拖动、变量滚动窗与节点边缘缩放", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes('position: "absolute", right: "10px", top: "10px"'), "小地图位于画布右上角");
-  assert.ok(client.includes("d32-monitor-var-scroll"), "变量列表滚动窗口");
-  assert.ok(client.includes(".d32-monitor-var-scroll { max-height: 280px; overflow-y: auto;"), "变量列表限高滚动");
+  assert.ok(client.includes("d32-canvas-var-scroll"), "变量列表滚动窗口");
+  assert.ok(client.includes(".d32-canvas-var-scroll { max-height: 280px; overflow-y: auto;"), "变量列表限高滚动");
   assert.ok(client.includes("function flowNodeHeight(node)"), "节点自定义高度");
   assert.ok(client.includes("onResizeStart: startResize"), "节点缩放回调");
   assert.ok(client.includes('"data-flow-resize": "e"') && client.includes('"data-flow-resize": "s"') && client.includes('"data-flow-resize": "se"'), "节点右/下/右下缩放手柄");
@@ -2547,9 +2563,9 @@ test("S442：Monitor 公式与统计节点节点库、默认配置、求值与�
     assert.ok(end > start, name + " 要有收尾");
     return client.slice(start, end + 7);
   };
-  const constStart = client.indexOf("const FLOW_WORLD");
-  const constEnd = client.indexOf("function readMonitorInterval");
-  const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("evaluateFlow")
+  const constStart = client.indexOf("const FLOW_STORAGE_PREFIX");
+  const constEnd = client.indexOf("function readCanvasInterval");
+    const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("flowSamplePlotTime") + grab("flowExpandRuntime") + grab("evaluateFlow")
     + "; return { evaluateFlow, flowSafeFormula };";
   const api = new Function(src)();
   assert.equal(api.flowSafeFormula("a * 2 + sin(b)", { a: 1, b: 0, c: 0 }).value, 2);
@@ -2578,15 +2594,15 @@ test("S442：Monitor 公式与统计节点节点库、默认配置、求值与�
 
 test("S443：Monitor 仪表盘通用控件、多曲线与可视化节点", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes("function MonitorDashCard(props)"), "仪表盘卡片组件");
-  assert.ok(client.includes("MONITOR_DASH_WIDGETS"), "控件类型表");
+  assert.ok(client.includes("function CanvasDashCard(props)"), "仪表盘卡片组件");
+  assert.ok(client.includes("CANVAS_DASH_WIDGETS"), "控件类型表");
   for (const label of ["Gauge", "Slider"]) {
     assert.ok(label === "Gauge" ? client.includes('gauge: "仪表盘"') : client.includes('slider: "滑块"'), label + " 控件");
   }
   assert.ok(client.includes('input: "输入框"') && client.includes('button: "按钮"') && client.includes('dropdown: "下拉"') && client.includes('template: "模板"'), "输入/按钮/下拉/模板控件");
-  assert.ok(client.includes("monitorDashConfigKey"), "仪表盘控件配置按工程保存");
+  assert.ok(client.includes("canvasDashConfigKey"), "仪表盘控件配置按工程保存");
   assert.ok(!client.includes("function MonitorCurvesView("), "多曲线页面组件已移除");
-  assert.ok(client.includes("MONITOR_CURVE_COLORS"), "多曲线配色");
+  assert.ok(client.includes("CANVAS_CURVE_COLORS"), "多曲线配色");
   assert.ok(!client.includes('["curves", "多曲线"]'), "不再有独立多曲线页面");
   assert.ok(client.includes("curves: {") && client.includes('label: "多曲线"'), "多曲线节点");
   assert.ok(!client.includes('["visual", "可视化"]'), "不再有独立可视化页面");
@@ -2594,7 +2610,7 @@ test("S443：Monitor 仪表盘通用控件、多曲线与可视化节点", () =>
   assert.ok(client.includes("radar: {") && client.includes('label: "雷达图"'), "雷达图节点");
   assert.ok(client.includes("attitude: {") && client.includes('label: "3D 姿态"'), "3D 姿态节点");
   assert.ok(client.includes("activity: {") && client.includes('label: "信号活动"'), "信号活动节点");
-  assert.ok(client.includes('"graph", "radar", "attitude", "activity", "table", "curves"'), "节点库包含可视化/监视表/多曲线节点");
+  assert.ok(client.includes('"graph", "radar", "attitude", "activity", "led", "notify", "note", "table", "curves"'), "节点库包含可视化/监视表/多曲线以及新增的 LED/告警/注释节点");
 });
 
 test("S446：Monitor 可视化节点求值（雷达/3D 姿态/信号活动）", () => {
@@ -2606,9 +2622,9 @@ test("S446：Monitor 可视化节点求值（雷达/3D 姿态/信号活动）", 
     assert.ok(end > start, name + " 要有收尾");
     return client.slice(start, end + 7);
   };
-  const constStart = client.indexOf("const FLOW_WORLD");
-  const constEnd = client.indexOf("function readMonitorInterval");
-  const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("evaluateFlow")
+  const constStart = client.indexOf("const FLOW_STORAGE_PREFIX");
+  const constEnd = client.indexOf("function readCanvasInterval");
+    const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("flowSamplePlotTime") + grab("flowExpandRuntime") + grab("evaluateFlow")
     + "; return { evaluateFlow };";
   const api = new Function(src)();
   const nodes = [
@@ -2644,8 +2660,8 @@ test("S446：Monitor 可视化节点求值（雷达/3D 姿态/信号活动）", 
 test("S447：Monitor 多曲线与监视表节点", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("node.type === \"curves\"") && client.includes("node.type === \"table\""), "多曲线/监视表节点分支");
-  assert.ok(client.includes("e(MonitorTableView, { symbols: Array.isArray(props.symbols) ? props.symbols : [], samples: Array.isArray(props.samples) ? props.samples : [] })"), "监视表节点渲染表格");
-  assert.ok(client.includes("至少连接 1 个输入") && client.includes("1–8 路 · 180 样本叠加"), "多曲线节点提示");
+  assert.ok(client.includes("e(CanvasTableView, { symbols: Array.isArray(props.symbols) ? props.symbols : [], samples: Array.isArray(props.samples) ? props.samples : [], hiddenVariables: Array.isArray(node.config?.hiddenVariables) ? node.config.hiddenVariables : [] })"), "监视表节点渲染表格并应用逐行显示偏好");
+    assert.ok(!client.includes("至少连接 1 个输入") && !client.includes('"1–8 路 · " + String(FLOW_HISTORY_LIMIT) + " 样本叠加"'), "多曲线节点不再显示无输入占位提示与预览说明行");
   const grab = (name) => {
     const start = client.indexOf("function " + name + "(");
     assert.ok(start >= 0, name + " 必须在 client.js 里");
@@ -2653,9 +2669,9 @@ test("S447：Monitor 多曲线与监视表节点", () => {
     assert.ok(end > start, name + " 要有收尾");
     return client.slice(start, end + 7);
   };
-  const constStart = client.indexOf("const FLOW_WORLD");
-  const constEnd = client.indexOf("function readMonitorInterval");
-  const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("evaluateFlow")
+  const constStart = client.indexOf("const FLOW_STORAGE_PREFIX");
+  const constEnd = client.indexOf("function readCanvasInterval");
+    const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("flowSamplePlotTime") + grab("flowExpandRuntime") + grab("evaluateFlow")
     + "; return { evaluateFlow };";
   const api = new Function(src)();
   const nodes = [
@@ -2665,7 +2681,7 @@ test("S447：Monitor 多曲线与监视表节点", () => {
     { id: "tab", type: "table", config: {} },
   ];
   const edges = [
-    ["v", "value", "cur", "v1"], ["c", "value", "cur", "v2"],
+    ["v", "value", "cur", "in"], ["c", "value", "cur", "in"],
   ].map(([fromNode, fromPort, toNode, toPort], index) => ({
     id: "e" + index, from: { nodeId: fromNode, port: fromPort }, to: { nodeId: toNode, port: toPort },
   }));
@@ -2694,17 +2710,17 @@ test("S444：Monitor 实时曲线配置与 ELF 位域/附加符号提供器前�
 
 test("S448：Monitor 仪表盘节点+端口模型、显示节点嵌入与完整卡片操作", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes("monitorDashboardDocumentKey") && client.includes("dsh-stm32:monitor-dashboard-v2:"), "仪表盘 v2 工程存储");
-  assert.ok(client.includes("normalizeMonitorDashboardWidgets") && client.includes("migrateLegacyMonitorDashboard"), "旧仪表盘数据迁移");
-  assert.ok(client.includes("MONITOR_DASH_EMBED_TYPES") && client.includes("MonitorEmbeddedNodeView"), "显示型节点嵌入");
-  assert.ok(client.includes("monitorDashboardPortConfig") && client.includes("nodeId") && client.includes("port"), "节点+端口绑定");
+  assert.ok(client.includes("canvasDashboardDocumentKey") && client.includes("dsh-stm32:monitor-dashboard-v2:"), "仪表盘 v2 工程存储");
+  assert.ok(client.includes("normalizeCanvasDashboardWidgets") && client.includes("migrateLegacyCanvasDashboard"), "旧仪表盘数据迁移");
+  assert.ok(client.includes("CANVAS_DASH_EMBED_TYPES") && client.includes("CanvasEmbeddedNodeView"), "显示型节点嵌入");
+  assert.ok(client.includes("canvasDashboardPortConfig") && client.includes("nodeId") && client.includes("port"), "节点+端口绑定");
   assert.ok(client.includes("nodeHistories") && client.includes("result.nodeHistories"), "计算节点历史进入仪表盘");
   assert.ok(client.includes("onLayoutStart") && client.includes("onContextMenu"), "卡片布局历史与右键菜单");
   assert.ok(client.includes("duplicateWidget") && client.includes("removeWidget") && client.includes("locked"), "复制/移除/锁定卡片");
   assert.ok(client.includes("readOnly") && client.includes("节点只读，不支持写入"), "读写权限区分");
   assert.ok(client.includes("exportDashboard") && client.includes("importDashboard"), "仪表盘 JSON 导入导出");
   assert.ok(client.includes("已清理") && client.includes("失效卡片"), "节点失效卡片清理");
-  assert.ok(client.includes("monitor/dashboard"), "仪表盘工程文件接口");
+  assert.ok(client.includes("canvas/dashboard"), "仪表盘工程文件接口");
   assert.ok(client.includes("d32-dash-prop-panel") && client.includes("卡片属性"), "卡片属性面板");
   assert.ok(client.includes("d32-dash-card-menu") && client.includes("从仪表盘移除"), "卡片右键菜单");
 });
@@ -2721,7 +2737,7 @@ test("S449：插入仪表盘使用缩略网格，并显示占用格、禁止框�
 
 test("S450：插入仪表盘后停留在流程画布，缩略网格作为独立弹窗可连续插入", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes("function MonitorDashboardPlaceModal(props)"), "独立于仪表盘视图的放置弹窗");
+  assert.ok(client.includes("function CanvasDashboardPlaceModal(props)"), "独立于仪表盘视图的放置弹窗");
   assert.ok(client.includes('viewMode !== "dashboard" && dashboardPending !== null'), "画布视图下渲染放置弹窗");
   const insertRun = client.slice(client.indexOf('label: "插入到仪表盘"'), client.indexOf('const flowMenuEntries'));
   assert.ok(insertRun.includes("setDashboardPending({ nodeId: contextNode.id, port: contextPort.port });"), "记录待插入节点");
@@ -2730,14 +2746,14 @@ test("S450：插入仪表盘后停留在流程画布，缩略网格作为独立�
 
 test("S451：缩略网格框选后需点击确定才插入，未确定前可重新框选", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  const placeModal = client.slice(client.indexOf("function MonitorDashboardPlaceModal(props)"), client.indexOf("function MonitorPage(props)"));
+  const placeModal = client.slice(client.indexOf("function CanvasDashboardPlaceModal(props)"), client.indexOf("function CanvasPage(props)"));
   assert.ok(placeModal.includes("const confirmPlacement = () =>"), "独立放置弹窗提供确认函数");
   assert.ok(placeModal.includes('className: "d32-btn d32-dash-place-confirm"') && placeModal.includes('}, "确定")'), "放置弹窗有确定按钮");
   assert.ok(placeModal.includes("disabled: placing === null || placingClash"), "未框选或冲突时确定按钮禁用");
   const onUpStart = placeModal.indexOf("const onUp = () =>");
   const confirmStart = placeModal.indexOf("const confirmPlacement = () =>");
   const onUpBody = placeModal.slice(onUpStart, confirmStart);
-  assert.ok(onUpBody.includes("setPlacing(current)") && !onUpBody.includes("writeMonitorDashboardDocument"), "松手只保留选区，不立即保存插入");
+  assert.ok(onUpBody.includes("setPlacing(current)") && !onUpBody.includes("writeCanvasDashboardDocument"), "松手只保留选区，不立即保存插入");
   assert.ok(placeModal.includes("onClick: confirmPlacement"), "确定按钮触发插入");
   const confirmAt = placeModal.lastIndexOf('className: "d32-btn d32-dash-place-confirm"');
   const cancelAt = placeModal.lastIndexOf('onClick: cancel }, "取消")');
@@ -2752,7 +2768,7 @@ test("S452：节点库与配置节点支持拖拽进流程画布，按落点创�
   assert.ok(client.includes('onDragOver: flowPaletteDragOver') && client.includes('onDrop: flowPaletteDrop'), "流程画布绑定拖放事件");
   const configPalette = client.slice(client.indexOf('"配置"'), client.indexOf('"节点库"'));
   const nodePalette = client.slice(client.indexOf('"节点库"'), client.indexOf('"示例流程"'));
-  assert.ok(configPalette.includes("draggable: true") && configPalette.includes("application/x-dsh-flow-type"), "配置节点可拖拽");
+  assert.ok(configPalette.includes("draggable: !blocked") && configPalette.includes("application/x-dsh-flow-type") && configPalette.includes("disabled: blocked"), "配置节点可拖拽，但已存在同类型配置节点或在模块编辑时禁用，避免重复添加");
   assert.ok(nodePalette.includes("draggable: true") && nodePalette.includes("application/x-dsh-flow-type"), "节点库可拖拽");
   assert.ok(client.includes("flow.addNode(type, undefined, world)"), "拖拽按落点创建节点");
 });
@@ -2762,10 +2778,10 @@ test("S453：串口/蓝牙/WiFi/RTT 可作为流程数据源节点，按检测�
   assert.ok(client.includes('const FLOW_CHANNEL_TYPES = ["serial", "bt", "wifi", "rtt"]'), "定义四类通道数据源节点");
   assert.ok(client.includes('serial: {\n        label: "串口"') && client.includes('bt: {\n        label: "蓝牙"') && client.includes('wifi: {\n        label: "WiFi"') && client.includes('rtt: {\n        label: "RTT"'), "节点表包含四类数据源");
   assert.ok(client.includes('const FLOW_PALETTE_ORDER = ["serial", "bt", "wifi", "rtt"'), "节点库包含通道数据源");
-  assert.ok(client.includes("function flowNodeOutputs(node)") && client.includes('id: "ch" + String(index + 1)'), "输出口按通道数动态生成");
+  assert.ok(client.includes("function flowNodeOutputs(node, definitions)") && client.includes('id: "ch" + String(index + 1)'), "输出口按通道数/模块定义动态生成");
   assert.ok(!client.includes("!fromCatalog.outputs.some((port) => port.id === String(from.port))"), "flowSanitize 不再使用固定输出端口");
-  assert.ok(client.includes("const list = side === \"input\" ? catalog.inputs : flowNodeOutputs(node)"), "端口坐标按动态输出口计算");
-  assert.ok(client.includes("if (variableNodes.length === 0 && channelNodes.length === 0)"), "允许仅通道数据源的流程");
+  assert.ok(client.includes("const inputs = flowNodeInputs(node, definitions);") && client.includes("const list = side === \"input\" ? inputs : flowNodeOutputs(node, definitions);"), "端口坐标按动态输入/输出口计算");
+  assert.ok(client.includes("if (variableNodes.length === 0 && channelNodes.length === 0 && !hasInject && !usesVariableGroup)"), "允许仅通道数据源、仅手动注入或引用变量组的监视表流程");
   assert.ok(client.includes("if (!(flow?.nodes ?? []).some((node) => node.type === \"variable\")) return [];"), "无变量节点时不向后端申请变量采样");
   assert.ok(client.includes("sample.channels[node.id]") && client.includes('type: "channels", value: valuesList, outputs: outputs'), "求值器支持通道输出端口");
   assert.ok(client.includes("function flowMergeChannelSamples(") && client.includes("function useFlowChannelSources("), "通道数据参与流程样本合并");
@@ -2778,12 +2794,12 @@ test("S454：流程节点调整大小后内部图表与内容自适应", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("function FlowPlotArea(props)") && client.includes("new ResizeObserver(measure)"), "图表使用容器尺寸监听");
   assert.ok(client.includes("props.children(size.width, size.height)"), "图表按实测宽高渲染");
-  assert.ok(client.includes("flowGraphPoint(visible, plotWidth, plotHeight"), "实时曲线使用可用区域尺寸");
+  assert.ok(client.includes("function FlowCurveChart(props)") && client.includes("e(FlowCurveChart, Object.assign("), "实时曲线使用可交互曲线组件");
   assert.ok(client.includes('style: { display: "block", width: "100%", height: "100%" }'), "图表 SVG 填充节点内容区");
   assert.ok(client.includes("const displayFont = height === null") && client.includes("Math.min(height * 0.42, width * 0.22)"), "数值显示按节点尺寸缩放字号");
   assert.ok(client.includes("const logLimit = height === null") && client.includes('maxHeight: height === null ? "96px" : "none"'), "日志显示随高度展示更多行");
   assert.ok(client.includes('style: { flex: "1 1 auto", minHeight: "120px", maxHeight: height === null ? "280px" : "none", overflow: "auto" }'), "监视表节点随高度扩展");
-  assert.ok(client.includes(".d32-flow-node-body { flex: 1 1 auto; min-height: 0; padding: 4px 0 6px; overflow: auto; display: flex; flex-direction: column; }"), "节点内容区采用纵向弹性布局");
+  assert.ok(client.includes(".d32-flow-node-body { flex: 1 1 auto; min-height: 0; padding: 4px 0 6px; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; }"), "节点内容区纵向滚动，边界上的端口外伸不制造横向滚动条");
   assert.ok(client.includes(".d32-flow-node-chart { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 2px 10px 0; }"), "图表容器可随节点伸展");
   const graphBranch = client.slice(client.indexOf('} else if (node.type === "graph") {'), client.indexOf('} else if (node.type === "radar") {'));
   assert.ok(!graphBranch.includes("212, 64") && !graphBranch.includes("viewBox: \"0 0 212 64\""), "实时曲线不再使用固定 212×64 画布");
@@ -2804,26 +2820,26 @@ test("S455：通道数据源节点按物理数据源共享连接并校验配置�
 
 test("S456：仪表盘嵌入节点内容随卡片尺寸自适应，成功提示使用信息样式", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  const embedded = client.slice(client.indexOf("function MonitorEmbeddedNodeView"), client.indexOf("function MonitorDashCard"));
+  const embedded = client.slice(client.indexOf("function CanvasEmbeddedNodeView"), client.indexOf("function CanvasDashCard"));
   assert.ok(embedded.includes("e(FlowPlotArea") && embedded.includes("plotWidth, plotHeight"), "仪表盘嵌入图表使用实测尺寸");
   assert.ok(!embedded.includes('viewBox: "0 0 240 70"') && !embedded.includes('viewBox: "0 0 150 144"'), "仪表盘嵌入图表不再使用固定画布");
   assert.ok(embedded.includes("const size = Math.max(16, Math.min(96, Math.round(Math.min(plotHeight * 0.62, plotWidth / 5))))"), "仪表盘数值显示按卡片尺寸缩放");
   assert.ok(embedded.includes("const maxLines = Math.max(3, Math.min(200, Math.floor(plotHeight / 15)))"), "仪表盘日志按高度裁剪显示行数");
   assert.ok(embedded.includes("minHeight: 0") && embedded.includes('height: "100%"'), "嵌入节点占满卡片内容区");
-  assert.ok(client.includes(".d32-monitor-notice {") && client.includes('className: monitor.error !== "" ? "d32-monitor-error" : "d32-monitor-notice"'), "成功提示使用信息样式而不是错误样式");
+  assert.ok(client.includes(".d32-canvas-notice {") && client.includes('className: monitor.error !== "" ? "d32-canvas-error" : "d32-canvas-notice"'), "成功提示使用信息样式而不是错误样式");
 });
 
 test("S457：多标签页编辑流程/仪表盘时广播冲突并暂停自动保存", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes("const DSH_MONITOR_TAB_ID =") && client.includes('const DSH_MONITOR_SYNC_CHANNEL = "dsh-stm32-monitor-sync"'), "存在标签页标识与广播频道");
-  assert.ok(client.includes("function createMonitorSyncChannel(onMessage)") && client.includes("new BroadcastChannel(DSH_MONITOR_SYNC_CHANNEL)"), "通过 BroadcastChannel 同步保存事件");
-  assert.ok(client.includes("function MonitorConflictBanner(props)") && client.includes("重新加载") && client.includes("继续编辑并覆盖"), "冲突横幅提供重新加载与覆盖操作");
-  assert.ok(client.includes('message.type === "flow-saved" && message.tab !== DSH_MONITOR_TAB_ID'), "流程保存事件会提示其他标签页");
-  assert.ok(client.includes('message.type === "dashboard-saved" && message.tab !== DSH_MONITOR_TAB_ID'), "仪表盘保存事件会提示其他标签页");
+  assert.ok(client.includes("const DSH_CANVAS_TAB_ID =") && client.includes('const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync"'), "存在标签页标识与广播频道");
+  assert.ok(client.includes("function createCanvasSyncChannel(onMessage)") && client.includes("new BroadcastChannel(DSH_CANVAS_SYNC_CHANNEL)"), "通过 BroadcastChannel 同步保存事件");
+  assert.ok(client.includes("function CanvasConflictBanner(props)") && client.includes("重新加载") && client.includes("继续编辑并覆盖"), "冲突横幅提供重新加载与覆盖操作");
+  assert.ok(client.includes('message.type === "flow-saved" && message.tab !== DSH_CANVAS_TAB_ID'), "流程保存事件会提示其他标签页");
+  assert.ok(client.includes('message.type === "dashboard-saved" && message.tab !== DSH_CANVAS_TAB_ID'), "仪表盘保存事件会提示其他标签页");
   assert.ok(client.includes('if (conflictRef.current !== "") return { ok: false, error: "另一个标签页已更新工程流程'), "冲突期间阻止流程自动覆盖");
   assert.ok(client.includes('if (conflictRef.current !== "") return;') && client.includes('type: "dashboard-saved"'), "冲突期间暂停仪表盘自动保存");
   assert.ok(client.includes("const reloadConflict = useCallback") && client.includes("const keepConflict = useCallback") && client.includes("reloadDashboardConflict") && client.includes("keepDashboardConflict"), "流程和仪表盘都提供冲突解决动作");
-  assert.ok(client.includes("e(MonitorConflictBanner, { flow: flow })") && client.includes("e(MonitorConflictBanner, {"), "流程侧栏、监视页和仪表盘显示冲突横幅");
+  assert.ok(client.includes("e(CanvasConflictBanner, { flow: flow })") && client.includes("e(CanvasConflictBanner, {"), "流程侧栏、监视页和仪表盘显示冲突横幅");
 });
 
 test("S458：混合采样按时间戳线性对齐，客户端拆分后仍拼成单入口", () => {
@@ -2834,6 +2850,696 @@ test("S458：混合采样按时间戳线性对齐，客户端拆分后仍拼成�
   assert.ok(client.includes("const useBackend = options.backend === \"probe-rs-cli\" ? \"probe-rs-cli\" : \"openocd-tcl\";"), "流程开始请求传递 Monitor 内存后端");
   assert.ok(client.includes('useProbeRsCli ? "probe-rs-cli" : "openocd-tcl"') && client.includes("当前后端：probe-rs CLI"), "探针节点可选择 probe-rs CLI 并显示能力提示");
   const parts = readdirSync(new URL("../client/src", import.meta.url)).filter((name) => name.endsWith(".js"));
-  assert.ok(parts.includes("02-flow.js") && parts.includes("03-monitor-dashboard.js") && parts.includes("04-debug-console.js"), "客户端源码按职责拆分");
+  assert.ok(parts.includes("02-flow.js") && parts.includes("03-canvas-dashboard.js") && parts.includes("04-debug-console.js"), "客户端源码按职责拆分");
   assert.ok(client.startsWith("window.__ModuleLoader__.load({") && client.includes("exports.apply = apply;"), "构建产物仍保持单文件客户端入口");
+});
+
+test("S459：Monitor 节点展示按尺寸分层，状态、摘要与嵌入式表格不重复", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function flowNodeSizeInfo(width, height)") && client.includes("const compact = width < 190"), "节点尺寸分为紧凑、常规与宽节点");
+  assert.ok(client.includes("function flowNodeStatusInfo(node, state, channelStatus)") && client.includes('return { key: "live", label: "实时", title: "输出正常" };'), "节点显示实时/错误/待机状态");
+  assert.ok(client.includes("data-size") && client.includes("data-status") && client.includes("d32-flow-node-state-dot"), "节点 DOM 标记尺寸与状态点");
+  assert.ok(client.includes("d32-flow-node-meta") && client.includes("d32-flow-node-bool"), "节点具有类型/地址摘要与布尔强调样式");
+  assert.ok(client.includes("等待采样…") && client.includes("d32-flow-node-legend"), "空曲线与图例使用统一占位和有界摘要");
+  assert.ok(client.includes('className: "d32-flow-node-error", title: state.error'), "错误文本可悬停查看完整内容");
+  assert.ok(client.includes("embedded ? (symbol?.typeName ?") && !client.includes('"节点显示"'), "仪表盘嵌入节点不再重复节点显示文案");
+  assert.ok(client.includes("d32-canvas-col-addr") && client.includes("@container (max-width: 620px)"), "监视表按容器宽度隐藏次要列");
+  assert.ok(client.includes("d32-flow-node-legend span + span::before"), "多段图例之间有统一样式分隔");
+});
+
+test("S460：Monitor 曲线节点与通道图使用同一套交互（XY 轴、缩放平移、范围轴与引用到对话）", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function FlowCurveChart(props)") && client.includes("d32-flow-chart"), "流程节点使用共享交互式曲线组件");
+  assert.ok(client.includes("event.ctrlKey === true") && client.includes("event.shiftKey === true") && client.includes('addEventListener("wheel", onWheel, { passive: false })'), "支持 Shift/Ctrl 滚轮轴向缩放");
+  assert.ok(client.includes('if (props.canvasWheelZoom === true && event.ctrlKey !== true && event.metaKey !== true && event.shiftKey !== true) return;'), "画布内嵌曲线不拦截普通滚轮，让它冒泡到画布缩放；仅带修饰键的轴向缩放仍由曲线消费");
+  assert.ok(client.includes("d32-flow-chart-brush-handle-left") && client.includes("d32-flow-chart-ybar-handle-top"), "底部 X 范围条与右侧 Y 范围条均可拖拽");
+  assert.ok(client.includes('new CustomEvent("dsh-wave-quote"') && client.includes("d32-flow-chart-quote-selection"), "框选区间后可引用到对话");
+  assert.ok(client.includes("flowChartTimeText(win.t0, extent.t0)") && client.includes("flowChartTickText(currentY.y0)"), "曲线节点显示当前 X/Y 范围");
+  assert.ok(client.includes("historiesTimes") && client.includes("historyTimes: result.historyTimes"), "流程求值器提供与历史等长的时间戳");
+  assert.ok(client.includes('kind === "flow-graph"') && client.includes('kind === "flow-curves"'), "引用芯片区分曲线与多曲线");
+  const embedded = client.slice(client.indexOf("function CanvasEmbeddedNodeView"), client.indexOf("function CanvasDashCard"));
+  assert.ok(embedded.includes("e(FlowCurveChart, Object.assign("), "仪表盘嵌入曲线也使用共享交互组件");
+});
+
+test("S461：Monitor 曲线缓存大容量化与绘制降采样", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const FLOW_HISTORY_LIMIT = 20000;"), "流程历史与样本缓存提升至 20000");
+  assert.ok(client.includes("const FLOW_GRAPH_WINDOW_DEFAULT = 5000;") && client.includes("const FLOW_GRAPH_WINDOW_MAX = FLOW_HISTORY_LIMIT;"), "实时曲线窗口默认 5000、上限 20000");
+  assert.ok(client.includes("const FLOW_CHANNEL_ROW_LIMIT = FLOW_HISTORY_LIMIT;") && client.includes("const CANVAS_SAMPLE_LIMIT = FLOW_HISTORY_LIMIT;"), "通道行缓存与 Monitor 样本缓存同步扩容");
+  assert.ok(client.includes("windowSamplesVersion: 2") && client.includes("const legacyWindow = source.windowSamplesVersion !== 2 && windowSamples === 120;"), "旧流程 120 点窗口自动迁移");
+  assert.ok(client.includes("function flowChartDownsamplePoints(points, maxPoints)") && client.includes("const renderPointLimit = Math.max(400, Math.min(4000, Math.round(plotWidth * 2)));"), "大样本曲线按像素宽度 min/max 降采样");
+  assert.ok(client.includes("nodeHistories[nodeId] = nodeHistories[nodeId].slice(-FLOW_HISTORY_LIMIT);") && client.includes("return merged.length > CANVAS_SAMPLE_LIMIT ? merged.slice(-CANVAS_SAMPLE_LIMIT) : merged;"), "求值历史与客户端样本缓冲使用新上限");
+  const service = readFileSync(new URL("../src/engine/monitor/service.ts", import.meta.url), "utf8");
+  assert.ok(service.includes("const MAX_BUFFER_SAMPLES = 20000;") && service.includes("const MAX_RETURN_SAMPLES = MAX_BUFFER_SAMPLES;"), "Monitor 服务端缓冲与初始返回上限提升");
+});
+
+test("S462：文件编辑器查找替换为右上角 VS Code 式面板并支持 Ctrl+/ 行注释", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const entry = readFileSync(new URL("../client-src/cm6-entry.js", import.meta.url), "utf8");
+  const vendor = readFileSync(new URL("../client/vendor/cm6/cm6.min.js", import.meta.url), "utf8");
+  assert.ok(client.includes("function d32FindCreatePanel(api, view)") && client.includes('setAttribute("main-field", "true")'), "查找面板接入 CM6 搜索状态并保留 [main-field] 焦点契约");
+  assert.ok(client.includes('api.search({ top: true, createPanel: (panelView) => d32FindCreatePanel(api, panelView) })'), "编辑器注册自定义顶部查找面板");
+  assert.ok(client.includes('"chevron-right"') && client.includes("d32-find-replace-row") && client.includes("preserveCase"), "支持折叠替换行与保留大小写");
+  assert.ok(client.includes("d32-find-count") && client.includes("无结果") && client.includes("api.findPrevious(view)") && client.includes("api.findNext(view)"), "显示当前/总数并支持上下跳转");
+  assert.ok(client.includes('event.ctrlKey === true && event.altKey === true') && client.includes("d32FindReplaceAllPreserve") && client.includes("d32FindReplaceOnePreserve"), "替换当前/全部替换并支持保留大小写");
+  assert.ok(client.includes("query.test === undefined") && client.includes("from >= range.from && to <= range.to"), "选区查找用 SearchQuery.test 限定匹配范围");
+  assert.ok(client.includes('{ key: "Mod-f", preventDefault: true, run: (target) => d32FindOpen(api, target, false) }') && client.includes('{ key: "Mod-h", preventDefault: true, run: (target) => d32FindOpen(api, target, true) }'), "Ctrl+F 打开查找，Ctrl+H 打开替换");
+  assert.ok(client.includes('{ key: "Mod-/", preventDefault: true, run: (target) =>') && client.includes("api.toggleComment(target)"), "Ctrl+/ 切换行注释");
+  assert.ok(client.includes(".d32-cm6 .cm-panels.cm-panels-top { position: absolute; top: 6px; right: 18px;"), "查找面板悬浮在编辑器右上角");
+  assert.ok(client.includes('{ keys: "Ctrl+H", action: "查找与替换（右上角）'), "快捷键清单列出 Ctrl+H");
+  assert.ok(entry.includes("toggleComment") && entry.includes("search,") && entry.includes("SearchQuery") && entry.includes("setSearchQuery") && entry.includes("replaceNext") && entry.includes("replaceAll"), "CM6 vendor entry 导出查找替换与注释所需 API");
+  assert.ok(vendor.includes("openSearchPanel") && vendor.includes("toggleComment") && vendor.includes("SearchQuery"), "CM6 预构建产物包含新增导出");
+});
+
+test("S463：曲线节点图形类型与通道一致（波形/条形图/直方图/频域）并共用计算/配置", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('const FLOW_GRAPH_TYPES = { line: "波形", bar: "条形图", histogram: "直方图", spectrum: "频域" };'), "曲线节点图形名称与通道一致");
+  assert.ok(client.includes('{ value: "wave", label: "波形" }') && client.includes('{ value: "histogram", label: "直方图" }') && client.includes('{ value: "spectrum", label: "频域" }'), "通道图形类型表保留同样的标签");
+  assert.ok(client.includes("waveBarSeries(rows, visibleSeries.map((_, index) => index), bucketCount, aggregate)"), "条形图按时间桶聚合并支持平均/最大/最小");
+  assert.ok(client.includes("waveHistogram(columns, binCount)"), "直方图与通道共用分箱统计");
+  assert.ok(client.includes("waveFft(points.map((point) => point[1]), sampleRate, { maxSize: fftSize, window: fftWindow })"), "频域与通道共用 FFT 计算");
+  assert.ok(client.includes('node.type === "graph" || node.type === "curves"'), "实时曲线与多曲线共用图形配置");
+  assert.ok(client.includes('key: "graphBarBuckets"') && client.includes('key: "graphBarAggregate"') && client.includes('key: "graphHistogramBins"'), "条形图与直方图参数进入属性面板");
+  assert.ok(client.includes('key: "graphFftSize"') && client.includes('key: "graphFftWindow"') && client.includes('key: "graphSpectrumDb"'), "频域 FFT 点数、窗函数与幅度单位进入属性面板");
+  assert.ok(client.includes("flowChartViewProps(node.config)"), "节点卡片与仪表盘嵌入均传入图形配置");
+
+  const constStart = client.indexOf("const FLOW_STORAGE_PREFIX");
+  const constEnd = client.indexOf("function flowCreateNode");
+  const src = client.slice(constStart, constEnd)
+    + "; return { flowChartConfig: flowChartConfig, flowChartViewProps: flowChartViewProps, flowChartKind: flowChartKind };";
+  const api = new Function(src)();
+  const cfg = api.flowChartConfig({ chartType: "spectrum", fftSize: 512, fftWindow: "hamming", spectrumDb: true, barBuckets: 48, barAggregate: "max", bins: 16, yMin: 0, yMax: 10 });
+  assert.equal(cfg.chartType, "spectrum", "保留频域类型");
+  assert.equal(cfg.fftSize, 512, "保留 FFT 点数");
+  assert.equal(cfg.fftWindow, "hamming", "保留窗函数");
+  assert.equal(cfg.spectrumDb, true, "保留 dB 单位");
+  assert.equal(cfg.barBuckets, 48, "保留分桶数");
+  assert.equal(cfg.barAggregate, "max", "保留聚合方式");
+  assert.equal(cfg.bins, 16, "保留分箱数");
+  assert.equal(api.flowChartKind("wave"), "line", "旧 wave 值兼容为波形");
+  assert.deepEqual(api.flowChartViewProps({ chartType: "histogram", bins: 32 }), {
+    chartType: "histogram", barBuckets: undefined, barAggregate: undefined, bins: 32,
+    fftSize: undefined, fftWindow: undefined, spectrumDb: false, fill: false,
+    yMin: undefined, yMax: undefined, kindLabel: "直方图",
+  }, "图形配置透传到共享曲线组件");
+});
+
+test("S464：多曲线节点使用单个多路输入口并兼容旧版 v1–v8 连线", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes('{ id: "in", label: "输入", type: "number", optional: true, multiple: true, maxConnections: FLOW_CURVES_MAX_INPUTS }'), "多曲线只有一个多路输入口");
+  assert.ok(!client.includes('label: "曲线 8"'), "不再渲染一排 8 个独立输入口");
+  assert.ok(client.includes("function flowResolveInputPort(nodeOrType, portId, definitions)") && client.includes("/^v[1-8]$/u.test(raw)"), "旧版 v1–v8 端口解析为统一输入口");
+  assert.ok(client.includes("const incoming = current.edges.filter((edge) => edge.to.nodeId === toNodeId && edge.to.port === canonicalPort);")
+    && client.includes("current.edges.slice()"), "新增连线时保留多曲线已有连接");
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 必须在 client.js 里");
+    const end = client.indexOf("\n    }\n", start);
+    assert.ok(end > start, name + " 要有收尾");
+    return client.slice(start, end + 7);
+  };
+  const constStart = client.indexOf("const FLOW_STORAGE_PREFIX");
+  const constEnd = client.indexOf("function readCanvasInterval");
+    const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("flowSamplePlotTime") + grab("flowExpandRuntime") + grab("evaluateFlow")
+    + "; return { evaluateFlow };";
+  const api = new Function(src)();
+  const nodes = [
+    { id: "v", type: "variable", config: { symbolId: "x" } },
+    { id: "c", type: "constant", config: { value: 5 } },
+    { id: "cur", type: "curves", config: {} },
+  ];
+  const sample = { seq: 1, t: 0, at: 1000, values: { x: { ok: true, value: 3, text: "3", raw: "0x03" } } };
+  const image = { symbols: [{ id: "x", name: "x", selectable: true }] };
+  const edgesFor = (ports) => ports.map((port, index) => ({
+    id: "e" + index,
+    from: { nodeId: index === 0 ? "v" : "c", port: "value" },
+    to: { nodeId: "cur", port: port },
+  }));
+  const out = api.evaluateFlow({ nodes, edges: edgesFor(["in", "in"]) }, [sample], image);
+  assert.equal(out.values.cur.value.series.length, 2, "同一输入口可连接 2 路数据");
+  assert.equal(out.values.cur.value.series[0].label, "x", "变量曲线沿用变量名");
+  assert.notEqual(out.values.cur.value.series[0].port, out.values.cur.value.series[1].port, "各路曲线使用不同内部键");
+  const legacy = api.evaluateFlow({ nodes, edges: edgesFor(["v1", "v2"]) }, [sample], image);
+  assert.equal(legacy.values.cur.value.series.length, 2, "旧版 v1–v8 连线仍可求值");
+  const manyNodes = Array.from({ length: 10 }, (_, index) => ({ id: "c" + index, type: "constant", config: { value: index + 1 } }));
+  manyNodes.push({ id: "cur", type: "curves", config: {} });
+  const manyEdges = Array.from({ length: 10 }, (_, index) => ({
+    id: "m" + index,
+    from: { nodeId: "c" + index, port: "value" },
+    to: { nodeId: "cur", port: "in" },
+  }));
+  const capped = api.evaluateFlow({ nodes: manyNodes, edges: manyEdges }, [{ seq: 1, t: 0, at: 1000, values: {} }], image);
+  assert.equal(capped.values.cur.value.series.length, 8, "单个多路输入口最多接收 8 路");
+});
+
+test("S465：图标按钮的叉号/加号与同类小按钮统一居中", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const centered = (selector) => {
+    const start = client.indexOf(selector + " {");
+    assert.ok(start >= 0, selector + " 的样式存在");
+    const end = client.indexOf("}", start);
+    const rule = client.slice(start, end);
+    assert.ok(rule.includes("display: inline-flex") && rule.includes("align-items: center") && rule.includes("justify-content: center"), selector + " 用 flex 居中图标");
+  };
+  for (const selector of [
+    ".d32-flow-node-close",
+    ".d32-flow-var-add",
+    ".d32-watch-del",
+    ".d32-bp-remove",
+    ".d32-bp-edit-btn",
+    ".d32-lsp-refs-close",
+    ".d32-wave-btn",
+    ".d32-wave-mini",
+    ".d32-wave-toggle",
+    ".d32-wave-tb-btn",
+    ".d32-wave-quote-btn",
+    ".d32-flow-chart-quote",
+    ".d32-tb-btn",
+  ]) centered(selector);
+  assert.ok(client.includes('icon("close", { style: { fontSize: "12px", lineHeight: 1 } })'), "流程节点关闭按钮改用 Codicon 图标");
+  assert.ok(client.includes('icon("add", { style: { fontSize: "15px", lineHeight: 1 } })'), "变量列表加号改用 Codicon 图标");
+  assert.ok(!client.includes('icon("play", { style: { fontSize: "12px", lineHeight: 1 } })'), "随记录回放入口一并移除旧的播放图标按钮");
+  assert.ok(client.includes('justifyContent: "center"') && client.includes('width: "22px"') && client.includes('height: "22px"'), "失败提示的关闭按钮也固定为居中图标按钮");
+});
+
+test("S466：Monitor 所有曲线图形都显示范围条并支持拖拽", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = client.indexOf("function FlowCurveChart(props)");
+  const end = client.indexOf("function FlowNodeCard(props)");
+  assert.ok(start >= 0 && end > start, "FlowCurveChart 存在");
+  const chart = client.slice(start, end);
+  assert.ok(!chart.includes("if (!timeSelectable) return;"), "非时间类图形也允许拖拽平移");
+  assert.ok(!chart.includes("timeSelectable ? e("), "X/Y 范围条不再只对时间类图形渲染");
+  assert.ok(chart.includes('title: timeSelectable') && chart.includes('"Shift+滚轮缩放样本窗'), "非时间类图形显示样本窗口交互提示");
+  assert.ok(chart.includes("timeSelectable && (event.shiftKey === true || quoteMode === true)"), "框选引用只对时间类图形启用");
+});
+
+test("S467：清空采样同时覆盖已停止的画布与活动通道流，不复活旧样本", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const clearStart = client.indexOf('}, "清空采样"),');
+  const clearButton = client.slice(Math.max(0, clearStart - 650), clearStart);
+  assert.ok(clearButton.includes("if (monitorActive || monitor.samples.length > 0) void monitor.clear();"), "停止后的 Monitor 有旧样本时仍调用清空");
+  assert.ok(clearButton.includes("if (channelRuntime !== null) channelRuntime.clear();"), "同时清通道运行时");
+  const hookStart = client.indexOf("function useFlowChannelSources(");
+  const hookEnd = client.indexOf("function flowValidateChannelNode(", hookStart);
+  const hook = client.slice(hookStart, hookEnd);
+  assert.ok(hook.includes("const collectingNow = collecting === true;") && hook.includes("collectingRef.current = collectingNow;"), "暂停/停止时不向共享缓存追加数据");
+  assert.ok(hook.includes("if (!Array.isArray(frames) || collectingRef.current !== true) return;"), "采集中断后丢弃新到帧");
+  assert.ok(!hook.includes("let rows = Array.isArray(stateRef.current.rowsByNode[leader.id])"), "不再用建连闭包持有旧 rows 数组");
+  assert.ok(hook.includes("const current = stateRef.current.rowsByNode[leader.id];"), "追加帧前读取共享缓存，清空立即生效");
+  assert.ok(hook.includes("cutoffRef.current = Date.now();") && hook.includes("!Number.isFinite(rawT) || rawT < cutoff"), "清空时标早于动作的缓冲旧帧不再写回");
+  const core = readFileSync(new URL("../client/src/01-core.js", import.meta.url), "utf8");
+  assert.ok(core.includes("useFlowChannelSources(flow, activity === \"canvas\", flowChannelCollecting)"), "运行时把采集许可传给通道数据源");
+  const page = readFileSync(new URL("../client/src/03-canvas-dashboard.js", import.meta.url), "utf8");
+  assert.ok(page.includes("const channelActive = channelRuntime !== null && channelRuntime.running === true;"), "暂停继续显示冻结样本");
+  assert.ok(!page.includes("channelRuntime.running === true && channelRuntime.paused !== true;"), "暂停不再把通道样本隐藏");
+  assert.ok(!client.includes("rec.status?.active") && !client.includes("monitor/record/start"), "通道-only 流程不再显示 Monitor 记录入口");
+  assert.ok(client.includes("const monitorRelevant = monitorActive || flowBuildVariables(flow.flow).length > 0;"), "按当前流程是否使用 Monitor 判断提示是否相关");
+  assert.ok(client.includes("const base = hasVariables ? displaySamples.slice(-FLOW_HISTORY_LIMIT) : [];"), "纯通道流程不消费上一个 Monitor 流程残留的样本");
+});
+
+test("S468：自动整理按真实卡片尺寸避让，适应视图按真实高度计算边界", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const layoutStart = client.indexOf("function flowAutoLayoutNodes(");
+  const layoutEnd = client.indexOf("\n    }\n", layoutStart);
+  assert.ok(layoutStart >= 0 && layoutEnd > layoutStart, "flowAutoLayoutNodes 存在");
+  const layout = new Function(client.slice(layoutStart, layoutEnd + 7) + "; return flowAutoLayoutNodes;")();
+  const nodes = [
+    { id: "rtt", type: "rtt", x: 0, y: 0, config: { channels: 3 } },
+    { id: "serial", type: "serial", x: 0, y: 0, config: { channels: 8 } },
+    { id: "graph", type: "graph", x: 0, y: 0, config: { chartType: "bar" } },
+  ];
+  const edges = [{ id: "e", from: { nodeId: "serial", port: "ch1" }, to: { nodeId: "graph", port: "in" } }];
+  const sizes = { rtt: { width: 210, height: 167 }, serial: { width: 230, height: 220 }, graph: { width: 418, height: 348 } };
+  const out = layout(nodes, edges, sizes);
+  const boxes = out.map((node) => ({ ...node, width: sizes[node.id].width, height: sizes[node.id].height }));
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const overlapX = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+      const overlapY = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+      assert.ok(!(overlapX > 0 && overlapY > 0), a.id + " 与 " + b.id + " 不重叠");
+    }
+  }
+  assert.ok(out.find((node) => node.id === "serial").y >= out.find((node) => node.id === "rtt").y + 167 + 36, "同列下一张卡片让开上一张的实际高度");
+  assert.ok(out.find((node) => node.id === "graph").x >= out.find((node) => node.id === "serial").x + 230 + 56, "下一列让开本列最宽的实际宽度");
+  assert.deepEqual(out.find((node) => node.id === "serial").config, { channels: 8 }, "整理不改节点配置");
+  const fitStart = client.indexOf("function fitFlowView(");
+  const fitEnd = client.indexOf("function autoLayoutFlow(", fitStart);
+  const fit = client.slice(fitStart, fitEnd);
+  assert.ok(fit.includes("const sizes = measureFlowNodeBoxes();") && fit.includes("maxY = Math.max(maxY, node.y + height);"), "适应视图使用实测节点高度");
+  assert.ok(!fit.includes("node.y + 110"), "不再按固定 110px 估算卡片高度");
+  const auto = client.slice(fitEnd, client.indexOf("const clearPending =", fitEnd));
+  assert.ok(auto.includes("flowAutoLayoutNodes(nodes, flow.flow.edges, measureFlowNodeBoxes())"), "整理使用实测节点尺寸");
+});
+
+test("S469：框选批量删除只记一条历史，一次撤销全部恢复", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const removeStart = client.indexOf("const removeNodes = useCallback(");
+  const removeEnd = client.indexOf("const removeEdge = useCallback(", removeStart);
+  assert.ok(removeStart >= 0 && removeEnd > removeStart, "useFlow 暴露批量删除");
+  const remove = client.slice(removeStart, removeEnd);
+  assert.ok(remove.includes("current.nodes.filter((node) => !drop.has(node.id))") && remove.includes("commitActive(next);"), "批量删除只提交一次快照，模块编辑器内也只更新定义");
+  assert.ok(remove.includes("current.edges.filter((edge) => !drop.has(edge.from.nodeId) && !drop.has(edge.to.nodeId))"), "同时清理关联边");
+  const keyStart = client.indexOf('if (event.key === "Delete" || event.key === "Backspace")');
+  const key = client.slice(keyStart, keyStart + 500);
+  assert.ok(key.includes("flow.removeNodes(multiSelected);"), "多选 Delete/Backspace 调用批量删除");
+  assert.ok(!key.includes("for (const id of multiSelected) flow.removeNode(id);"), "不再逐个提交多选删除");
+  assert.ok(client.includes("removeNodes: removeNodes,"), "hook 返回值可调用");
+});
+
+test("S470：仪表盘按所选通道端口取值，并为无 text 的数值输出生成显示文本", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const cardStart = client.indexOf("const nodeState = result.values?.[node.id];", client.indexOf("const renderWidgetCard"));
+  const card = client.slice(cardStart, cardStart + 1100);
+  assert.ok(cardStart > 0 && card.includes("nodeState.outputs?.[widget.port]"), "通道卡片读取所选 CH 端口");
+  assert.ok(card.includes("result.portHistories?.[node.id]?.[widget.port]"), "通道卡片历史只取该通道");
+  assert.ok(client.includes("const displayText = current?.ok === true ? (current.text ?? flowFormatValue(current.value, current.type)) : \"—\";"), "数值卡片支持只有 value/type 的节点输出");
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    const end = client.indexOf("\n    }\n", start);
+    assert.ok(start >= 0 && end > start, name + " 必须在 client.js 里");
+    return client.slice(start, end + 7);
+  };
+  const constStart = client.indexOf("const FLOW_STORAGE_PREFIX");
+  const constEnd = client.indexOf("function readCanvasInterval");
+  const api = new Function(
+    client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("flowSamplePlotTime") + grab("flowExpandRuntime") + grab("evaluateFlow")
+      + "; return { evaluateFlow };",
+  )();
+  const nodes = [
+    { id: "serial", type: "serial", config: { port: "COM5", protocol: "text", channels: 2 } },
+    { id: "dbl", type: "math", config: { op: "mul" } },
+    { id: "c", type: "constant", config: { value: 2 } },
+  ];
+  const edges = [{ id: "e", from: { nodeId: "serial", port: "ch1" }, to: { nodeId: "dbl", port: "a" } }, { id: "e2", from: { nodeId: "c", port: "value" }, to: { nodeId: "dbl", port: "b" } }];
+  const samples = [{ seq: 1, t: 0, at: 1000, values: {}, channels: { serial: [3, 7] } }, { seq: 2, t: 100, at: 1100, values: {}, channels: { serial: [5, 9] } }];
+  const out = api.evaluateFlow({ nodes, edges }, samples, null);
+  assert.equal(out.values.serial.outputs.ch1.value, 5, "ch1 最新值");
+  assert.equal(out.values.serial.outputs.ch2.value, 9, "ch2 最新值");
+  assert.deepEqual(out.portHistories.serial.ch1, [3, 5], "ch1 独立历史");
+  assert.deepEqual(out.portHistories.serial.ch2, [7, 9], "ch2 独立历史");
+  assert.equal(out.values.dbl.value, 10, "数学节点输出 5×2");
+});
+
+test("S471：行列缩小或重置布局无空间时拒绝覆盖，避免卡片重叠", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = client.indexOf("const layoutsOverlap = (layouts) => {");
+  const end = client.indexOf("};", start);
+  assert.ok(start > 0 && end > start, "layoutsOverlap 存在");
+  const source = "const rectClash = (left, right) => left.col < right.col + right.colSpan && left.col + left.colSpan > right.col && left.row < right.row + right.rowSpan && left.row + left.rowSpan > right.row;" + client.slice(start, end + 2) + "; return layoutsOverlap;";
+  const overlaps = new Function(source)();
+  assert.equal(overlaps({ a: { col: 0, row: 0, colSpan: 6, rowSpan: 3 }, b: { col: 4, row: 3, colSpan: 6, rowSpan: 4 }, c: { col: 0, row: 0, colSpan: 6, rowSpan: 4 } }), true, "检测到重叠回退");
+  assert.equal(overlaps({ a: { col: 0, row: 0, colSpan: 6, rowSpan: 3 }, b: { col: 6, row: 0, colSpan: 6, rowSpan: 3 } }), false, "并排正常");
+  const change = client.slice(client.indexOf("const changeGrid = (nextCols, nextRows) => {"), client.indexOf("const resetLayout = () => {"));
+  assert.ok(change.includes("if (layoutsOverlap(resolved))") && change.includes("网格空间不足，无法调整行列"), "无空间时拒绝调整行列");
+  const reset = client.slice(client.indexOf("const resetLayout = () => {"), client.indexOf("const exportDashboard = () => {"));
+  assert.ok(reset.includes("if (layoutsOverlap(resolveLayouts(resetWidgets, current.grid)))") && reset.includes("网格空间不足，无法重置布局"), "无空间时拒绝重置");
+});
+
+test("S472：待机画布不按旧通道缓存覆盖用户的通道数配置", () => {
+  const core = readFileSync(new URL("../client/src/01-core.js", import.meta.url), "utf8");
+  const marker = "/* 只有真正采集时才按在线列数同步端口；待机页面的旧通道缓存不能覆盖用户配置。 */";
+  const start = core.indexOf(marker);
+  assert.ok(start > 0, "自动同步有采集态门控注释");
+  const effect = core.slice(start, start + 1300);
+  assert.ok(effect.includes('if (activity !== "canvas" || flowChannelRunning !== true || flowChannelPaused === true) return;'), "仅运行且未暂停时同步");
+  assert.ok(effect.includes("[activity, flowChannelRunning, flowChannelPaused, flowChannelSources.version, flow.flow.nodes, flow.updateConfig]"), "状态变化会触发自动同步检查");
+});
+
+test("S473：暂停只冻结曲线并保留缓存，继续从原图接着画；不再保留重复的停止按钮", () => {
+  const core = readFileSync(new URL("../client/src/01-core.js", import.meta.url), "utf8");
+  const stopStart = core.indexOf("stop: () => {\n            /* 停止只冻结当前曲线");
+  const stopEnd = core.indexOf("          pause: () =>", stopStart);
+  assert.ok(stopStart > 0 && stopEnd > stopStart, "通道停止实现存在");
+  const stop = core.slice(stopStart, stopEnd);
+  assert.ok(stop.includes("if (flowChannelRunning) setFlowChannelPaused(true);"), "停止转为冻结");
+  assert.ok(!stop.includes("setFlowChannelRunning(false)"), "停止不再把会话退回未运行");
+  assert.ok(!stop.includes("reset()"), "停止不清空通道缓存");
+  const flow = readFileSync(new URL("../client/src/02-flow.js", import.meta.url), "utf8");
+  assert.ok(!flow.includes('}, "停止"),') && !flow.includes('title: "停止采集并保留当前曲线，之后可点击继续"'), "侧栏不再重复渲染停止按钮");
+  const clearAt = flow.indexOf('}, "清空采样"),');
+  const actionButtons = flow.slice(flow.lastIndexOf('e(\n          "div",', clearAt), clearAt + '}, "清空采样"),'.length);
+  assert.ok(actionButtons.includes('}, running ? "暂停" : "继续")') && actionButtons.includes('}, "清空采样")'), "运行时只保留暂停/继续与清空采样");
+  assert.ok(!actionButtons.includes('"停止"'), "暂停与清空之间没有多余的停止按钮");
+  const pauseButton = flow.slice(flow.indexOf("void (state === \"running\" ? monitor.pause() : monitor.resume());"), flow.indexOf("}, running ? \"暂停\" : \"继续\")"));
+  assert.ok(pauseButton.includes("if (channelRuntime !== null && channelRuntime.running === true)") && pauseButton.includes("channelRuntime.resume()") && pauseButton.includes("channelRuntime.pause()"), "混合流程的暂停/继续同时控制两套运行时");
+});
+
+test("S474：探针配置与 ELF 配置默认放进画布且不重复、不压住已有节点", () => {
+  const flow = readFileSync(new URL("../client/src/02-flow.js", import.meta.url), "utf8");
+  const dashboard = readFileSync(new URL("../client/src/03-canvas-dashboard.js", import.meta.url), "utf8");
+  const helper = flow.slice(flow.indexOf("function flowWithDefaultConfigNodes(flow)"), flow.indexOf("/**\n     * 按拓扑层级自动摆位"));
+  assert.ok(helper.includes('for (const type of ["probe", "elf"])'), "默认只补探针配置和 ELF 配置两类节点");
+  assert.ok(helper.includes("if (nodes.some((node) => node.type === type)) continue;"), "已有同类配置节点时不重复添加");
+  assert.ok(helper.includes("flowDefaultSpot(nodes, flowNodeWidth(node), 76)"), "按已有节点占用位置寻找默认位置");
+  assert.ok(flow.includes("const hits = (x, y) => nodes.some((node) => {") && flow.includes("return x < node.x + otherWidth + 24"), "默认节点位置避开已有节点并保留间隔");
+  assert.ok(flow.includes("function flowStarter() {\n      return flowWithDefaultConfigNodes(flowEmpty());"), "新画布由两个默认配置节点起步");
+  const read = flow.slice(flow.indexOf("function readFlow(projectDir)"), flow.indexOf("function writeFlow(projectDir, flow)"));
+  assert.ok(read.includes("if (raw === null || raw === \"\") return flowStarter();") && read.includes("return flowWithDefaultConfigNodes(flowSanitize(JSON.parse(raw)));"), "本地流程读取也补齐默认配置节点");
+  assert.ok(flow.includes("const next = flowWithDefaultConfigNodes(sanitized);") && flow.includes("if (value.migrated === true || addedDefaults)"), "旧工程流程补入默认配置节点后写回");
+  assert.ok(flow.includes("commit(Object.assign(flowStarter(), { definitions:") && flow.includes("commit(flowWithDefaultConfigNodes(flowSanitize(next)));"), "清空保留默认节点与模块定义，加载流程不丢默认节点");
+  assert.ok(dashboard.includes("只保留默认的探针配置与 ELF 配置节点"), "清空提示说明保留两个默认节点");
+});
+
+test("S475：暂停不计入图表时间轴，变量 Monitor 与通道流程都不留下空白段", () => {
+  const flow = readFileSync(new URL("../client/src/02-flow.js", import.meta.url), "utf8");
+  const service = readFileSync(new URL("../src/engine/monitor/service.ts", import.meta.url), "utf8");
+  assert.ok(flow.includes("function flowSamplePlotTime(sample)") && flow.includes("return Number.isFinite(logical) ? logical : Number(sample?.at);"), "图表优先使用不含暂停的逻辑时间 t，旧数据回退 at");
+  assert.ok(!flow.includes("props.samples.slice(-visible.length).map((sample) => Number(sample.at ?? sample.t))") && !flow.includes("props.samples.map((sample) => Number(sample.at ?? sample.t))"), "变量采样图表不再用墙钟 at 画时间轴");
+  assert.ok(flow.includes("props.samples.slice(-visible.length).map((sample) => flowSamplePlotTime(sample))") && flow.includes("props.samples.map((sample) => flowSamplePlotTime(sample))"), "实时曲线和多曲线统一使用逻辑时间");
+  assert.ok(flow.includes("Number.isFinite(Number(trigger.triggeredT)) ? Number(trigger.triggeredT) : null"), "触发线也使用逻辑时间坐标");
+  const hookStart = flow.indexOf("function useFlowChannelSources(flow, active, collecting)");
+  const hook = flow.slice(hookStart, flow.indexOf("function flowValidateChannelNode(", hookStart));
+  assert.ok(hook.includes("const clockRef = React.useRef({ pausedTotalMs: 0, pausedAt: 0 });"), "通道流按运行时钟累计暂停时长");
+  assert.ok(hook.includes("clock.pausedTotalMs += Math.max(0, Date.now() - clock.pausedAt);"), "继续时记入刚刚冻结的时长");
+  assert.ok(hook.includes("const t = rawT - clockRef.current.pausedTotalMs;"), "继续后的原始帧时间戳压缩掉暂停间隔");
+  assert.ok(hook.includes("cutoffRef.current = Math.max(cutoffRef.current, Date.now());"), "暂停/清空期间缓存的旧帧不会混进新时间轴");
+  assert.ok(hook.includes("clockRef.current.pausedTotalMs = 0;") && hook.includes("clockRef.current.pausedAt = collectingRef.current === true ? 0 : cutoffRef.current;"), "清空重置时间平移");
+  assert.ok(service.includes("runtime.pausedTotalMs += Math.max(0, resumedAt - runtime.pausedAt)") && service.includes("const sampleT = at - runtime.startedAt - runtime.pausedTotalMs;"), "服务端样本 t 扣除暂停时长，at 保留真实 Unix 时间");
+  assert.ok(service.includes("runtime.triggeredT = 0;") && service.includes("triggeredT: runtime.triggeredT"), "触发标记同步返回逻辑时间位置");
+});
+
+test("S476：无限画布不设边界，负坐标与远坐标节点仍可绘制、缩放到 10% 并动态取景", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const flow = readFileSync(new URL("../client/src/02-flow.js", import.meta.url), "utf8");
+  const dashboard = readFileSync(new URL("../client/src/03-canvas-dashboard.js", import.meta.url), "utf8");
+  assert.ok(!client.includes("FLOW_WORLD"), "客户端不再有固定世界边界常量");
+  assert.ok(client.includes("const FLOW_ZOOM_MIN = 0.1;") && client.includes("const FLOW_ZOOM_MAX = 4;"), "无限画布支持 10%–400% 缩放");
+  assert.ok(flow.includes("x: Math.round(Number(drop.x) - width / 2)") && flow.includes("y: Math.round(Number(drop.y) - height / 2)"), "从节点库拖入时按落点定位，不夹回固定边界");
+  assert.ok(!flow.includes("Math.min(FLOW_WORLD") && dashboard.includes("x: origin.nodeX + (moveEvent.clientX - origin.x) / dragScale") && dashboard.includes("flow.updateNode(node.id, { x: finalX, y: finalY });"), "节点可拖到负坐标与远景，不再强制 Math.max(0)");
+  assert.ok(dashboard.includes("const dragScale = Number.isFinite(view.scale) && view.scale > 0 ? view.scale : 1;") && dashboard.includes("return { x: (clientX - rect.left - view.x) / scale, y: (clientY - rect.top - view.y) / scale };"), "拖拽与接线按当前视图矩阵换算坐标");
+  const grab = (name, source = dashboard) => {
+    const start = source.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 存在");
+    const end = source.indexOf("\n    }\n", start);
+    assert.ok(end > start, name + " 完整");
+    return source.slice(start, end + 7);
+  };
+  const api = new Function("flowNodeWidth", "flowNodeHeight", grab("flowMiniMapBounds") + "\n" + grab("flowCanvasSvgBounds") + "; return { flowMiniMapBounds, flowCanvasSvgBounds };")(
+    (node) => Number.isFinite(node.width) ? node.width : 196,
+    (node) => Number.isFinite(node.height) ? node.height : null,
+  );
+  const nodes = [{ id: "neg", x: -4200, y: -3100, width: 196 }, { id: "far", x: 12000, y: 9000, width: 236, height: 360 }];
+  const svg = api.flowCanvasSvgBounds(nodes);
+  assert.ok(svg.x <= -4200 && svg.y <= -3100, "动态 SVG 边界覆盖负坐标");
+  assert.ok(svg.x + svg.width >= 12236 && svg.y + svg.height >= 9360, "动态 SVG 边界覆盖远处节点");
+  const map = api.flowMiniMapBounds(nodes, { x: 0, y: 0, scale: 1 }, { width: 900, height: 520 });
+  assert.ok(map.x <= -4200 && map.y <= -3100 && map.x + map.width >= 12236 && map.y + map.height >= 9360, "小地图同时覆盖全部节点和当前视口");
+  const panned = api.flowMiniMapBounds(nodes, { x: 50000, y: 30000, scale: 0.5 }, { width: 900, height: 520 });
+  assert.ok(panned.x <= -100000 && panned.y <= -29200, "视野平移到负世界坐标后，小地图仍包含视口矩形");
+  assert.ok(dashboard.includes("viewBox: bounds.x + \" \" + bounds.y + \" \" + bounds.width + \" \" + bounds.height"), "小地图使用动态 viewBox");
+  assert.ok(dashboard.includes("viewBox: [canvasSvgBounds.x, canvasSvgBounds.y, canvasSvgBounds.width, canvasSvgBounds.height].join(\" \")"), "连线层使用节点范围的动态 viewBox");
+  assert.ok(client.includes(".d32-flow-world { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; transform-origin: 0 0; }"), "无限世界层不占固定尺寸，子节点与连线可溢出绘制");
+  const placement = new Function("flowNodeWidth", "flowNodeHeight", grab("flowDefaultSpot", flow) + "; return flowDefaultSpot;")((node) => node.width ?? 196, (node) => node.height ?? null);
+  const blockers = [];
+  for (let row = 0; row <= 10; row += 1) for (let col = 0; col < 4; col += 1) blockers.push({ id: "b" + row + "-" + col, x: 48 + col * 300, y: 48 + row * 168, width: 196, height: 180 });
+  const beyond = placement(blockers, 196, 180);
+  assert.ok(beyond.y > 1400, "旧世界高度被占满后仍能继续向下找到新位置");
+});
+test("S477：节点库按用途分成四类树，可独立展开折叠并保存状态", () => {
+  const flow = readFileSync(new URL("../client/src/02-flow.js", import.meta.url), "utf8");
+  const orderSource = flow.match(/const FLOW_PALETTE_ORDER = (\[[^\n]+\]);/u);
+  const groupsSource = flow.match(/const FLOW_PALETTE_GROUPS = (\[[\s\S]*?\]);\n    const FLOW_PALETTE_OPEN_KEY/u);
+  assert.ok(orderSource && groupsSource, "节点顺序与分类表存在");
+  const order = JSON.parse(orderSource[1]);
+  const groups = new Function("return " + groupsSource[1])();
+  assert.deepEqual(groups.map((group) => group.label), ["数据源", "运算与处理", "逻辑与控制", "可视化"], "四类节点库名称");
+  assert.deepEqual(groups.map((group) => group.types.length), [6, 8, 7, 11], "新增手动注入、LED、告警、注释后各分类数量");
+  assert.ok(groups[1].types.includes("rbe") && groups[2].types.includes("timing"), "变化检测归运算与处理，延时与定时归逻辑与控制");
+  assert.ok(groups[0].types.includes("inject") && groups[3].types.includes("led") && groups[3].types.includes("notify") && groups[3].types.includes("note"), "手动注入归数据源，LED/告警/注释归可视化");
+  const catalogBody = flow.slice(flow.indexOf("const FLOW_CATALOG = {"), flow.indexOf("/* 多曲线使用单个输入口承载多路连接"));
+  const catalogTypes = new Set(Array.from(catalogBody.matchAll(/^      ([a-z]+): \{$/gmu), (match) => match[1]));
+  assert.ok(catalogTypes.size >= 20, "节点目录解析成功");
+  assert.equal(groups.length, 4);
+  for (const group of groups) {
+    assert.ok(group.id && group.label && Array.isArray(group.types) && group.types.length > 0, "每个分类有标识、名称与节点");
+    assert.equal(new Set(group.types).size, group.types.length, "同一分类内无重复节点");
+    for (const type of group.types) assert.ok(catalogTypes.has(type), "分类中的节点存在于节点目录：" + type);
+  }
+  const flattened = groups.flatMap((group) => group.types);
+  assert.equal(new Set(flattened).size, flattened.length, "节点不跨分类重复");
+  assert.deepEqual(flattened.slice().sort(), order.slice().sort(), "分类树覆盖节点库全部非配置节点");
+  assert.ok(flow.includes("useState(readFlowPaletteOpen)"), "分类展开状态独立初始化");
+  assert.ok(flow.includes('className: "d32-flow-palette-group-head"') && flow.includes('role: "treeitem"') && flow.includes('"aria-expanded": open') && flow.includes('"aria-controls": "d32-flow-palette-group-" + group.id'), "每类有可访问的展开折叠标题");
+  assert.ok(flow.includes("onClick: () => togglePaletteGroup(group.id)") && flow.includes("[id]: previous[id] !== true") && flow.includes("localStorage.setItem(FLOW_PALETTE_OPEN_KEY, JSON.stringify(next))"), "每类独立切换并持久化");
+  assert.ok(flow.includes("open\n                ? e(\"div\"") && flow.includes("role: \"tree\"") && flow.includes('"aria-label": "节点库分类"'), "折叠类只隐藏自身节点");
+  assert.ok(flow.includes('title: item.hint') && flow.includes("onClick: () => flow.addNode(type)") && flow.includes('event.dataTransfer.setData("application/x-dsh-flow-type", type)'), "分类后的节点保留悬停说明、点击添加与拖拽");
+});
+
+test("S478：新增变化检测 RBE、延时/去抖/展宽与窗口标准差，并校验配置", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 必须在 client.js 里");
+    const end = client.indexOf("\n    }\n", start);
+    assert.ok(end > start, name + " 要有收尾");
+    return client.slice(start, end + 7);
+  };
+  const constStart = client.indexOf("const FLOW_STORAGE_PREFIX");
+  const constEnd = client.indexOf("function readCanvasInterval");
+  const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("flowSamplePlotTime") + grab("flowExpandRuntime") + grab("evaluateFlow")
+    + "; return { evaluateFlow, FLOW_STATS_OPS, FLOW_TIMING_MODES, FLOW_CATALOG };";
+  const api = new Function(src)();
+  assert.equal(api.FLOW_CATALOG.rbe.label, "变化检测");
+  assert.equal(api.FLOW_CATALOG.timing.label, "延时与定时");
+  assert.deepEqual(api.FLOW_CATALOG.rbe.outputs.map((port) => port.id), ["value", "changed"], "变化检测同时输出保持值与变化布尔");
+  assert.equal(api.FLOW_STATS_OPS.std, "窗口标准差");
+  assert.deepEqual(Object.keys(api.FLOW_TIMING_MODES), ["delay", "debounce", "stretch"]);
+  assert.ok(client.includes('FLOW_STATS_OPS = { avg: "窗口平均", min: "窗口最小", max: "窗口最大", rms: "窗口 RMS", std: "窗口标准差", p2p: "峰峰值", last: "最新值" }'));
+  assert.ok(client.includes('node.type === "rbe"') && client.includes("变化检测「") && client.includes("的死区必须是非负数字"), "RBE 配置校验");
+  assert.ok(client.includes("延时与定时「") && client.includes("的时间必须在 0–600000 ms 之间"), "定时时间范围校验");
+  assert.ok(client.includes('key: "rbeDeadband"') && client.includes('key: "timingMode"') && client.includes('key: "timingMs"') && client.includes('key: "timingInitial"'), "新节点有检查器配置项");
+  assert.ok(client.includes("首个有效样本置位 changed") && client.includes("输入改变后需保持至少 ms 才更新") && client.includes("期间可再次触发延长"), "节点内说明三种处理语义");
+  const variable = { id: "x", type: "variable", config: { symbolId: "x" } };
+  const image = { symbols: [{ id: "x", name: "x", selectable: true }] };
+  const edge = (id, fromNode, fromPort, toNode, toPort) => ({ id: id, from: { nodeId: fromNode, port: fromPort }, to: { nodeId: toNode, port: toPort } });
+  const makeSamples = (values, dt = 100) => values.map((value, index) => ({
+    seq: index + 1, t: index * dt, at: 5000 + index * dt,
+    values: { x: { ok: true, value: value, text: String(value), raw: "0x00" } },
+  }));
+  const stdOut = api.evaluateFlow({ nodes: [variable, { id: "s", type: "stats", config: { op: "std", window: 3 } }], edges: [edge("e0", "x", "value", "s", "in")] }, makeSamples([1, 2, 3]), image);
+  assert.ok(Math.abs(stdOut.values.s.value - Math.sqrt(2 / 3)) < 1e-12, "标准差按窗口总体标准差计算");
+  const stdOut2 = api.evaluateFlow({ nodes: [variable, { id: "s", type: "stats", config: { op: "std", window: 3 } }], edges: [edge("e0", "x", "value", "s", "in")] }, makeSamples([1, 2, 3, 4]), image);
+  assert.ok(Math.abs(stdOut2.values.s.value - Math.sqrt(2 / 3)) < 1e-12, "标准差窗口随最新样本滑动");
+  const rbeNodes = [variable, { id: "r", type: "rbe", config: { deadband: 0.5 } }, { id: "gv", type: "graph", config: {} }, { id: "gc", type: "graph", config: {} }];
+  const rbeEdges = [edge("e0", "x", "value", "r", "in"), edge("e1", "r", "value", "gv", "in"), edge("e2", "r", "changed", "gc", "in")];
+  const rbeOut = api.evaluateFlow({ nodes: rbeNodes, edges: rbeEdges }, makeSamples([10, 10.5, 10.6, 12, 12.4]), image);
+  assert.deepEqual(rbeOut.histories.gv, [10, 10, 10.6, 12, 12], "死区内保持上次有效值，超过死区才更新输出值");
+  assert.deepEqual(rbeOut.histories.gc, [1, 0, 1, 1, 0], "首个样本与超过死区的样本产生 changed 脉冲，恰好等于死区不触发");
+  assert.equal(rbeOut.values.r.value, 12);
+  assert.equal(rbeOut.values.r.outputs.changed.value, false);
+  assert.ok(!Number.isNaN(stdOut.values.s.value) && rbeOut.values.r.raw === undefined, "输出仍为连续数值供曲线、仪表盘使用");
+  const timing = (mode, ms, values, initial) => {
+    const cfg = { mode: mode, ms: ms };
+    if (initial !== undefined) cfg.initial = initial;
+    return api.evaluateFlow({
+      nodes: [variable, { id: "t", type: "timing", config: cfg }, { id: "g", type: "graph", config: {} }],
+      edges: [edge("e0", "x", "value", "t", "in"), edge("e1", "t", "value", "g", "in")],
+    }, makeSamples(values), image).histories.g;
+  };
+  assert.deepEqual(timing("delay", 150, [1, 2, 3, 4], -1), [-1, -1, 1, 2], "固定延时输出150ms前的输入，最早用初始值补齐");
+  assert.deepEqual(timing("delay", 0, [1, 2, 3], -1), [1, 2, 3], "0ms 延时透传当前输入");
+  assert.deepEqual(timing("debounce", 150, [0, 1, 0, 1, 1, 1, 0], 0), [0, 0, 0, 0, 0, 1, 1], "去抖忽略短脉冲，输入稳定满150ms才改输出");
+  assert.deepEqual(timing("stretch", 150, [1, 0, 0, 0, 1, 0, 0], 0), [1, 1, 0, 0, 1, 1, 0], "脉冲展宽在回零后继续保持150ms且可重触发");
+});
+
+test("S479：变量写入结果包含读回校验字段，界面明确提示失败与逐字节确认", () => {
+  const service = readFileSync(new URL("../src/engine/monitor/service.ts", import.meta.url), "utf8");
+  const types = readFileSync(new URL("../src/engine/monitor/types.ts", import.meta.url), "utf8");
+  const flow = readFileSync(new URL("../client/src/02-flow.js", import.meta.url), "utf8");
+  const dashboard = readFileSync(new URL("../client/src/03-canvas-dashboard.js", import.meta.url), "utf8");
+  assert.ok(types.includes("verified: boolean;") && types.includes("readRaw: string;"), "写记录公开 verified/readRaw");
+  assert.ok(service.includes("readBack = await connection.readMemory(symbol.address, symbol.size)") && service.includes("!actual.equals(encoded.bytes)"), "写入后读回同地址同长度并逐字节比较");
+  assert.ok(!service.includes("return finish(true, \"已写入 \" + symbol.name"), "未读回确认时不能报告写入成功");
+  assert.ok(service.includes("写入读回校验失败：期望") && service.includes("已写入并读回确认"), "成功与校验失败文案区分明确");
+  assert.ok(flow.includes("写入后自动读回并逐字节确认") && flow.includes("写入变量值"), "变量检查器保留写入确认并提示读回校验");
+  assert.ok(dashboard.includes("notice.startsWith(\"写入失败\") ? \"var(--d32-err)\"") && dashboard.includes("d32-dash-switch") && dashboard.includes("d32-dash-slider") && dashboard.includes("d32-dash-write"), "仪表盘写入控件保留且失败提示用错误色");
+});
+
+test("S480：手动注入、注释、LED 状态灯与告警提示节点的目录、求值与界面接线", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const dash = readFileSync(new URL("../client/src/03-canvas-dashboard.js", import.meta.url), "utf8");
+  const grab = (name) => {
+    const start = client.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name + " 必须在 client.js 里");
+    const end = client.indexOf("\n    }\n", start);
+    assert.ok(end > start, name + " 要有收尾");
+    return client.slice(start, end + 7);
+  };
+  const constStart = client.indexOf("const FLOW_STORAGE_PREFIX");
+  const constEnd = client.indexOf("function readCanvasInterval");
+  const src = client.slice(constStart, constEnd) + grab("flowTopo") + grab("flowAsNumber") + grab("flowTruth") + grab("flowFormatValue") + grab("flowSamplePlotTime") + grab("flowExpandRuntime") + grab("evaluateFlow")
+    + "; return { evaluateFlow, FLOW_CATALOG, FLOW_LED_COLORS, FLOW_NOTIFY_LEVELS };";
+  const api = new Function(src)();
+  assert.equal(api.FLOW_CATALOG.inject.label, "手动注入");
+  assert.equal(api.FLOW_CATALOG.note.label, "注释");
+  assert.equal(api.FLOW_CATALOG.led.label, "LED 状态灯");
+  assert.equal(api.FLOW_CATALOG.notify.label, "告警提示");
+  assert.deepEqual(api.FLOW_CATALOG.inject.outputs.map((port) => port.id), ["value"]);
+  assert.equal(api.FLOW_CATALOG.note.inputs.length + api.FLOW_CATALOG.note.outputs.length, 0, "注释不接线、不参与取样");
+  assert.equal(api.FLOW_CATALOG.led.outputs.length, 0);
+  assert.equal(api.FLOW_CATALOG.notify.outputs.length, 0);
+  assert.deepEqual(Object.keys(api.FLOW_NOTIFY_LEVELS), ["info", "warn", "error"]);
+  assert.deepEqual(Object.keys(api.FLOW_LED_COLORS), ["green", "red", "amber", "blue"]);
+  const variable = { id: "x", type: "variable", config: { symbolId: "x" } };
+  const image = { symbols: [{ id: "x", name: "x", selectable: true }] };
+  const edge = (id, fromNode, fromPort, toNode, toPort) => ({ id: id, from: { nodeId: fromNode, port: fromPort }, to: { nodeId: toNode, port: toPort } });
+  const makeSamples = (values, dt = 100) => values.map((value, index) => ({
+    seq: index + 1, t: index * dt, at: 10000 + index * dt,
+    values: { x: { ok: true, value: value, text: String(value), raw: "0x00" } },
+  }));
+  const injectNode = { id: "i", type: "inject", config: { value: 12.5 } };
+  const injectOut = api.evaluateFlow({ nodes: [injectNode], edges: [] }, [], image);
+  assert.equal(injectOut.values.i.ok, true);
+  assert.equal(injectOut.values.i.value, 12.5, "纯手动注入无硬件样本也可本地求值");
+  const changedInject = api.evaluateFlow({ nodes: [{ id: "i", type: "inject", config: { value: -7 } }, { id: "g", type: "graph", config: {} }], edges: [edge("e0", "i", "value", "g", "in")] }, [], image);
+  assert.equal(changedInject.values.i.value, -7, "修改注入配置后下一次求值直接使用新值");
+  assert.deepEqual(changedInject.histories.g, [-7], "注入值可立即驱动下游可视化节点");
+  const noteOut = api.evaluateFlow({ nodes: [{ id: "n", type: "note", config: { text: "接线说明 A→B" } }], edges: [] }, [{ t: 0, at: 10000 }], image);
+  assert.equal(noteOut.values.n.type, "note");
+  assert.equal(noteOut.values.n.value, "接线说明 A→B");
+  const ledOut = api.evaluateFlow({
+    nodes: [variable, { id: "l", type: "led", config: { color: "red" } }],
+    edges: [edge("e0", "x", "value", "l", "in")],
+  }, makeSamples([0, 1, 0, -2]), image);
+  assert.deepEqual(ledOut.nodeHistories.l, [0, 1, 0, 1], "LED 将非零数或真映射为亮，零或假映射为灭");
+  assert.equal(ledOut.values.l.type, "led");
+  assert.equal(ledOut.values.l.value, true, "最后一个非零输入点亮");
+  const alarms = [0, 1, 1, 0, 1, 1].map((value, index) => ({
+    seq: index + 1, t: index * 100, at: 20000 + index * 100,
+    values: { x: { ok: true, value: value, text: String(value), raw: "0x00" } },
+  }));
+  const notifyOut = api.evaluateFlow({
+    nodes: [variable, { id: "al", type: "notify", config: { message: "温度超过上限", level: "error" } }],
+    edges: [edge("e0", "x", "value", "al", "in")],
+  }, alarms, image);
+  assert.equal(notifyOut.values.al.type, "notify");
+  assert.equal(notifyOut.values.al.value.count, 2, "仅两次假→真上升沿触发，持续为真不重复计数，下降沿不算");
+  assert.equal(notifyOut.values.al.value.on, true);
+  assert.equal(notifyOut.values.al.value.lastTriggeredAt, 20400);
+  assert.equal(notifyOut.values.al.value.message, "温度超过上限");
+  assert.equal(notifyOut.values.al.value.level, "error");
+  const quiet = api.evaluateFlow({
+    nodes: [variable, { id: "al", type: "notify", config: { message: "", level: "bogus" } }],
+    edges: [edge("e0", "x", "value", "al", "in")],
+  }, makeSamples([0, 0, 0]), image);
+  assert.equal(quiet.values.al.value.count, 0);
+  assert.equal(quiet.values.al.value.message, "触发告警");
+  assert.equal(quiet.values.al.value.level, "warn");
+  const simulatedAlarm = api.evaluateFlow({
+    nodes: [{ id: "i", type: "inject", config: { value: 1 } }, { id: "al", type: "notify", config: { message: "模拟报警", level: "info" } }, { id: "l", type: "led", config: { color: "green" } }],
+    edges: [edge("e0", "i", "value", "al", "in"), edge("e1", "i", "value", "l", "in")],
+  }, [], image);
+  assert.equal(simulatedAlarm.values.al.value.count, 1);
+  assert.equal(simulatedAlarm.values.al.value.synthetic, true);
+  assert.equal(simulatedAlarm.values.al.value.on, true);
+  assert.equal(simulatedAlarm.values.l.value, true, "纯手动模拟也能点亮 LED");
+  const resetAlarm = api.evaluateFlow({
+    nodes: [{ id: "i", type: "inject", config: { value: 0 } }, { id: "al", type: "notify", config: { message: "模拟报警", level: "info" } }],
+    edges: [edge("e0", "i", "value", "al", "in")],
+  }, [], image);
+  assert.equal(resetAlarm.values.al.value.on, false);
+  assert.equal(resetAlarm.values.al.value.count, 0);
+  assert.ok(client.includes("inputSamples.length === 0 && nodes.some((node) => node.type === \"inject\")"), "无硬件样本时给纯注入流程合成求值时钟");
+  assert.ok(client.includes('const hasInject = flow.nodes.some((node) => node.type === "inject")') && client.includes("一个「手动注入」节点"), "流程校验允许纯手动注入流程");
+  assert.ok(client.includes("手动注入是本地模拟输入：修改注入值后下游立即更新，无需启动硬件采集。"), "点击运行时说明纯注入流程无需硬件采集");
+  assert.ok(client.includes("function FlowLedLamp(props)") && client.includes("function FlowNotifyBadge(props)") && client.includes("function FlowInjectField(props)") && client.includes("function FlowNoteView(props)"), "四个新节点的画布控件存在");
+  assert.ok(client.includes("onInjectValue: node.type === \"inject\" ? (value) => flow.updateConfig(node.id, { value: value }) : undefined"), "画布手动注入把数值写回本地节点配置");
+  assert.ok(client.includes('key: "injectValue"') && client.includes('key: "noteText"') && client.includes('key: "ledColor"') && client.includes('key: "notifyMessage"') && client.includes('key: "notifyLevel"'), "四个新节点的检查器配置项");
+  assert.ok(client.includes('d32-btn d32-flow-inject-apply') && client.includes('"aria-label": (props.label ?? "手动注入") + " 数值"'), "注入节点有可访问的数字输入与注入按钮");
+  assert.ok(dash.includes('injectNode = node.type === "inject"') && dash.includes("onInject: injectNode ? (value) => flow.updateConfig(node.id, { value: value }) : null"), "仪表盘中的注入节点不复用目标内存写入而改本地模拟值");
+  assert.ok(dash.includes('setNotice("已注入 " + flowFormatValue(number, "number") + "（仅本地模拟）")'), "仪表盘注入有明确反馈");
+  assert.ok(dash.includes("CANVAS_DASH_EMBED_TYPES = {") && dash.includes("led: true, notify: true, note: true"), "LED、告警、注释可嵌入仪表盘");
+  assert.ok(dash.includes('className: "d32-dash-embedded-led"') && dash.includes('className: "d32-dash-embedded-notify"') && dash.includes('className: "d32-dash-embedded-note"'), "仪表盘嵌入视图支持三种新节点");
+  assert.ok(dash.includes('className: "d32-canvas-alerts"') && dash.includes('className: "d32-canvas-alert"') && dash.includes('data-level": alert.level') && dash.includes("previous.slice(1)), 6000)"), "告警以带级别的页面浮层展示并约 6 秒自动消失");
+  assert.ok(dash.includes("notifiedRef.current[node.id] === stamp") && dash.includes("lastTriggeredAt"), "页面通知按最近上升沿时间去重，不随重绘重复弹窗");
+  assert.ok(dash.includes("if (info?.synthetic === true)") && dash.includes('const token = "sim-" + String(++syntheticSeqRef.current)') && dash.includes("delete notifiedRef.current[node.id]") && dash.includes('alert.synthetic === true ? "本地模拟"'), "纯注入复位后再次置位可重新弹窗且用唯一通知标识，显示本地模拟而非1970时间；真实历史脉冲仍按时间戳去重");
+  assert.ok(client.includes("只在页面内提醒，不依赖浏览器桌面通知权限"), "通知语义明确为页内提示，不谎称系统桌面推送");
+});
+
+test("S483：变量组不再把未加载、加载失败和无候选变量混称为等待 ELF，并支持自动重试与手动重新解析", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const symbolRetryRef = React.useRef(0);") && client.includes("symbolRetryRef.current >= 3") && client.includes("1200 * symbolRetryRef.current"), "ELF 变量表加载失败时最多自动退避重试 3 次");
+  assert.ok(client.includes("if (!result.ok) {\n              setImage(null);\n              setError(result.error);\n              retryAfterFailure();"), "符号接口失败会记录实际错误并安排重试");
+  assert.ok(client.includes('const refreshSymbols = useCallback(() => {\n        symbolRetryRef.current = 0;') && client.includes("setSymbolsTick((value) => value + 1);"), "手动刷新会重置失败计数并重新请求");
+  assert.ok(client.includes('const symbolState = symbols.length > 0 ? "ready"') && client.includes('? "正在解析 ELF 变量表…"') && client.includes('"ELF 变量表加载失败：" + props.monitor.error') && client.includes("没有可用的 ELF 变量表。请先编译工程并确认「ELF 配置」路径正确"), "变量组变量区明确区分加载中、接口失败、没有变量表、无可用变量");
+  assert.ok(client.includes('"data-group-symbol-state": symbols.length === 0 ? symbolState : "filtered"') && client.includes('style: symbols.length === 0 && symbolState === "error" ? { color: "var(--d32-err)" } : undefined'), "错误状态以错误配色并带稳定验收标记");
+  assert.ok(client.includes('title: "重新读取当前 ELF 的变量表；失败时会自动重试"') && client.includes('props.monitor.loading ? "解析中…" : "重新解析"'), "变量组检查器内可直接重新解析");
+  assert.ok(!client.includes("等待 ELF 变量表…"), "不再用无限等待文案掩盖加载失败或缺少 ELF");
+});
+
+test("S484：变量读取只能选择变量组已勾选的变量，取消勾选同步清理悬空绑定，并阻止重复配置节点及模块循环插入", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("const groupVariableIds = inspectorGroup === undefined ? null : flowGroupVariables(flow.flow);") && client.includes("const allowedVariableSymbols = groupVariableIds === null ? symbols : symbols.filter((symbol) => groupVariableIds.indexOf(symbol.id) >= 0);"), "已有变量组时变量读取下拉仅从组内已勾选且可采样的变量取候选；没有变量组时保持原行为");
+  assert.ok(client.includes('"data-variable-symbol-select": "1"') && client.includes("这里只列出变量组中已勾选的变量"), "变量选择器明确说明其候选范围受变量组约束");
+  assert.ok(client.includes('key: "__outside_group", value: currentSymbolId, disabled: true') && client.includes('"data-variable-group-mismatch": "1", role: "alert"'), "旧流程中已保存但不在组内的变量不会被偷偷替换，会保留显示并明确报错");
+  assert.ok(client.includes("变量组尚未勾选任何变量。请先选中「变量组」节点，在变量清单中勾选要使用的变量。"), "空变量组时直接引导先勾选来源");
+  assert.ok(client.includes("变量组勾选清单是变量读取选择范围的唯一来源；取消勾选时同步清掉悬空选择，保持编辑期就合法。") && client.includes("return symbolId !== \"\" && !allowed.has(symbolId)") && client.includes('{ symbolId: "" }') && client.includes("allowed.has(node.config.triggerVariable)"), "变量组变化时原子清理所有变量读取节点和触发变量的失效绑定");
+  assert.ok(client.includes("取消勾选「") && client.includes("个变量读取选择") && client.includes('trigger ? "和触发变量" : ""') && client.includes("。继续？"), "取消被引用变量前有明确确认");
+  assert.ok(client.includes("event.target.checked = true;") && client.includes("return;"), "取消确认后恢复勾选状态且不提交修改");
+  assert.ok(client.includes('if (editingDefinitionRef.current === "" && (type === "probe" || type === "elf" || type === "group") && current.nodes.some((item) => item.type === type)) {'), "新增节点时从源头阻止第二份探针/ELF/变量组配置");
+  assert.ok(client.includes('title: editingDefinitionId !== "" ? "模块内部不能添加硬件与采集配置节点" : exists ? item.label + "已存在（每类配置节点只能有一个）" : item.hint') && client.includes("disabled: blocked") && client.includes("draggable: !blocked"), "侧栏配置按钮在已存在或模块编辑时明确禁用，不再制造运行必失败的状态");
+  assert.ok(client.includes("function flowModuleWouldCycle(definitions, ownerId, candidateId)") && client.includes("该模块已经直接或间接依赖当前模块，插入会形成循环引用") && client.includes("disabled: wouldCycle"), "模块编辑器提前禁用会直接或间接形成循环的嵌套候选");
+});
+
+test("S485：监视表默认显示变量组全部变量，每个变量可独立勾选是否显示，隐藏只影响显示而不影响采样", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(client.includes("默认以表格显示变量组中的全部变量，可在节点属性中逐项勾选是否显示"), "监视表节点目录说明其默认范围与逐项显示开关");
+  assert.ok(client.includes("if (groupNode !== undefined && (flow.nodes ?? []).some((node) => node.type === \"variable\" || node.type === \"table\")) return flowGroupVariables(flow);"), "变量组在有变量读取或监视表时提供整组采样清单，不会被读取节点子集裁剪");
+  assert.ok(client.includes("const tableNodes = flow.nodes.filter((node) => node.type === \"table\");") && client.includes("const usesVariableGroup = groupNode !== undefined && (variableNodes.length > 0 || tableNodes.length > 0);"), "仅有变量组和监视表的流程也被视为有效采样配置");
+  assert.ok(client.includes("if (type === \"table\") {") && client.includes("return { hiddenVariables: hidden };") && client.includes("source.hiddenVariables.filter((item) => typeof item === \"string\" && item !== \"\")"), "表节点显示偏好随节点配置清洗和保存，旧节点缺省为空即全部显示");
+  const tableSlice = client.slice(client.indexOf("function CanvasTableView(props)"), client.indexOf("function flowMiniMapBounds"));
+  assert.ok(tableSlice.includes("const hiddenVariables = Array.isArray(props.hiddenVariables) ? props.hiddenVariables : [];") && tableSlice.includes("const visibleSymbols = symbols.filter((symbol) => hiddenVariables.indexOf(symbol.id) < 0);"), "表格默认无隐藏项，逐行根据 hiddenVariables 决定是否显示");
+  assert.ok(tableSlice.includes("e(\"tbody\", null, visibleSymbols.map((symbol) => {") && tableSlice.includes('"data-table-visible-count": String(visibleSymbols.length), "data-table-total-count": String(symbols.length)'), "表体只渲染未隐藏变量，并记录可见/总数量供验收");
+  assert.ok(tableSlice.includes('"data-table-view-state": "all-hidden"') && tableSlice.includes("隐藏只影响显示，不影响采样"), "全部隐藏时给出明确空状态及采样不受影响的提示");
+  assert.ok(client.includes("hiddenVariables: Array.isArray(node.config?.hiddenVariables) ? node.config.hiddenVariables : []"), "流程画布表节点与仪表盘嵌入表节点都把各自节点的显示偏好传给同一表格组件");
+  assert.ok(client.includes("visibleTableCount === tableSymbols.length ? String(tableSymbols.length) + \" 个变量\" : \"显示 \" + String(visibleTableCount) + \" / \" + String(tableSymbols.length) + \" 个变量\""), "表节点标题实时反馈显示数量/总数");
+  assert.ok(client.includes('"data-table-visibility-mode": "all-by-default"') && client.includes("勾选只控制该监视表是否显示这一行，不影响采样、变量组或其它节点。"), "属性面板明确默认全选与仅影响显示");
+  assert.ok(client.includes('"aria-label": "监视表显示变量", "data-table-visibility-list": "1"') && client.includes('"data-table-variable": symbolId') && client.includes("checked: shown"), "每个候选变量都有独立受控勾选框");
+  assert.ok(client.includes("? hiddenTableVariables.filter((id) => id !== symbolId)") && client.includes(": (hiddenTableVariables.indexOf(symbolId) >= 0 ? hiddenTableVariables : hiddenTableVariables.concat([symbolId]))") && client.includes("updateConfig({ hiddenVariables: nextHidden });"), "取消/恢复勾选仅增删该表节点的隐藏显示清单，不修改变量组或采样");
+  assert.ok(client.includes('"aria-label": "监视表显示变量"') && client.includes("默认显示变量组中的全部变量。"), "属性面板对分组内全部变量默认 checked 且逐项可操作");
+});
+
+test("S486：画布内嵌实时曲线/多曲线节点不再吞掉普通滚轮，修饰键轴向缩放继续保留", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.equal((client.match(/canvasWheelZoom: true/g) || []).length, 2, "流程节点中的实时曲线与多曲线都声明画布普通滚轮优先");
+  const chart = client.slice(client.indexOf("function FlowCurveChart(props)"), client.indexOf("function flowMiniMapBounds"));
+  const passIndex = chart.indexOf("if (props.canvasWheelZoom === true && event.ctrlKey !== true && event.metaKey !== true && event.shiftKey !== true) return;");
+  const preventIndex = chart.indexOf("event.preventDefault();", chart.indexOf("React.useEffect(() => {\n        const host = plotRef.current;"));
+  const stopIndex = chart.indexOf("event.stopPropagation();", preventIndex);
+  assert.ok(passIndex >= 0 && preventIndex > passIndex && stopIndex > preventIndex, "普通滚轮在曲线 preventDefault/stopPropagation 之前直接放行，沿 DOM 冒泡到 .d32-flow-canvas");
+  assert.ok(chart.includes('if (event.ctrlKey === true || event.metaKey === true) {') && chart.includes('if (event.shiftKey === true) {') && chart.includes('const step = (event.deltaY < 0 ? -1 : 1)'), "保留 Ctrl/Meta 纵轴缩放、Shift 横轴缩放和独立图表的普通滚轮平移");
+  assert.ok(chart.includes('props.canvasWheelZoom === true ? "普通滚轮缩放画布" : "普通滚轮平移"'), "流程节点提示明确普通滚轮用于缩放画布，独立曲线仍为平移");
+  assert.ok(client.includes('target.closest("input, select, textarea") !== null'), "画布普通滚轮仍只跳过输入控件，不跳过曲线 SVG 或按钮");
+});
+
+test("S487：全局控件缺省样式零特异性，流程组件的端口、关闭钮和折叠钮不被覆盖，端口不遮字", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  for (const selector of [
+    ":where(.d32-page button)",
+    ":where(.d32-page button:hover:not(:disabled))",
+    ":where(.d32-page button:active:not(:disabled))",
+    ":where(.d32-page button:disabled)",
+    ':where(.d32-page button[data-variant=\\"primary\\"])',
+    ':where(.d32-page button[data-variant=\\"primary\\"]:hover:not(:disabled))',
+    ":where(.d32-page button:focus-visible)",
+    ':where(.d32-page input:not([class*=\\"cm-\\"]), .d32-page textarea:not([class*=\\"cm-\\"]), .d32-page select)',
+    ':where(.d32-page input:not([class*=\\"cm-\\"]):focus, .d32-page textarea:not([class*=\\"cm-\\"]):focus, .d32-page select:focus)',
+  ]) assert.ok(client.includes(selector), "缺省皮肤必须用 :where 零特异性：" + selector);
+  for (const oldBase of [
+    '".d32-page button { font-family',
+    '".d32-page button:hover:not(:disabled) {',
+    '".d32-page button:active:not(:disabled) {',
+    '".d32-page button:disabled {',
+    '".d32-page input:not([class*=\\"cm-\\"]),',
+  ]) assert.ok(!client.includes(oldBase), "不能保留会压过组件类规则的高权重缺省选择器：" + oldBase);
+  assert.ok(client.includes(".d32-flow-node-close { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0 !important; border: 0; background: transparent; color: var(--d32-text-3); cursor: pointer; font-size: 13px; line-height: 1; }"), "节点关闭钮恢复为无边框的弱化图标");
+  assert.ok(client.includes(".d32-flow-port { position: absolute; top: 5px; width: 10px; height: 10px; box-sizing: border-box; padding: 0; border-radius: 50%; border: 1px solid var(--d32-panel); background: var(--d32-accent); cursor: crosshair; z-index: 2; }"), "端口保持 10×10 圆点、零内边距");
+  assert.ok(client.includes(".d32-flow-port[data-flow-port='input'] { left: -5px; background: var(--d32-text-2); }") && client.includes(".d32-flow-port[data-flow-port='output'] { right: -5px; background: var(--d32-accent); }"), "端口仍骑在节点边界，连线几何锚点不变");
+  assert.ok(client.includes(".d32-flow-chart-quote { position: absolute; z-index: 6; right: 2px; top: 2px; display: inline-flex; align-items: center; justify-content: center; height: 18px; padding: 0 6px; border: 1px solid var(--d32-line-2); border-radius: 3px; background: rgba(0, 0, 0, 0.55); color: var(--d32-text-2); font-family: var(--d32-font); font-size: 9px; line-height: 1; cursor: pointer; }"), "曲线的引用按钮恢复紧凑样式");
+  assert.ok(client.includes(".d32-flow-var-add { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0 !important; border: 1px solid var(--d32-line); border-radius: 4px; background: transparent; color: var(--d32-text-2); cursor: pointer; font-size: 14px; line-height: 1; }"), "变量添加钮恢复轻量图标样式");
+  assert.ok(client.includes(".d32-flow-palette-group-head { display: flex; align-items: center; gap: 5px; width: 100%; height: 27px; padding: 0 7px; border: 0; background: var(--d32-raise); color: var(--d32-text); font-family: var(--d32-font); font-size: 11.5px; font-weight: 600; text-align: left; cursor: pointer; }"), "节点库分组头保持紧凑高度与内边距");
+  assert.ok(client.includes(".d32-flow-node-body { flex: 1 1 auto; min-height: 0; padding: 4px 0 6px; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; }"), "节点只在纵向放不下时滚动，端口外伸不产生横向滚动条");
 });

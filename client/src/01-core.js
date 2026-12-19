@@ -76,7 +76,7 @@
         payload !== null && typeof payload === "object" && typeof payload.error === "string" && payload.error !== ""
           ? payload.error
           : "接口返回失败（HTTP " + String(response.status) + "）";
-      return { ok: false, error: message };
+      return { ok: false, error: message, status: response.status };
     }
 
     /* ------------------------------ 小工具 ------------------------------ */
@@ -963,15 +963,16 @@
   ".d32-app { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--d32-bg); color: var(--d32-text); }",
   ".d32-workbench { display: flex; flex-direction: row; flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; }",
   /* 按钮与输入：VS Code 的形状是 2px 直角感 */
-  ".d32-page button { font-family: var(--d32-font); font-size: 12px; color: var(--d32-text); background: var(--d32-raise); border: 1px solid var(--d32-line-2); border-radius: var(--d32-r); padding: 3px 10px; cursor: pointer; }",
-  ".d32-page button:hover:not(:disabled) { background: var(--d32-hover); }",
-  ".d32-page button:active:not(:disabled) { background: var(--d32-line); }",
-  ".d32-page button:disabled { opacity: 0.45; cursor: default; }",
-  ".d32-page button[data-variant=\"primary\"] { background: var(--d32-accent); border-color: var(--d32-accent); color: #ffffff; }",
-  ".d32-page button[data-variant=\"primary\"]:hover:not(:disabled) { filter: brightness(1.08); }",
-  ".d32-page button:focus-visible { outline: 1px solid var(--d32-accent); outline-offset: 1px; }",
-  ".d32-page input:not([class*=\"cm-\"]), .d32-page textarea:not([class*=\"cm-\"]), .d32-page select { font-family: var(--d32-font); font-size: 12px; color: var(--d32-text); background: var(--d32-raise); border: 1px solid var(--d32-line-2); border-radius: var(--d32-r); padding: 3px 8px; }",
-  ".d32-page input:not([class*=\"cm-\"]):focus, .d32-page textarea:not([class*=\"cm-\"]):focus, .d32-page select:focus { outline: none; border-color: var(--d32-accent); }",
+  /* 这里只是无类控件的缺省皮肤。整条选择器放进零优先级的 :where，任何组件的类样式（端口圆点、节点关闭钮、图表按钮等）都应能覆盖它，不能反过来按元素权重压掉组件规则。 */
+  ":where(.d32-page button) { font-family: var(--d32-font); font-size: 12px; color: var(--d32-text); background: var(--d32-raise); border: 1px solid var(--d32-line-2); border-radius: var(--d32-r); padding: 3px 10px; cursor: pointer; }",
+  ":where(.d32-page button:hover:not(:disabled)) { background: var(--d32-hover); }",
+  ":where(.d32-page button:active:not(:disabled)) { background: var(--d32-line); }",
+  ":where(.d32-page button:disabled) { opacity: 0.45; cursor: default; }",
+  ":where(.d32-page button[data-variant=\"primary\"]) { background: var(--d32-accent); border-color: var(--d32-accent); color: #ffffff; }",
+  ":where(.d32-page button[data-variant=\"primary\"]:hover:not(:disabled)) { filter: brightness(1.08); }",
+  ":where(.d32-page button:focus-visible) { outline: 1px solid var(--d32-accent); outline-offset: 1px; }",
+  ":where(.d32-page input:not([class*=\"cm-\"]), .d32-page textarea:not([class*=\"cm-\"]), .d32-page select) { font-family: var(--d32-font); font-size: 12px; color: var(--d32-text); background: var(--d32-raise); border: 1px solid var(--d32-line-2); border-radius: var(--d32-r); padding: 3px 8px; }",
+  ":where(.d32-page input:not([class*=\"cm-\"]):focus, .d32-page textarea:not([class*=\"cm-\"]):focus, .d32-page select:focus) { outline: none; border-color: var(--d32-accent); }",
   ".d32-page [data-clickable-row]:hover { background: var(--d32-hover); }",
   /* 探针选择：自绘下拉，避免 Windows 原生 select 的白色弹层与 DSH 深色界面不一致。 */
   ".d32-page .d32-probe-select { position: relative; flex: 1 1 auto; min-width: 0; }",
@@ -1037,7 +1038,7 @@
   ".d32-bp-loc { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-mono); font-size: 11px; }",
   ".d32-bp-badge { flex: 0 0 auto; padding: 0 4px; border-radius: 2px; background: color-mix(in srgb, currentColor 12%, transparent); font-size: 10px; opacity: .9; }",
   ".d32-bp-hits { flex: 0 0 auto; margin-left: auto; font-size: 10px; opacity: .65; font-variant-numeric: tabular-nums; }",
-  ".d32-bp-remove { flex: 0 0 auto; padding: 0 3px !important; border: 0 !important; background: transparent !important; font-size: 13px; line-height: 1; opacity: .55; }",
+  ".d32-bp-remove { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0 !important; border: 0 !important; background: transparent !important; font-size: 13px; line-height: 1; opacity: .55; }",
   ".d32-bp-remove:hover { opacity: 1; color: var(--d32-err); }",
   ".d32-frame-row { display: flex; align-items: center; gap: 4px; }",
   ".d32-frame-main { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 1px 4px !important; border: 0 !important; background: transparent !important; text-align: left; font-family: var(--d32-mono); font-size: 11px; }",
@@ -1062,7 +1063,7 @@
   ".d32-bp-add .d32-watch-expr { flex: 1 1 90px; }",
   ".d32-bp-add .d32-bp-hit { flex: 0 0 46px; width: 46px; }",
   ".d32-bp-add select { height: 20px; font-size: 11px; }",
-  ".d32-bp-edit-btn { flex: 0 0 auto; padding: 0 3px !important; border: 0 !important; background: transparent !important; font-size: 11px; line-height: 1; opacity: .5; }",
+  ".d32-bp-edit-btn { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0 !important; border: 0 !important; background: transparent !important; font-size: 11px; line-height: 1; opacity: .5; }",
   ".d32-bp-edit-btn:hover { opacity: 1; color: var(--d32-accent); }",
   ".d32-bp-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 3px 0 3px 18px; }",
   ".d32-bp-edit input { flex: 1 1 80px; min-width: 0; height: 20px; font-size: 11px; }",
@@ -1115,7 +1116,7 @@
   ".d32-dbg-body { padding: 0 0 4px; gap: 0; }",
   ".d32-dbg-list { gap: 0; }",
   ".d32-dbg-body > pre { margin: 0; padding: 2px 8px 2px 20px; max-height: 120px; overflow: auto; opacity: .55; }",
-  ".d32-dbg-mini { height: 18px; padding: 0 6px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: inherit; font-family: var(--d32-ui-font); font-size: 11px; line-height: 16px; cursor: pointer; opacity: .78; }",
+  ".d32-dbg-mini { display: inline-flex; align-items: center; justify-content: center; height: 18px; padding: 0 6px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: inherit; font-family: var(--d32-ui-font); font-size: 11px; line-height: 1; cursor: pointer; opacity: .78; }",
   ".d32-dbg-mini:hover { background: var(--vscode-toolbar-hoverBackground, rgba(90,93,94,.4)); opacity: 1; }",
   ".d32-dbg-mini:disabled { opacity: .35; cursor: default; }",
   ".d32-bp-row, .d32-frame-row, .d32-watch-row, .d32-svd-row, .d32-var-row { min-height: 22px; padding: 0 8px 0 20px; box-sizing: border-box; }",
@@ -1206,7 +1207,7 @@
   ".d32-lsp-ref:hover { background: var(--d32-hover); }",
   ".d32-lsp-refs { position: absolute; right: 8px; top: 8px; bottom: 8px; width: 320px; z-index: 40; display: flex; flex-direction: column; background: var(--d32-panel); border: 1px solid var(--d32-line); border-radius: 3px; box-shadow: 0 6px 18px rgba(0,0,0,.45); overflow: hidden; }",
   ".d32-lsp-refs-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 12px; border-bottom: 1px solid var(--d32-line); }",
-  ".d32-lsp-refs-close { background: transparent; border: 0; color: var(--d32-text); cursor: pointer; }",
+  ".d32-lsp-refs-close { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0 !important; background: transparent; border: 0; color: var(--d32-text); font-size: 14px; line-height: 1; cursor: pointer; }",
   /* S395：悬停框可滚动、同符号高亮、内联引用 Peek、代码动作灯泡。 */
   ".d32-lsp-pop:not(.d32-lsp-menu) { max-height: 340px; overflow: auto; }",
   ".d32-lsp-menu-item:focus-visible { outline: 1px solid var(--vscode-focusBorder, #007fd4); outline-offset: -1px; }",
@@ -1281,8 +1282,30 @@
   ".d32-lsp-ref { background: transparent; border: 0; border-bottom: 1px solid color-mix(in srgb, currentColor 8%, transparent); color: var(--d32-text); font-family: var(--d32-mono); font-size: 11px; text-align: left; padding: 3px 8px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
   ".d32-lsp-ref:hover { background: var(--d32-hover); }",
   ".d32-cm6 .cm-editor { height: 100%; background: var(--d32-bg); color: var(--d32-text); font-family: var(--d32-mono); font-size: 12px; }",
+  ".d32-cm6 .cm-editor { position: relative; }",
   ".d32-cm6 .cm-editor.cm-focused { outline: none; }",
   ".d32-cm6 .cm-gutters, .d32-page .cm-gutters { background: var(--d32-bg); color: var(--d32-text-3); border-right: 1px solid var(--d32-line); }",
+  /* 查找/替换：VS Code 式悬浮在编辑器右上角的查找面板（S462）。 */
+  ".d32-cm6 .cm-panels.cm-panels-top { position: absolute; top: 6px; right: 18px; left: auto; width: min(460px, calc(100% - 20px)); z-index: 30; padding: 0; border: 0; background: transparent; pointer-events: none; }",
+  ".d32-cm6 .cm-panels.cm-panels-top .cm-panel { pointer-events: auto; }",
+  ".d32-find-panel { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px 6px 6px; border: 1px solid var(--d32-line-2); border-radius: 6px; background: var(--d32-panel); color: var(--d32-text); box-shadow: 0 6px 20px rgba(0, 0, 0, .38); font-family: var(--d32-ui-font); font-size: 12px; }",
+  ".d32-find-row, .d32-find-replace-row { display: flex; align-items: center; gap: 3px; min-width: 0; }",
+  ".d32-find-replace-row[hidden] { display: none; }",
+  ".d32-find-toggle, .d32-find-toggle-spacer { flex: 0 0 18px; width: 18px; height: 22px; }",
+  ".d32-find-toggle { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--d32-text-2); cursor: pointer; }",
+  ".d32-find-toggle:hover { background: var(--d32-hover); color: var(--d32-text); }",
+  ".d32-find-input-wrap { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 1px; height: 26px; padding: 0 3px 0 4px; border: 1px solid var(--d32-line-2); border-radius: 4px; background: var(--d32-bg); }",
+  ".d32-find-input-wrap:focus-within { border-color: var(--d32-accent); }",
+  ".d32-find-input, .d32-find-replace-input { flex: 1 1 auto; min-width: 0; height: 22px; padding: 0 4px; border: 0; outline: 0; background: transparent; color: var(--d32-text); font-family: var(--d32-ui-font); font-size: 12px; }",
+  ".d32-find-input::placeholder, .d32-find-replace-input::placeholder { color: var(--d32-text-3); }",
+  ".d32-find-option { flex: 0 0 22px; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--d32-text-2); cursor: pointer; }",
+  ".d32-find-option:hover:not(:disabled), .d32-find-nav:hover:not(:disabled), .d32-find-close:hover, .d32-find-replace-button:hover:not(:disabled) { background: var(--d32-hover); color: var(--d32-text); }",
+  ".d32-find-option[aria-pressed=\"true\"] { color: var(--d32-text); border-color: var(--d32-accent); background: var(--d32-sel); }",
+  ".d32-find-option:disabled, .d32-find-nav:disabled, .d32-find-replace-button:disabled { opacity: .38; cursor: default; }",
+  ".d32-find-count { flex: 0 0 auto; min-width: 40px; padding: 0 4px; text-align: center; color: var(--d32-text-2); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }",
+  ".d32-find-nav, .d32-find-close, .d32-find-replace-button { flex: 0 0 24px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--d32-text-2); cursor: pointer; }",
+  ".d32-find-panel .codicon { font-size: 14px; line-height: 1; }",
+  ".d32-find-toggle .codicon { font-size: 12px; }",
   ".d32-page .cm-lineNumbers .cm-gutterElement { position: relative; padding: 0 10px 0 12px; min-width: 52px; cursor: pointer; }",
   ".d32-page .cm-lineNumbers .cm-gutterElement:hover:not(.d32-bp-dot):not(.d32-dbg-arrow)::before { content: \"\"; position: absolute; left: 7px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: rgba(229, 20, 0, .38); }",
   ".d32-page .cm-lineNumbers .cm-gutterElement.cm-activeLineGutter { color: var(--d32-text); }",
@@ -1319,13 +1342,13 @@
   ".d32-wave-select:focus, .d32-wave-input:focus { border-color: var(--vscode-focusBorder, #3f8cff); }",
   ".d32-wave-number { flex: 0 0 92px; font-family: var(--d32-font-code); }",
   ".d32-wave-inline { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; }",
-  ".d32-wave-mini { flex: 0 0 auto; height: 22px; padding: 0 8px; font-family: var(--d32-ui-font); font-size: 11px; color: var(--vscode-foreground); background: var(--vscode-button-secondaryBackground, var(--vscode-input-background)); border: 1px solid var(--d32-hair); border-radius: 3px; cursor: pointer; }",
+  ".d32-wave-mini { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 8px; font-family: var(--d32-ui-font); font-size: 11px; line-height: 1; color: var(--vscode-foreground); background: var(--vscode-button-secondaryBackground, var(--vscode-input-background)); border: 1px solid var(--d32-hair); border-radius: 3px; cursor: pointer; }",
   ".d32-wave-mini:hover { background: var(--vscode-toolbar-hoverBackground); }",
   ".d32-wave-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }",
-  ".d32-wave-btn { height: 22px; padding: 0 8px; font-family: var(--d32-ui-font); font-size: 11px; color: var(--vscode-foreground); background: var(--vscode-button-secondaryBackground, var(--vscode-input-background)); border: 1px solid var(--d32-hair); border-radius: 3px; cursor: pointer; }",
+  ".d32-wave-btn { display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 8px; font-family: var(--d32-ui-font); font-size: 11px; line-height: 1; color: var(--vscode-foreground); background: var(--vscode-button-secondaryBackground, var(--vscode-input-background)); border: 1px solid var(--d32-hair); border-radius: 3px; cursor: pointer; }",
   ".d32-wave-btn:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground); }",
   ".d32-wave-btn:disabled { opacity: 0.45; cursor: default; }",
-  ".d32-wave-toggle { height: 22px; min-width: 44px; padding: 0 8px; font-family: var(--d32-ui-font); font-size: 11px; color: var(--vscode-descriptionForeground); background: transparent; border: 1px solid var(--d32-hair); border-radius: 3px; cursor: pointer; }",
+  ".d32-wave-toggle { display: inline-flex; align-items: center; justify-content: center; height: 22px; min-width: 44px; padding: 0 8px; font-family: var(--d32-ui-font); font-size: 11px; line-height: 1; color: var(--vscode-descriptionForeground); background: transparent; border: 1px solid var(--d32-hair); border-radius: 3px; cursor: pointer; }",
   ".d32-wave-toggle[data-on='1'] { color: var(--vscode-button-foreground, #ffffff); background: var(--vscode-button-background, #0e639c); border-color: transparent; }",
   ".d32-wave-port-desc { margin: 0 0 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
   ".d32-wave-hint { font-family: var(--d32-ui-font); font-size: 10.5px; color: var(--vscode-descriptionForeground); line-height: 1.45; }",
@@ -1340,7 +1363,7 @@
   ".d32-wave-canvas { display: block; cursor: crosshair; }",
   ".d32-wave-tb-note { font-size: 11px; color: var(--d32-text-3); margin-left: 8px; }",
   ".d32-wave-quote { border-left: 2px solid var(--d32-accent, #4e94ff); border-right: 2px solid var(--d32-accent, #4e94ff); background: rgba(78,148,255,0.14); }",
-  ".d32-wave-quote-btn { position: absolute; right: 4px; top: 4px; height: 22px; padding: 0 8px; font-size: 11px; border-radius: 3px; border: 1px solid var(--d32-accent, #4e94ff); background: var(--d32-accent, #4e94ff); color: #fff; cursor: pointer; }",
+  ".d32-wave-quote-btn { position: absolute; right: 4px; top: 4px; display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 8px; font-size: 11px; line-height: 1; border-radius: 3px; border: 1px solid var(--d32-accent, #4e94ff); background: var(--d32-accent, #4e94ff); color: #fff; cursor: pointer; }",
   ".d32-wave-uplot { cursor: crosshair; }",
   ".d32-wave-uplot .u-over, .d32-wave-uplot .u-under { background: transparent; }",
   ".d32-wave-topright { position: absolute; top: 8px; right: 10px; display: flex; align-items: center; gap: 6px; z-index: 4; }",
@@ -1362,7 +1385,7 @@
   ".d32-watch-row { display: flex; align-items: center; gap: 6px; min-width: 0; height: 22px; }",
   ".d32-watch-expr { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-mono); font-size: 11.5px; }",
   ".d32-watch-value { flex: 0 0 auto; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-mono); font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--vscode-descriptionForeground); }",
-  ".d32-watch-del { flex: 0 0 auto; width: 18px; height: 18px; padding: 0; font-family: var(--d32-font); font-size: 13px; line-height: 1; color: var(--d32-text-3); background: transparent; border: 0; border-radius: 3px; cursor: pointer; }",
+  ".d32-watch-del { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0 !important; font-family: var(--d32-font); font-size: 13px; line-height: 1; color: var(--d32-text-3); background: transparent; border: 0; border-radius: 3px; cursor: pointer; }",
   ".d32-watch-del:hover { color: var(--d32-err); background: var(--vscode-toolbar-hoverBackground); }",
   ".d32-wave-legend { position: absolute; top: 8px; left: 54px; display: flex; gap: 4px; flex-wrap: wrap; max-width: calc(100% - 220px); z-index: 3; }",
   ".d32-wave-legend-item { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; font-family: var(--d32-font-code); font-size: 10.5px; color: rgba(255,255,255,0.8); background: rgba(20,26,34,0.8); border: 1px solid rgba(255,255,255,0.1); border-radius: 3px; cursor: pointer; }",
@@ -1409,7 +1432,8 @@
   ".d32-wave-tb-unit { font-family: var(--d32-font-code); font-size: 10.5px; color: var(--vscode-descriptionForeground); }",
   ".d32-wave-tb-sep { width: 1px; height: 14px; margin: 0 4px; background: var(--d32-hair); flex: 0 0 auto; }",
   ".d32-wave-select.d32-wave-tb-select { flex: 0 0 72px; width: 72px; height: 20px; }",
-  ".d32-wave-tb-btn { height: 20px; padding: 0 7px; font-family: var(--d32-ui-font); font-size: 11px; color: var(--vscode-foreground); background: transparent; border: 1px solid var(--d32-hair); border-radius: 3px; cursor: pointer; }",
+  ".d32-wave-tb-btn { display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 7px; font-family: var(--d32-ui-font); font-size: 11px; line-height: 1; color: var(--vscode-foreground); background: transparent; border: 1px solid var(--d32-hair); border-radius: 3px; cursor: pointer; }",
+  ".d32-tb-btn { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }",
   ".d32-wave-tb-btn:hover { background: var(--vscode-toolbar-hoverBackground); }",
   ".d32-wave-tb-btn[data-on='1'] { color: #ffcf7f; border-color: rgba(255,207,127,0.5); }",
   ".d32-wave-tb-send { color: var(--vscode-button-foreground, #ffffff); background: var(--vscode-button-background, #0e639c); border-color: transparent; }",
@@ -1438,65 +1462,66 @@
   ".d32-page ::-webkit-scrollbar-thumb, .d32-page .d32-app ::-webkit-scrollbar-thumb { background: var(--d32-line-2); border: 3px solid transparent; background-clip: content-box; }",
   ".d32-page ::-webkit-scrollbar-thumb:hover, .d32-page .d32-app ::-webkit-scrollbar-thumb:hover { background: var(--d32-text-3); background-clip: content-box; border: 3px solid transparent; }",
   /* Monitor（非侵入变量监视）：左侧变量选择，右侧实时曲线与数值卡。 */
-  ".d32-monitor { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--d32-bg); }",
-  ".d32-monitor-head { flex: 0 0 40px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--d32-line); white-space: nowrap; overflow-x: auto; }",
-  ".d32-monitor-head-title { flex: 0 0 auto; white-space: nowrap; font-family: var(--d32-font); font-size: 12px; color: var(--d32-text-2); letter-spacing: 0.02em; }",
-  ".d32-monitor-head-meta { flex: 1 1 80px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 11px; color: var(--d32-text-3); }",
-  ".d32-monitor-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }",
-  ".d32-monitor-status { display: flex; align-items: center; gap: 7px; font-family: var(--d32-font); font-size: 11px; color: var(--d32-text-2); }",
-  ".d32-monitor-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--d32-text-3); flex: 0 0 auto; }",
-  ".d32-monitor-dot[data-on='1'] { background: #4ec9b0; }",
-  ".d32-monitor-dot[data-paused='1'] { background: var(--d32-warn); }",
-  ".d32-monitor-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }",
-  ".d32-monitor-card { min-width: 0; padding: 10px 12px; border: 1px solid var(--d32-line); border-radius: 8px; background: var(--d32-panel); }",
-  ".d32-monitor-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--d32-font-code); font-size: 11.5px; color: var(--d32-text-2); }",
-  ".d32-monitor-card-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-  ".d32-monitor-card-type { flex: 0 1 auto; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--d32-text-3); font-size: 10.5px; }",
-  ".d32-monitor-card-value { margin-top: 5px; font-family: var(--d32-font-code); font-size: 22px; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--d32-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-  ".d32-monitor-card-sub { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-family: var(--d32-font-code); font-size: 10.5px; color: var(--d32-text-3); font-variant-numeric: tabular-nums; }",
-  ".d32-monitor-card-spark { margin-left: auto; flex: 0 0 auto; opacity: 0.9; }",
-  ".d32-monitor-chart-wrap { padding: 10px 12px 8px; border: 1px solid var(--d32-line); border-radius: 8px; background: var(--d32-panel); }",
-  ".d32-monitor-chart-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }",
-  ".d32-monitor-chart-title { font-family: var(--d32-font); font-size: 12px; color: var(--d32-text-2); }",
-  ".d32-monitor-chart-note { font-family: var(--d32-font); font-size: 11px; color: var(--d32-text-3); }",
-  ".d32-monitor-chart { display: block; width: 100%; height: 290px; }",
-  ".d32-monitor-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 220px; padding: 24px; text-align: center; border: 1px dashed var(--d32-line-2); border-radius: 8px; color: var(--d32-text-3); font-size: 12px; line-height: 1.7; }",
-  ".d32-monitor-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-family: var(--d32-font-code); font-size: 10.5px; color: var(--d32-text-3); }",
-  ".d32-monitor-error { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-err) 45%, transparent); border-radius: 6px; color: var(--d32-err); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
-  ".d32-monitor-notice { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-accent) 45%, transparent); border-radius: 6px; color: var(--d32-text-2); background: color-mix(in srgb, var(--d32-accent) 8%, transparent); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
-  ".d32-monitor-conflict { margin: 0 0 8px; padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-warn) 55%, transparent); border-radius: 6px; color: var(--d32-text-2); background: color-mix(in srgb, var(--d32-warn) 9%, transparent); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
-  ".d32-monitor-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-family: var(--d32-font); }",
-  ".d32-monitor-side-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }",
-  ".d32-monitor-side-label { font-size: 11px; color: var(--d32-text-3); }",
-  ".d32-monitor-side input[type='search'] { width: 100%; height: 26px; padding: 0 7px; box-sizing: border-box; color: var(--d32-text); background: var(--d32-bg); border: 1px solid var(--d32-line-2); border-radius: 5px; font-family: var(--d32-font); font-size: 11.5px; }",
-  ".d32-monitor-var { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 3px 5px; border-radius: 4px; cursor: pointer; }",
-  ".d32-monitor-var:hover { background: var(--d32-hover); }",
-  ".d32-monitor-var[data-disabled='1'] { opacity: 0.45; cursor: not-allowed; }",
-  ".d32-monitor-var[data-disabled='1']:hover { background: transparent; }",
-  ".d32-monitor-var input { flex: 0 0 auto; margin: 0; accent-color: var(--d32-accent); }",
-  ".d32-monitor-var-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }",
-  ".d32-monitor-var-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 11.5px; color: var(--d32-text); }",
-  ".d32-monitor-var-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 10px; color: var(--d32-text-3); }",
-  ".d32-monitor-var-addr { flex: 0 0 auto; font-family: var(--d32-font-code); font-size: 10px; color: var(--d32-text-3); }",
-  ".d32-monitor-list { display: flex; flex-direction: column; gap: 1px; }",
-  ".d32-monitor-var-scroll { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px 2px 0; border-top: 1px solid var(--d32-line); border-bottom: 1px solid var(--d32-line); scrollbar-width: thin; scrollbar-color: var(--d32-line-2) transparent; }",
-  ".d32-monitor-note { font-size: 11px; line-height: 1.6; color: var(--d32-text-3); }",
+  ".d32-canvas { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--d32-bg); }",
+  ".d32-canvas-head { flex: 0 0 40px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--d32-line); white-space: nowrap; overflow-x: auto; }",
+  ".d32-canvas-head-title { flex: 0 0 auto; white-space: nowrap; font-family: var(--d32-font); font-size: 12px; color: var(--d32-text-2); letter-spacing: 0.02em; }",
+  ".d32-canvas-head-meta { flex: 1 1 80px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 11px; color: var(--d32-text-3); }",
+  ".d32-canvas-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }",
+  ".d32-canvas-status { display: flex; align-items: center; gap: 7px; font-family: var(--d32-font); font-size: 11px; color: var(--d32-text-2); }",
+  ".d32-canvas-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--d32-text-3); flex: 0 0 auto; }",
+  ".d32-canvas-dot[data-on='1'] { background: #4ec9b0; }",
+  ".d32-canvas-dot[data-paused='1'] { background: var(--d32-warn); }",
+  ".d32-canvas-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }",
+  ".d32-canvas-card { min-width: 0; padding: 10px 12px; border: 1px solid var(--d32-line); border-radius: 8px; background: var(--d32-panel); }",
+  ".d32-canvas-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--d32-font-code); font-size: 11.5px; color: var(--d32-text-2); }",
+  ".d32-canvas-card-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+  ".d32-canvas-card-type { flex: 0 1 auto; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--d32-text-3); font-size: 10.5px; }",
+  ".d32-canvas-card-value { margin-top: 5px; font-family: var(--d32-font-code); font-size: 22px; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--d32-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+  ".d32-canvas-card-sub { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-family: var(--d32-font-code); font-size: 10.5px; color: var(--d32-text-3); font-variant-numeric: tabular-nums; }",
+  ".d32-canvas-card-spark { margin-left: auto; flex: 0 0 auto; opacity: 0.9; }",
+  ".d32-canvas-chart-wrap { padding: 10px 12px 8px; border: 1px solid var(--d32-line); border-radius: 8px; background: var(--d32-panel); }",
+  ".d32-canvas-chart-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }",
+  ".d32-canvas-chart-title { font-family: var(--d32-font); font-size: 12px; color: var(--d32-text-2); }",
+  ".d32-canvas-chart-note { font-family: var(--d32-font); font-size: 11px; color: var(--d32-text-3); }",
+  ".d32-canvas-chart { display: block; width: 100%; height: 290px; }",
+  ".d32-canvas-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 220px; padding: 24px; text-align: center; border: 1px dashed var(--d32-line-2); border-radius: 8px; color: var(--d32-text-3); font-size: 12px; line-height: 1.7; }",
+  ".d32-canvas-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-family: var(--d32-font-code); font-size: 10.5px; color: var(--d32-text-3); }",
+  ".d32-canvas-error { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-err) 45%, transparent); border-radius: 6px; color: var(--d32-err); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
+  ".d32-canvas-notice { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-accent) 45%, transparent); border-radius: 6px; color: var(--d32-text-2); background: color-mix(in srgb, var(--d32-accent) 8%, transparent); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
+  ".d32-canvas-conflict { margin: 0 0 8px; padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--d32-warn) 55%, transparent); border-radius: 6px; color: var(--d32-text-2); background: color-mix(in srgb, var(--d32-warn) 9%, transparent); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }",
+  ".d32-canvas-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-family: var(--d32-font); }",
+  ".d32-canvas-side-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }",
+  ".d32-canvas-side-label { font-size: 11px; color: var(--d32-text-3); }",
+  ".d32-canvas-side input[type='search'] { width: 100%; height: 26px; padding: 0 7px; box-sizing: border-box; color: var(--d32-text); background: var(--d32-bg); border: 1px solid var(--d32-line-2); border-radius: 5px; font-family: var(--d32-font); font-size: 11.5px; }",
+  ".d32-canvas-var { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 3px 5px; border-radius: 4px; cursor: pointer; }",
+  ".d32-canvas-var:hover { background: var(--d32-hover); }",
+  ".d32-canvas-var[data-disabled='1'] { opacity: 0.45; cursor: not-allowed; }",
+  ".d32-canvas-var[data-disabled='1']:hover { background: transparent; }",
+  ".d32-canvas-var input { flex: 0 0 auto; margin: 0; accent-color: var(--d32-accent); }",
+  ".d32-canvas-var-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }",
+  ".d32-canvas-var-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 11.5px; color: var(--d32-text); }",
+  ".d32-canvas-var-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 10px; color: var(--d32-text-3); }",
+  ".d32-canvas-var-addr { flex: 0 0 auto; font-family: var(--d32-font-code); font-size: 10px; color: var(--d32-text-3); }",
+  ".d32-canvas-list { display: flex; flex-direction: column; gap: 1px; }",
+  ".d32-canvas-var-scroll { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px 2px 0; border-top: 1px solid var(--d32-line); border-bottom: 1px solid var(--d32-line); scrollbar-width: thin; scrollbar-color: var(--d32-line-2) transparent; }",
+  ".d32-canvas-note { font-size: 11px; line-height: 1.6; color: var(--d32-text-3); }",
   /* Monitor FLOW：节点画布、端口连线、属性面板。 */
   ".d32-flow-body { flex: 1 1 auto; min-height: 0; display: flex; min-width: 0; position: relative; }",
-  ".d32-monitor-head > .d32-btn { flex: 0 0 auto; white-space: nowrap; }",
-  ".d32-monitor-head .d32-monitor-status { flex: 0 0 auto; white-space: nowrap; }",
+  ".d32-canvas-head > .d32-btn { flex: 0 0 auto; white-space: nowrap; }",
+  ".d32-canvas-head .d32-canvas-status { flex: 0 0 auto; white-space: nowrap; }",
   ".d32-flow-canvas { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; position: relative; cursor: grab; background-color: var(--d32-bg); background-image: radial-gradient(circle, var(--d32-line) 1px, transparent 1px); background-size: 18px 18px; }",
   ".d32-flow-canvas[data-panning='1'] { cursor: grabbing; }",
-  ".d32-flow-world { position: relative; min-width: 100%; min-height: 100%; }",
+    ".d32-flow-world { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; transform-origin: 0 0; }",
   ".d32-flow-node { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--d32-line-2); border-radius: 6px; background: var(--d32-panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); color: var(--d32-text); }",
   ".d32-flow-node { cursor: default; }",
   ".d32-flow-node[data-selected='1'] { border-color: var(--d32-accent); box-shadow: 0 0 0 1px var(--d32-accent), 0 4px 14px rgba(0, 0, 0, 0.22); }",
   ".d32-flow-node-head { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 8px; box-sizing: border-box; border-bottom: 1px solid var(--d32-line); cursor: grab; background: var(--d32-raise); border-radius: 5px 5px 0 0; user-select: none; }",
   ".d32-flow-node-head:active { cursor: grabbing; }",
   ".d32-flow-node-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font); font-size: 11.5px; color: var(--d32-text); }",
-  ".d32-flow-node-close { flex: 0 0 auto; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--d32-text-3); cursor: pointer; font-size: 13px; line-height: 1; }",
+  ".d32-flow-node-close { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0 !important; border: 0; background: transparent; color: var(--d32-text-3); cursor: pointer; font-size: 13px; line-height: 1; }",
   ".d32-flow-node-close:hover { color: var(--d32-err); background: transparent; }",
-  ".d32-flow-node-body { flex: 1 1 auto; min-height: 0; padding: 4px 0 6px; overflow: auto; display: flex; flex-direction: column; }",
+  /* 端口本来就骑在节点边界上，不能把这点外伸算成横向滚动内容；只在纵向放不下时滚动。 */
+  ".d32-flow-node-body { flex: 1 1 auto; min-height: 0; padding: 4px 0 6px; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; }",
   ".d32-flow-node-resize { position: absolute; z-index: 1; touch-action: none; }",
   ".d32-flow-node-resize:hover { background: color-mix(in srgb, var(--d32-accent) 45%, transparent); }",
   ".d32-flow-node-resize-e { top: 6px; right: 0; bottom: 6px; width: 6px; cursor: ew-resize; }",
@@ -1514,7 +1539,51 @@
   ".d32-flow-node-value.d32-flow-node-small { font-size: 14px; color: var(--d32-text-2); }",
   ".d32-flow-node-chart { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 2px 10px 0; }",
   ".d32-flow-plot { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; }",
+  ".d32-flow-chart { flex: 1 1 auto; min-width: 0; min-height: 0; box-sizing: border-box; display: flex; flex-direction: column; user-select: none; }",
+  ".d32-flow-chart-plot { position: relative; flex: 0 0 auto; width: 100%; min-width: 0; cursor: grab; touch-action: none; }",
+  ".d32-flow-chart-plot:active { cursor: grabbing; }",
+  ".d32-flow-chart-plot svg { display: block; width: 100%; height: 100%; }",
+  ".d32-flow-chart-plot text { pointer-events: none; }",
+  ".d32-flow-chart-selection { pointer-events: none; }",
+  ".d32-flow-chart-quote { position: absolute; z-index: 6; right: 2px; top: 2px; display: inline-flex; align-items: center; justify-content: center; height: 18px; padding: 0 6px; border: 1px solid var(--d32-line-2); border-radius: 3px; background: rgba(0, 0, 0, 0.55); color: var(--d32-text-2); font-family: var(--d32-font); font-size: 9px; line-height: 1; cursor: pointer; }",
+  ".d32-flow-chart-quote:hover { border-color: var(--d32-accent); color: var(--d32-text); }",
+  ".d32-flow-chart-quote[data-on='1'] { border-color: var(--d32-accent); background: var(--d32-accent); color: #fff; }",
+  ".d32-flow-chart-brush { position: relative; flex: 0 0 auto; height: 10px; cursor: pointer; touch-action: none; }",
+  ".d32-flow-chart-brush-track { position: absolute; left: 0; right: 0; top: 4px; height: 2px; border-radius: 1px; background: var(--d32-line-2); }",
+  ".d32-flow-chart-brush-window { position: absolute; top: 1px; height: 8px; min-width: 6px; box-sizing: border-box; border: 1px solid rgba(90, 175, 255, 0.7); border-radius: 2px; background: rgba(90, 175, 255, 0.25); cursor: grab; touch-action: none; }",
+  ".d32-flow-chart-brush-window:active { cursor: grabbing; }",
+  ".d32-flow-chart-brush-handle { position: absolute; top: -2px; width: 6px; height: 12px; border-radius: 2px; background: rgba(90, 175, 255, 0.95); cursor: ew-resize; touch-action: none; }",
+  ".d32-flow-chart-brush-handle-left { left: -3px; }",
+  ".d32-flow-chart-brush-handle-right { right: -3px; }",
+  ".d32-flow-chart-ybar { position: absolute; right: 1px; width: 8px; z-index: 5; cursor: ns-resize; touch-action: none; }",
+  ".d32-flow-chart-ybar-window { position: absolute; left: 0; right: 0; min-height: 4px; box-sizing: border-box; border: 1px solid rgba(90, 175, 255, 0.65); border-radius: 2px; background: rgba(90, 175, 255, 0.22); cursor: grab; touch-action: none; }",
+  ".d32-flow-chart-ybar-window:active { cursor: grabbing; }",
+  ".d32-flow-chart-ybar-handle { position: absolute; left: -2px; right: -2px; height: 4px; border-radius: 1px; background: rgba(90, 175, 255, 0.95); cursor: ns-resize; touch-action: none; }",
+  ".d32-flow-chart-ybar-handle-top { top: -2px; }",
+  ".d32-flow-chart-ybar-handle-bottom { bottom: -2px; }",
+  ".d32-flow-chart-readout { flex: 0 0 auto; height: 13px; line-height: 13px; font-family: var(--d32-font-code); font-size: 9px; color: var(--d32-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
   ".d32-flow-node-error { padding: 2px 10px 0; font-family: var(--d32-font); font-size: 10px; line-height: 1.35; color: var(--d32-err); overflow-wrap: anywhere; }",
+  /* Monitor 节点展示：统一标题状态、数值层级、摘要与图例的显示密度。 */
+  ".d32-flow-node { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16); }",
+  ".d32-flow-node[data-status='error'] { border-color: color-mix(in srgb, var(--d32-err) 55%, var(--d32-line-2)); }",
+  ".d32-flow-node[data-size='compact'] .d32-flow-node-preview { padding: 3px 8px 1px; font-size: 10px; }",
+  ".d32-flow-node[data-size='compact'] .d32-flow-node-value { padding: 4px 8px 1px; font-size: 18px; }",
+  ".d32-flow-node[data-size='compact'] .d32-flow-node-meta, .d32-flow-node[data-size='compact'] .d32-flow-node-badge { display: none; }",
+  ".d32-flow-node[data-size='compact'] .d32-flow-node-state-label { display: none; }",
+  ".d32-flow-node[data-size='wide'] .d32-flow-node-value { font-size: 24px; }",
+  ".d32-flow-node-state { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; color: var(--d32-text-3); font-family: var(--d32-font); font-size: 9px; white-space: nowrap; }",
+  ".d32-flow-node-state-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--d32-text-3); opacity: 0.65; }",
+  ".d32-flow-node-state[data-state='live'] .d32-flow-node-state-dot { background: var(--d32-ok, #7ddc9b); opacity: 1; }",
+  ".d32-flow-node-state[data-state='error'] .d32-flow-node-state-dot { background: var(--d32-err); opacity: 1; }",
+  ".d32-flow-node-meta { flex: 0 0 auto; padding: 2px 10px 0; font-family: var(--d32-font-code); font-size: 9.5px; line-height: 1.4; color: var(--d32-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+  ".d32-flow-node-legend { white-space: normal; max-height: 2.8em; line-height: 1.4; }",
+  ".d32-flow-node-legend span + span::before { content: ' · '; color: var(--d32-text-3); }",
+  ".d32-flow-node-bool { font-size: 15px; font-weight: 600; color: var(--d32-accent); }",
+  ".d32-flow-node-error { max-height: 3em; overflow: hidden; }",
+  ".d32-canvas-table-wrap { container-type: inline-size; }",
+  "@container (max-width: 620px) { .d32-canvas-table .d32-canvas-col-addr, .d32-canvas-table .d32-canvas-col-type, .d32-canvas-table .d32-canvas-col-raw, .d32-canvas-table .d32-canvas-col-rms { display: none; } }",
+  "@container (max-width: 480px) { .d32-canvas-table .d32-canvas-col-mean, .d32-canvas-table .d32-canvas-col-max { display: none; } }",
+  "@container (max-width: 360px) { .d32-canvas-table .d32-canvas-col-min, .d32-canvas-table .d32-canvas-col-delta { display: none; } .d32-canvas-table th, .d32-canvas-table td { padding: 5px 6px !important; font-size: 11px; } }",
   ".d32-flow-edge { fill: none; stroke: var(--d32-accent); stroke-width: 1.5; pointer-events: none; }",
   ".d32-flow-edge[data-selected='1'] { stroke: #f5c542; stroke-width: 2.2; }",
   ".d32-flow-edge-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; }",
@@ -1529,16 +1598,23 @@
   ".d32-flow-pending-hint { position: absolute; left: 10px; top: 10px; padding: 4px 8px; border-radius: 4px; background: var(--d32-panel); border: 1px solid var(--d32-line-2); color: var(--d32-text-3); font-family: var(--d32-font); font-size: 10.5px; z-index: 5; }",
   ".d32-flow-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-family: var(--d32-font); }",
   ".d32-flow-section-title { font-family: var(--d32-font); font-size: 11px; color: var(--d32-text-3); margin: 2px 0 0; }",
-  ".d32-flow-palette { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }",
-  ".d32-flow-palette button { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 6px; border: 1px solid var(--d32-line); border-radius: 4px; background: var(--d32-panel); color: var(--d32-text-2); font-family: var(--d32-font); font-size: 11px; text-align: left; cursor: pointer; }",
-  ".d32-flow-palette button:hover { border-color: var(--d32-line-2); color: var(--d32-text); }",
-  ".d32-flow-palette button .codicon { font-size: 13px; }",
+    ".d32-flow-palette { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }",
+    ".d32-flow-palette button { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 6px; border: 1px solid var(--d32-line); border-radius: 4px; background: var(--d32-panel); color: var(--d32-text-2); font-family: var(--d32-font); font-size: 11px; text-align: left; cursor: pointer; }",
+    ".d32-flow-palette button:hover { border-color: var(--d32-line-2); color: var(--d32-text); }",
+    ".d32-flow-palette button .codicon { font-size: 13px; }",
+    ".d32-flow-palette-tree { display: flex; flex-direction: column; gap: 6px; }",
+    ".d32-flow-palette-group { border: 1px solid var(--d32-line); border-radius: 4px; overflow: hidden; background: var(--d32-panel); }",
+    ".d32-flow-palette-group-head { display: flex; align-items: center; gap: 5px; width: 100%; height: 27px; padding: 0 7px; border: 0; background: var(--d32-raise); color: var(--d32-text); font-family: var(--d32-font); font-size: 11.5px; font-weight: 600; text-align: left; cursor: pointer; }",
+    ".d32-flow-palette-group-head:hover { color: var(--d32-accent); }",
+    ".d32-flow-palette-group-label { flex: 1 1 auto; min-width: 0; }",
+    ".d32-flow-palette-group-count { flex: 0 0 auto; color: var(--d32-text-3); font-size: 10px; font-weight: 400; }",
+    ".d32-flow-palette-group > .d32-flow-palette { padding: 5px; border-top: 1px solid var(--d32-line); }",
   ".d32-flow-var { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 4px; border-radius: 4px; }",
   ".d32-flow-var:hover { background: var(--d32-hover); }",
   ".d32-flow-var-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }",
   ".d32-flow-var-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 11px; color: var(--d32-text); }",
   ".d32-flow-var-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--d32-font-code); font-size: 9.5px; color: var(--d32-text-3); }",
-  ".d32-flow-var-add { flex: 0 0 auto; width: 22px; height: 22px; padding: 0; border: 1px solid var(--d32-line); border-radius: 4px; background: transparent; color: var(--d32-text-2); cursor: pointer; font-size: 14px; line-height: 1; }",
+  ".d32-flow-var-add { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0 !important; border: 1px solid var(--d32-line); border-radius: 4px; background: transparent; color: var(--d32-text-2); cursor: pointer; font-size: 14px; line-height: 1; }",
   ".d32-flow-var-add:hover:not(:disabled) { color: var(--d32-text); border-color: var(--d32-line-2); background: var(--d32-hover); }",
   ".d32-flow-var-add:disabled { opacity: 0.35; cursor: not-allowed; }",
   ".d32-flow-search { flex: 1 1 auto; width: 100%; height: 26px; padding: 0 7px; box-sizing: border-box; color: var(--d32-text); background: var(--d32-bg); border: 1px solid var(--d32-line-2); border-radius: 5px; font-family: var(--d32-font); font-size: 11.5px; }",
@@ -3884,7 +3960,7 @@ function ensureDebugStyleTag() {
                         if (result.ok) loadWatch();
                         else setStatus("删除监视失败：" + String(result.error ?? ""));
                       },
-                    }, "×"),
+                    }, icon("close", { style: { fontSize: "12px", lineHeight: 1 } })),
                   ),
                 )),
             e(
@@ -4002,7 +4078,7 @@ function ensureDebugStyleTag() {
                         row.hitIgnore > 0 ? e("span", { className: "d32-bp-badge", title: "忽略前 " + row.hitIgnore + " 次" }, "↷ " + row.hitIgnore) : null,
                         row.hits > 0 ? e("span", { className: "d32-bp-hits", title: "已命中 " + row.hits + " 次" }, String(row.hits) + "×") : null,
                         row.pending === true ? null : e("button", { type: "button", className: "d32-bp-edit-btn", title: "编辑条件 / 命中次数", onClick: () => setBpEdit({ num: row.num, condition: row.condition, hit: String(row.hitIgnore) }) }, e("span", { className: "codicon codicon-edit" })),
-                        e("button", { type: "button", className: "d32-bp-remove", title: "删除断点", onClick: () => removeBreakpoint(row.num, row) }, "×"),
+                        e("button", { type: "button", className: "d32-bp-remove", title: "删除断点", onClick: () => removeBreakpoint(row.num, row) }, icon("close", { style: { fontSize: "12px", lineHeight: 1 } })),
                       ),
                       bpEdit !== null && row.pending !== true && bpEdit.num === row.num
                         ? e(
@@ -6628,7 +6704,7 @@ function ensureDebugStyleTag() {
                 title:
                   projectDir === ""
                     ? "先打开工程后再选择探针（选择按工程保存）"
-                    : "按工程保存：该工程的烧录、调试、寄存器和 Monitor 操作都使用这里选择的探针",
+                    : "按工程保存：该工程的烧录、调试、寄存器和画布操作都使用这里选择的探针",
               },
               e("span", { className: "d32-probe-select-value" }, selecting ? "保存中…" : (currentOption?.short ?? "自动选择")),
               icon("chevron-down", { className: "codicon d32-probe-select-caret" }),
@@ -6938,7 +7014,10 @@ function ensureDebugStyleTag() {
     ];
     function waveViewLabel(kind) {
       const found = WAVE_VIEW_KINDS.find((item) => item.value === kind);
-      return found === undefined ? "波形" : found.label;
+      if (found !== undefined) return found.label;
+      if (kind === "flow-graph") return "曲线";
+      if (kind === "flow-curves") return "多曲线";
+      return "波形";
     }
     const WAVE_DEFAULTS = {
       /* 数据源：serial 走串口，rtt 走调试探针读内存（S311）。 */
@@ -10796,13 +10875,14 @@ function waveRobustRange(rows, channelCount) {
       const [activity, setActivity] = useState(() => {
         try {
           const saved = window.localStorage.getItem(ACTIVITY_KEY);
-          if (saved === "files" || saved === "status" || saved === "channels" || saved === "watch" || saved === "monitor") return saved;
+          if (saved === "monitor") return "canvas";
+          if (saved === "files" || saved === "status" || saved === "channels" || saved === "watch" || saved === "canvas") return saved;
         } catch (error) {
           /* 隐私模式下读不到就回默认 */
         }
         return "files";
       });
-      const [monitorViewMode, setMonitorViewMode] = useState("flow");
+      const [canvasViewMode, setCanvasViewMode] = useState("flow");
       useEffect(() => {
         try {
           window.localStorage.setItem(ACTIVITY_KEY, activity);
@@ -10884,10 +10964,10 @@ function waveRobustRange(rows, channelCount) {
       const flow = useFlow(projectDir);
         const flowConfig = flowMonitorConfig(flow.flow);
         const monitor = useMonitor(projectDir, flowConfig);
-        const monitorRecording = useMonitorRecording(projectDir, monitor);
-        const flowChannelSources = useFlowChannelSources(flow, activity === "monitor");
         const [flowChannelRunning, setFlowChannelRunning] = React.useState(false);
         const [flowChannelPaused, setFlowChannelPaused] = React.useState(false);
+        const flowChannelCollecting = activity === "canvas" && flowChannelRunning && !flowChannelPaused;
+        const flowChannelSources = useFlowChannelSources(flow, activity === "canvas", flowChannelCollecting);
         const flowChannelRuntime = {
           data: flowChannelSources,
           running: flowChannelRunning,
@@ -10898,16 +10978,16 @@ function waveRobustRange(rows, channelCount) {
             setFlowChannelRunning(true);
           },
           stop: () => {
-            setFlowChannelRunning(false);
-            setFlowChannelPaused(false);
-            flowChannelSources.reset();
+            /* 停止只冻结当前曲线：保留会话缓存，继续采集时从原图接着画；只有清空采样才丢历史。 */
+            if (flowChannelRunning) setFlowChannelPaused(true);
           },
           pause: () => setFlowChannelPaused(true),
           resume: () => setFlowChannelPaused(false),
           clear: () => flowChannelSources.reset(),
         };
         React.useEffect(() => {
-          if (activity !== "monitor") return;
+          /* 只有真正采集时才按在线列数同步端口；待机页面的旧通道缓存不能覆盖用户配置。 */
+          if (activity !== "canvas" || flowChannelRunning !== true || flowChannelPaused === true) return;
           for (const node of flow.flow.nodes) {
             if (FLOW_CHANNEL_TYPES.indexOf(node.type) < 0) continue;
             const count = flowChannelSources.channelsByNode !== null && typeof flowChannelSources.channelsByNode === "object"
@@ -10917,7 +10997,7 @@ function waveRobustRange(rows, channelCount) {
               flow.updateConfig(node.id, { channels: count });
             }
           }
-        }, [activity, flowChannelSources.version, flow.flow.nodes, flow.updateConfig]);
+        }, [activity, flowChannelRunning, flowChannelPaused, flowChannelSources.version, flow.flow.nodes, flow.updateConfig]);
         React.useEffect(() => {
           if (flowChannelRunning !== true) return;
           if (flow.flow.nodes.some((node) => FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0)) return;
@@ -11237,8 +11317,8 @@ function waveRobustRange(rows, channelCount) {
       const sideTitle =
         activity === "channels"
           ? "通道配置"
-          : activity === "monitor"
-            ? "Monitor"
+          : activity === "canvas"
+            ? "画布"
           : activity === "files"
             ? "工程文件"
             : activity === "status"
@@ -11265,8 +11345,8 @@ function waveRobustRange(rows, channelCount) {
                 onToggle: toggleWaveChannel,
               }),
             })
-          : activity === "monitor"
-        ? e(FlowSidebar, { key: "monitor-side", monitor: monitor, flow: flow, recording: monitorRecording, channelRuntime: flowChannelRuntime, viewMode: monitorViewMode, setViewMode: setMonitorViewMode })
+          : activity === "canvas"
+        ? e(FlowSidebar, { key: "canvas-side", monitor: monitor, flow: flow, channelRuntime: flowChannelRuntime, viewMode: canvasViewMode, setViewMode: setCanvasViewMode })
           : activity === "debug"
           ? e(DebugPage, { key: "debug-page", projectDir: (typeof files.rootDir === "string" && files.rootDir !== "" ? files.rootDir : projectDir) })
           : activity === "files"
@@ -11353,7 +11433,7 @@ function waveRobustRange(rows, channelCount) {
               { key: "status", label: "状态", title: "连接、会话、探针、构建", icon: "pulse" },
               { key: "channels", label: "通道", title: "串口波形工作台：配置、画布、发送", icon: "pulse" },
               { key: "debug", label: "调试", title: "构建、调试、烧录", icon: "debug" },
-        { key: "monitor", label: "Monitor", title: "流程式实时监视：变量节点、运算、曲线与 CSV", icon: "graph-line" },
+            { key: "canvas", label: "画布", title: "流程画布：变量节点、运算、曲线与 CSV", icon: "graph-line" },
             ],
           }),
           e(
@@ -11454,8 +11534,8 @@ function waveRobustRange(rows, channelCount) {
 
             },
             [
-            activity === "monitor"
-        ? e(MonitorPage, { key: "monitor-page", monitor: monitor, flow: flow, recording: monitorRecording, channelRuntime: flowChannelRuntime, viewMode: monitorViewMode, setViewMode: setMonitorViewMode })
+            activity === "canvas"
+        ? e(CanvasPage, { key: "canvas-page", monitor: monitor, flow: flow, channelRuntime: flowChannelRuntime, viewMode: canvasViewMode, setViewMode: setCanvasViewMode })
               : activity === "channels"
               ? e(WaveCanvas, { viewKey: waveViewKey,
                   key: "wave",
@@ -12259,7 +12339,8 @@ function waveRobustRange(rows, channelCount) {
       { keys: "Ctrl+PageDown / Ctrl+PageUp", action: "切到下一个 / 上一个页签" },
       { keys: "Ctrl+Z", action: "撤销" },
       { keys: "Ctrl+Y", action: "重做" },
-      { keys: "Ctrl+F", action: "查找；Enter / Shift+Enter 下一个、上一个，Esc 关闭" },
+      { keys: "Ctrl+F", action: "查找（右上角）；Enter / Shift+Enter 下一个、上一个，Esc 关闭" },
+      { keys: "Ctrl+H", action: "查找与替换（右上角）；Enter 替换，Ctrl+Alt+Enter 全部替换" },
       { keys: "Ctrl+Alt+G", action: "跳到指定行" },
       { keys: "Ctrl+D", action: "选中下一个相同文本" },
       { keys: "Ctrl+/", action: "切换行注释" },
@@ -14601,6 +14682,453 @@ function waveRobustRange(rows, channelCount) {
       return [theme, api.syntaxHighlighting(highlight)];
     }
 
+    /* S462：VS Code 式查找/替换面板。编辑器内所有文件共用这一套 DOM 行为，
+       面板只读写 CodeMirror 的搜索状态，不把查询文本塞进 React state。 */
+    function d32FindApplyCase(text, matched, preserve) {
+      if (preserve !== true || typeof text !== "string" || text === "" || typeof matched !== "string" || matched === "") return text;
+      const letters = matched.replace(/[^A-Za-z]/gu, "");
+      if (letters === "") return text;
+      if (matched === matched.toLowerCase()) return text.toLowerCase();
+      if (matched === matched.toUpperCase()) return text.toUpperCase();
+      if (/^[A-Z]/u.test(matched) && matched.slice(1) === matched.slice(1).toLowerCase()) {
+        return text.charAt(0).toUpperCase() + text.slice(1);
+      }
+      return text;
+    }
+
+    function d32FindReplaceOnePreserve(api, view, query) {
+      if (query === null || query.valid !== true || view.state.readOnly === true) return false;
+      if (typeof query.create !== "function") return typeof api.replaceNext === "function" ? api.replaceNext(view) : false;
+      const impl = query.create();
+      if (impl === null || typeof impl !== "object" || typeof impl.nextMatch !== "function" || typeof impl.getReplacement !== "function") {
+        return typeof api.replaceNext === "function" ? api.replaceNext(view) : false;
+      }
+      const selection = view.state.selection.main;
+      let next = impl.nextMatch(view.state, selection.from, selection.from);
+      if (!next) return false;
+      const changes = [];
+      if (next.precise !== true) {
+        next = impl.nextMatch(view.state, next.from, next.to);
+      } else if (next.from === selection.from && next.to === selection.to) {
+        changes.push({
+          from: next.from,
+          to: next.to,
+          insert: d32FindApplyCase(impl.getReplacement(next), view.state.sliceDoc(next.from, next.to), true),
+        });
+        next = impl.nextMatch(view.state, next.from, next.to);
+      }
+      const changeSet = view.state.changes(changes);
+      if (next) {
+        view.dispatch({
+          changes: changeSet,
+          selection: { anchor: changeSet.mapPos(next.from, 1), head: changeSet.mapPos(next.to, -1) },
+          scrollIntoView: true,
+          userEvent: "input.replace",
+        });
+      } else if (changes.length > 0) {
+        view.dispatch({ changes: changeSet, userEvent: "input.replace" });
+      }
+      return true;
+    }
+
+    function d32FindReplaceAllPreserve(api, view, query) {
+      if (query === null || query.valid !== true || view.state.readOnly === true) return false;
+      if (typeof query.create !== "function") return typeof api.replaceAll === "function" ? api.replaceAll(view) : false;
+      const impl = query.create();
+      if (impl === null || typeof impl !== "object" || typeof impl.matchAll !== "function" || typeof impl.getReplacement !== "function") {
+        return typeof api.replaceAll === "function" ? api.replaceAll(view) : false;
+      }
+      const ranges = impl.matchAll(view.state, 1e9);
+      if (!Array.isArray(ranges) || ranges.length === 0) return false;
+      const changes = [];
+      for (const range of ranges) {
+        if (range.precise !== true) continue;
+        changes.push({
+          from: range.from,
+          to: range.to,
+          insert: d32FindApplyCase(impl.getReplacement(range), view.state.sliceDoc(range.from, range.to), true),
+        });
+      }
+      if (changes.length === 0) return false;
+      view.dispatch({ changes, userEvent: "input.replace.all" });
+      return true;
+    }
+
+    function d32FindCreatePanel(api, view) {
+      const initial = (function () {
+        try {
+          return typeof api.getSearchQuery === "function" ? api.getSearchQuery(view.state) : null;
+        } catch {
+          return null;
+        }
+      })();
+      const status = {
+        caseSensitive: initial !== null && initial.caseSensitive === true,
+        regexp: initial !== null && initial.regexp === true,
+        wholeWord: initial !== null && initial.wholeWord === true,
+        preserveCase: false,
+        replaceOpen: false,
+        inSelection: false,
+        selectionRange: null,
+      };
+      const make = (tag, className, text) => {
+        const node = document.createElement(tag);
+        if (className !== undefined) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      };
+      const icon = (name) => make("span", "codicon codicon-" + name);
+      const button = (className, iconName, title, label, run) => {
+        const node = make("button", className);
+        node.type = "button";
+        node.title = title;
+        node.setAttribute("aria-label", label);
+        node.appendChild(icon(iconName));
+        node.addEventListener("mousedown", (event) => event.preventDefault());
+        node.addEventListener("click", run);
+        return node;
+      };
+      const setPressed = (node, on) => node.setAttribute("aria-pressed", on === true ? "true" : "false");
+
+      const dom = make("div", "d32-find-panel");
+      dom.setAttribute("role", "search");
+      dom.setAttribute("aria-label", "在文件中查找");
+      const searchRow = make("div", "d32-find-row");
+      const replaceRow = make("div", "d32-find-replace-row");
+      replaceRow.hidden = true;
+      const toggle = button("d32-find-toggle", "chevron-right", "在查找和替换之间切换", "切换替换", () => {
+        if (view.state.readOnly === true) return;
+        setReplaceOpen(!status.replaceOpen);
+        if (status.replaceOpen === true) {
+          replaceInput.focus();
+          replaceInput.select();
+        } else if (document.activeElement === replaceInput) {
+          searchInput.focus();
+          searchInput.select();
+        }
+      });
+      const searchWrap = make("div", "d32-find-input-wrap");
+      const searchInput = make("input", "d32-find-input");
+      searchInput.type = "text";
+      searchInput.placeholder = "查找";
+      searchInput.setAttribute("aria-label", "查找");
+      searchInput.setAttribute("main-field", "true");
+      searchInput.autocomplete = "off";
+      searchInput.spellcheck = false;
+      searchWrap.appendChild(searchInput);
+      const caseBtn = button("d32-find-option", "case-sensitive", "区分大小写 (Alt+C)", "区分大小写", () => {
+        status.caseSensitive = !status.caseSensitive;
+        syncButtons();
+        commit();
+      });
+      const wordBtn = button("d32-find-option", "whole-word", "全字匹配 (Alt+W)", "全字匹配", () => {
+        status.wholeWord = !status.wholeWord;
+        syncButtons();
+        commit();
+      });
+      const regexBtn = button("d32-find-option", "regex", "使用正则表达式 (Alt+R)", "使用正则表达式", () => {
+        status.regexp = !status.regexp;
+        syncButtons();
+        commit();
+      });
+      searchWrap.appendChild(caseBtn);
+      searchWrap.appendChild(wordBtn);
+      searchWrap.appendChild(regexBtn);
+      const count = make("span", "d32-find-count", "无结果");
+      count.setAttribute("aria-live", "polite");
+      const prevBtn = button("d32-find-nav", "arrow-up", "上一个匹配项 (Shift+Enter)", "上一个匹配项", () => {
+        if (typeof api.findPrevious === "function") api.findPrevious(view);
+      });
+      const nextBtn = button("d32-find-nav", "arrow-down", "下一个匹配项 (Enter)", "下一个匹配项", () => {
+        if (typeof api.findNext === "function") api.findNext(view);
+      });
+      const selectionBtn = button("d32-find-option", "selection", "在选定内容中查找", "在选定内容中查找", () => {
+        if (status.inSelection === true) {
+          status.inSelection = false;
+          status.selectionRange = null;
+        } else {
+          const range = view.state.selection.main;
+          if (range.empty === true) return;
+          status.inSelection = true;
+          status.selectionRange = { from: range.from, to: range.to };
+        }
+        syncButtons();
+        commit();
+      });
+      const closeBtn = button("d32-find-close", "close", "关闭查找 (Esc)", "关闭查找", () => {
+        if (typeof api.closeSearchPanel === "function") api.closeSearchPanel(view);
+      });
+      searchRow.appendChild(toggle);
+      searchRow.appendChild(searchWrap);
+      searchRow.appendChild(count);
+      searchRow.appendChild(prevBtn);
+      searchRow.appendChild(nextBtn);
+      searchRow.appendChild(selectionBtn);
+      searchRow.appendChild(closeBtn);
+
+      const replaceSpacer = make("span", "d32-find-toggle-spacer");
+      const replaceWrap = make("div", "d32-find-input-wrap");
+      const replaceInput = make("input", "d32-find-replace-input");
+      replaceInput.type = "text";
+      replaceInput.placeholder = "替换";
+      replaceInput.setAttribute("aria-label", "替换");
+      replaceInput.autocomplete = "off";
+      replaceInput.spellcheck = false;
+      replaceWrap.appendChild(replaceInput);
+      const preserveBtn = button("d32-find-option", "preserve-case", "保留大小写 (Alt+P)", "保留大小写", () => {
+        status.preserveCase = !status.preserveCase;
+        syncButtons();
+      });
+      replaceWrap.appendChild(preserveBtn);
+      const replaceBtn = button("d32-find-replace-button", "replace", "替换 (Enter)", "替换", () => runReplace(false));
+      const replaceAllBtn = button("d32-find-replace-button", "replace-all", "全部替换 (Ctrl+Alt+Enter)", "全部替换", () => runReplace(true));
+      replaceRow.appendChild(replaceSpacer);
+      replaceRow.appendChild(replaceWrap);
+      replaceRow.appendChild(replaceBtn);
+      replaceRow.appendChild(replaceAllBtn);
+      dom.appendChild(searchRow);
+      dom.appendChild(replaceRow);
+      if (view.state.readOnly === true) {
+        toggle.disabled = true;
+        replaceRow.hidden = true;
+      }
+
+      let currentQuery = null;
+      let lastKey = "";
+      function queryKey() {
+        const range = status.inSelection === true && status.selectionRange !== null ? status.selectionRange : null;
+        return JSON.stringify([
+          searchInput.value,
+          status.caseSensitive,
+          status.regexp,
+          status.wholeWord,
+          replaceInput.value,
+          range === null ? null : [range.from, range.to],
+        ]);
+      }
+      function makeQuery() {
+        const range = status.inSelection === true && status.selectionRange !== null ? status.selectionRange : null;
+        return new api.SearchQuery({
+          search: searchInput.value,
+          caseSensitive: status.caseSensitive,
+          regexp: status.regexp,
+          wholeWord: status.wholeWord,
+          replace: replaceInput.value,
+          test: range === null ? undefined : (match, state, from, to) => from >= range.from && to <= range.to,
+        });
+      }
+      function commit() {
+        const key = queryKey();
+        if (key === lastKey) return;
+        lastKey = key;
+        const query = makeQuery();
+        currentQuery = query;
+        view.dispatch({ effects: api.setSearchQuery.of(query) });
+      }
+      function syncButtons() {
+        setPressed(caseBtn, status.caseSensitive);
+        setPressed(wordBtn, status.wholeWord);
+        setPressed(regexBtn, status.regexp);
+        setPressed(selectionBtn, status.inSelection);
+        setPressed(preserveBtn, status.preserveCase);
+        if (view.state.readOnly !== true) {
+          selectionBtn.disabled = status.inSelection !== true && view.state.selection.main.empty === true;
+        }
+      }
+      function setReplaceOpen(open) {
+        status.replaceOpen = open === true && view.state.readOnly !== true;
+        replaceRow.hidden = !status.replaceOpen;
+        toggle.replaceChildren(icon(status.replaceOpen ? "chevron-down" : "chevron-right"));
+        toggle.title = status.replaceOpen ? "隐藏替换" : "在查找和替换之间切换";
+        dom.setAttribute("data-replace-open", status.replaceOpen ? "1" : "0");
+      }
+      function syncFromQuery(query) {
+        if (query === null || query === undefined) return;
+        if (searchInput.value !== query.search) searchInput.value = query.search;
+        if (replaceInput.value !== query.replace) replaceInput.value = query.replace;
+        status.caseSensitive = query.caseSensitive === true;
+        status.regexp = query.regexp === true;
+        status.wholeWord = query.wholeWord === true;
+        if (query.test === undefined) {
+          status.inSelection = false;
+          status.selectionRange = null;
+        }
+        lastKey = queryKey();
+        syncButtons();
+      }
+      function refresh() {
+        let query = null;
+        try {
+          query = typeof api.getSearchQuery === "function" ? api.getSearchQuery(view.state) : null;
+        } catch {
+          query = null;
+        }
+        if (query === null) return;
+        if (query !== currentQuery && (currentQuery === null || !query.eq(currentQuery))) {
+          currentQuery = query;
+          syncFromQuery(query);
+        }
+        let total = 0;
+        let index = -1;
+        if (query.valid === true) {
+          const selection = view.state.selection.main;
+          for (const match of query.getCursor(view.state.doc)) {
+            if (index < 0 && match.from === selection.from && match.to === selection.to) index = total;
+            if (index < 0 && match.from >= selection.from) index = total;
+            total += 1;
+          }
+        }
+        count.textContent = total === 0 ? "无结果" : String(index < 0 ? total : Math.min(index + 1, total)) + "/" + String(total);
+        const disabled = total === 0;
+        prevBtn.disabled = disabled;
+        nextBtn.disabled = disabled;
+        const readOnly = view.state.readOnly === true;
+        replaceBtn.disabled = readOnly || disabled;
+        replaceAllBtn.disabled = readOnly || disabled;
+        selectionBtn.disabled = readOnly !== true && status.inSelection !== true && view.state.selection.main.empty === true;
+      }
+      function runReplace(all) {
+        commit();
+        let query = null;
+        try {
+          query = typeof api.getSearchQuery === "function" ? api.getSearchQuery(view.state) : null;
+        } catch {
+          query = null;
+        }
+        if (all === true) {
+          if (status.preserveCase === true) d32FindReplaceAllPreserve(api, view, query);
+          else if (typeof api.replaceAll === "function") api.replaceAll(view);
+        } else if (status.preserveCase === true) {
+          d32FindReplaceOnePreserve(api, view, query);
+        } else if (typeof api.replaceNext === "function") {
+          api.replaceNext(view);
+        }
+        refresh();
+      }
+      searchInput.addEventListener("input", commit);
+      replaceInput.addEventListener("input", commit);
+      dom.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          if (typeof api.closeSearchPanel === "function") api.closeSearchPanel(view);
+          return;
+        }
+        if ((event.ctrlKey === true || event.metaKey === true) && event.altKey !== true) {
+          const key = event.key.toLowerCase();
+          if (key === "f") {
+            event.preventDefault();
+            searchInput.focus();
+            searchInput.select();
+            return;
+          }
+          if (key === "h") {
+            event.preventDefault();
+            if (view.state.readOnly !== true) {
+              setReplaceOpen(true);
+              replaceInput.focus();
+              replaceInput.select();
+            }
+            return;
+          }
+          if (key === "g") {
+            event.preventDefault();
+            if (event.shiftKey === true) {
+              if (typeof api.findPrevious === "function") api.findPrevious(view);
+            } else if (typeof api.findNext === "function") {
+              api.findNext(view);
+            }
+            return;
+          }
+        }
+        if (event.key === "F3") {
+          event.preventDefault();
+          if (event.shiftKey === true) {
+            if (typeof api.findPrevious === "function") api.findPrevious(view);
+          } else if (typeof api.findNext === "function") {
+            api.findNext(view);
+          }
+          return;
+        }
+        if (event.key === "Enter") {
+          if (event.target === searchInput) {
+            event.preventDefault();
+            if (event.shiftKey === true) {
+              if (typeof api.findPrevious === "function") api.findPrevious(view);
+            } else if (typeof api.findNext === "function") {
+              api.findNext(view);
+            }
+          } else if (event.target === replaceInput) {
+            event.preventDefault();
+            runReplace(event.ctrlKey === true && event.altKey === true);
+          }
+          return;
+        }
+        if (event.altKey === true && event.ctrlKey !== true && event.metaKey !== true) {
+          const key = event.key.toLowerCase();
+          if (key === "c") {
+            event.preventDefault();
+            status.caseSensitive = !status.caseSensitive;
+            syncButtons();
+            commit();
+          } else if (key === "w") {
+            event.preventDefault();
+            status.wholeWord = !status.wholeWord;
+            syncButtons();
+            commit();
+          } else if (key === "r") {
+            event.preventDefault();
+            status.regexp = !status.regexp;
+            syncButtons();
+            commit();
+          } else if (key === "p" && status.replaceOpen === true) {
+            event.preventDefault();
+            status.preserveCase = !status.preserveCase;
+            syncButtons();
+          }
+        }
+      });
+      dom.__d32SetReplace = (open) => {
+        if (view.state.readOnly === true) return;
+        setReplaceOpen(open === true);
+        if (open === true) {
+          replaceInput.focus();
+          replaceInput.select();
+        }
+      };
+      const onDocumentMouseDown = (event) => {
+        if (dom.contains(event.target) === false && typeof api.closeSearchPanel === "function") {
+          api.closeSearchPanel(view);
+        }
+      };
+      document.addEventListener("mousedown", onDocumentMouseDown, true);
+      syncFromQuery(initial);
+      refresh();
+      return {
+        dom,
+        top: true,
+        mount() {
+          searchInput.focus();
+          searchInput.select();
+        },
+        update() {
+          refresh();
+        },
+        destroy() {
+          document.removeEventListener("mousedown", onDocumentMouseDown, true);
+        },
+      };
+    }
+
+    function d32FindOpen(api, view, withReplace) {
+      if (typeof api.openSearchPanel !== "function") return false;
+      const opened = api.openSearchPanel(view);
+      if (withReplace === true) {
+        const panel = view.dom.querySelector(".d32-find-panel");
+        if (panel && typeof panel.__d32SetReplace === "function") panel.__d32SetReplace(true);
+      }
+      return opened;
+    }
+
     /**
      * 中栏的编辑器（S249）：CodeMirror 6。
      *
@@ -16674,6 +17202,9 @@ function installLspUi(view, api, propsRef, note) {
                   : [],
                 ...(typeof api.lintGutter === "function" ? [api.lintGutter()] : []),
                 api.highlightSelectionMatches(),
+                typeof api.search === "function" && api.SearchQuery !== undefined
+                  ? api.search({ top: true, createPanel: (panelView) => d32FindCreatePanel(api, panelView) })
+                  : [],
               /* 缩进宽度来自设置页；没有这两个 facet，Tab 永远是两格（S250）。 */
               api.EditorState.tabSize.of(tabSize),
               api.indentUnit.of(" ".repeat(tabSize)),
@@ -16689,6 +17220,9 @@ function installLspUi(view, api, propsRef, note) {
                   { key: "Ctrl-PageDown", preventDefault: true, run: () => { runProps("onNextTab"); return true; } },
                   { key: "Ctrl-PageUp", preventDefault: true, run: () => { runProps("onPrevTab"); return true; } },
                   { key: "Mod-Shift-i", preventDefault: true, run: () => { if (typeof formatRef.current === "function") formatRef.current(); return true; } },
+                  { key: "Mod-f", preventDefault: true, run: (target) => d32FindOpen(api, target, false) },
+                  { key: "Mod-h", preventDefault: true, run: (target) => d32FindOpen(api, target, true) },
+                  { key: "Mod-/", preventDefault: true, run: (target) => { if (propsRef.current.readOnly === true) return true; return typeof api.toggleComment === "function" ? api.toggleComment(target) : false; } },
                   api.indentWithTab,
                   ...api.closeBracketsKeymap,
                   ...api.defaultKeymap,
@@ -16888,7 +17422,7 @@ function installLspUi(view, api, propsRef, note) {
                 "div",
                 { className: "d32-lsp-refs-head" },
                 e("span", { style: { flex: "1 1 auto" } }, "引用 " + String(lspRefs.length) + " 处"),
-                e("button", { type: "button", className: "d32-lsp-refs-close", onClick: () => setLspRefs(null) }, "×"),
+                e("button", { type: "button", className: "d32-lsp-refs-close", onClick: () => setLspRefs(null) }, icon("close", { style: { fontSize: "14px", lineHeight: 1 } })),
               ),
               lspRefs.slice(0, 200).map((item, index) =>
                 e(
@@ -17495,4 +18029,3 @@ function installLspUi(view, api, propsRef, note) {
         props.versionText === "" ? null : e("span", { style: Object.assign({}, D32_LABEL_MONO, { opacity: 0.45 }) }, props.versionText),
       );
     }
-

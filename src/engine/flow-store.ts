@@ -1,15 +1,20 @@
 /**
  * Monitor 流程的工程级持久化：保存到 <project>/.dsh-stm32/flow.json。
- * 文档带版本号，读取时把旧版（v1：顶层 nodes/edges）迁移成 v2 封装；写入采用临时文件 + 原子替换并保留 .bak。
+ * 文档带版本号：v1 顶层 nodes/edges，v2 封装 nodes/edges，v3 增加 definitions（可复用子流程）。
+ * 写入采用临时文件 + 原子替换并保留 .bak。
  */
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 
-export const PROJECT_FLOW_VERSION = 2;
+export const PROJECT_FLOW_VERSION = 3;
 export const PROJECT_FLOW_MAX_BYTES = 2 * 1024 * 1024;
 export const PROJECT_FLOW_MAX_NODES = 500;
 export const PROJECT_FLOW_MAX_EDGES = 2000;
+export const PROJECT_FLOW_MAX_DEFINITIONS = 64;
+export const PROJECT_FLOW_MAX_DEFINITION_NODES = 200;
+export const PROJECT_FLOW_MAX_DEFINITION_EDGES = 800;
 
 export interface ProjectFlowNode {
   id: string;
@@ -28,9 +33,35 @@ export interface ProjectFlowEdge {
   to: { nodeId: string; port: string };
 }
 
+export interface ProjectFlowPort {
+  id: string;
+  name: string;
+  type: "number" | "boolean" | "string" | "any";
+}
+
+export interface ProjectFlowParam {
+  name: string;
+  label: string;
+  type: "number" | "boolean" | "string";
+  default: number | boolean | string;
+}
+
+/** 可复用模块定义。接口是持久化契约，内部连线只引用本定义内的节点。 */
+export interface ProjectFlowDefinition {
+  id: string;
+  name: string;
+  description?: string;
+  inputs: ProjectFlowPort[];
+  outputs: ProjectFlowPort[];
+  params: ProjectFlowParam[];
+  nodes: ProjectFlowNode[];
+  edges: ProjectFlowEdge[];
+}
+
 export interface ProjectFlow {
   nodes: ProjectFlowNode[];
   edges: ProjectFlowEdge[];
+  definitions: ProjectFlowDefinition[];
 }
 
 export interface ProjectFlowDocument {
@@ -45,6 +76,8 @@ export interface ProjectFlowReadResult {
   migrated: boolean;
   error: string;
   path: string;
+  /** 当前持久化文档的并发版本；文件不存在时为空。 */
+  revision: string;
 }
 
 export interface ProjectFlowWriteResult {
@@ -52,6 +85,13 @@ export interface ProjectFlowWriteResult {
   document?: ProjectFlowDocument;
   error?: string;
   path?: string;
+  conflict?: boolean;
+  revision?: string;
+}
+
+/** 文档含 savedAt 与 node:crypto 摘要，每次成功保存都得到新版本。 */
+export function projectFlowRevision(document: ProjectFlowDocument): string {
+  return createHash("sha256").update(JSON.stringify(document)).digest("hex");
 }
 
 export function projectFlowPath(projectDir: string): string {
@@ -60,6 +100,45 @@ export function projectFlowPath(projectDir: string): string {
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function normalizePortList(raw: unknown, label: "输入" | "输出"): ProjectFlowPort[] {
+  if (!Array.isArray(raw)) return [];
+  const ports: ProjectFlowPort[] = [];
+  const taken = new Set<string>();
+  for (const item of raw) {
+    const port = asRecord(item);
+    if (port === null || ports.length >= 64) continue;
+    const id = typeof port["id"] === "string" ? port["id"].trim() : "";
+    const name = typeof port["name"] === "string" ? port["name"].trim() : "";
+    if (id === "" || id.length > 64 || name === "" || name.length > 80 || taken.has(id)) continue;
+    const kind = typeof port["type"] === "string" ? port["type"] : "any";
+    const type: ProjectFlowPort["type"] = kind === "number" || kind === "boolean" || kind === "string" ? kind : "any";
+    taken.add(id);
+    ports.push({ id, name, type });
+  }
+  return ports;
+}
+
+function normalizeParams(raw: unknown): ProjectFlowParam[] {
+  if (!Array.isArray(raw)) return [];
+  const params: ProjectFlowParam[] = [];
+  const taken = new Set<string>();
+  for (const item of raw) {
+    const param = asRecord(item);
+    if (param === null || params.length >= 32) continue;
+    const name = typeof param["name"] === "string" ? param["name"].trim() : "";
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) || taken.has(name)) continue;
+    const type = param["type"] === "boolean" || param["type"] === "string" ? param["type"] : "number";
+    let value: number | boolean | string;
+    if (type === "boolean") value = param["default"] === true;
+    else if (type === "string") value = typeof param["default"] === "string" ? String(param["default"]).slice(0, 256) : "";
+    else value = Number.isFinite(Number(param["default"])) ? Number(param["default"]) : 0;
+    const label = typeof param["label"] === "string" && param["label"].trim() !== "" ? param["label"].trim().slice(0, 80) : name;
+    taken.add(name);
+    params.push({ name, label, type, default: value });
+  }
+  return params;
 }
 
 function normalizeFlow(raw: unknown): { flow: ProjectFlow | null; error: string } {
@@ -117,13 +196,43 @@ function normalizeFlow(raw: unknown): { flow: ProjectFlow | null; error: string 
     edgeIds.add(id);
     edges.push({ id, from: { nodeId: fromNode, port: fromPort }, to: { nodeId: toNode, port: toPort } });
   }
-  return { flow: { nodes, edges }, error: "" };
+  const definitions: ProjectFlowDefinition[] = [];
+  const definitionIds = new Set<string>();
+  const rawDefinitions = Array.isArray(source["definitions"]) ? source["definitions"] : [];
+  for (const item of rawDefinitions) {
+    if (definitions.length >= PROJECT_FLOW_MAX_DEFINITIONS) break;
+    const definition = asRecord(item);
+    if (definition === null) continue;
+    const id = typeof definition["id"] === "string" ? definition["id"].trim() : "";
+    const name = typeof definition["name"] === "string" ? definition["name"].trim().slice(0, 120) : "";
+    if (!/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(id) || name === "" || definitionIds.has(id)) continue;
+    const rawInnerNodes = Array.isArray(definition["nodes"]) ? definition["nodes"] : [];
+    const rawInnerEdges = Array.isArray(definition["edges"]) ? definition["edges"] : [];
+    if (rawInnerNodes.length > PROJECT_FLOW_MAX_DEFINITION_NODES || rawInnerEdges.length > PROJECT_FLOW_MAX_DEFINITION_EDGES) continue;
+    const inner = normalizeFlow({ nodes: rawInnerNodes, edges: rawInnerEdges });
+    if (inner.flow === null) continue;
+    const description = typeof definition["description"] === "string" ? definition["description"].slice(0, 1000) : "";
+    const out: ProjectFlowDefinition = {
+      id,
+      name,
+      ...(description !== "" ? { description } : {}),
+      inputs: normalizePortList(definition["inputs"], "输入"),
+      outputs: normalizePortList(definition["outputs"], "输出"),
+      params: normalizeParams(definition["params"]),
+      nodes: inner.flow.nodes,
+      edges: inner.flow.edges,
+    };
+    definitionIds.add(id);
+    definitions.push(out);
+  }
+  return { flow: { nodes, edges, definitions }, error: "" };
 }
 
 /**
  * 把旧版流程文档迁移到当前版本。
  * v1（历史格式）：{ version: 1, nodes, edges }，也可能没有 version 字段。
- * v2（当前格式）：{ version: 2, savedAt, flow: { nodes, edges } }。
+ * v2：{ version: 2, savedAt, flow: { nodes, edges } }。
+ * v3（当前格式）：v2 基础上升级 flow.definitions 可复用模块定义。
  */
 export function migrateProjectFlow(raw: unknown, savedAt?: string): { document: ProjectFlowDocument | null; migrated: boolean; error: string } {
   const source = asRecord(raw);
@@ -146,17 +255,38 @@ export function migrateProjectFlow(raw: unknown, savedAt?: string): { document: 
 
 export function readProjectFlow(projectDir: string): ProjectFlowReadResult {
   const path = projectFlowPath(projectDir);
-  if (!existsSync(path)) return { exists: false, document: null, migrated: false, error: "", path };
+  if (!existsSync(path)) return { exists: false, document: null, migrated: false, error: "", path, revision: "" };
   try {
     const raw = JSON.parse(readFileSync(path, "utf8")) as unknown;
     const migrated = migrateProjectFlow(raw);
-    return { exists: true, document: migrated.document, migrated: migrated.migrated, error: migrated.error, path };
+    return {
+      exists: true,
+      document: migrated.document,
+      migrated: migrated.migrated,
+      error: migrated.error,
+      path,
+      revision: migrated.document === null ? "" : projectFlowRevision(migrated.document),
+    };
   } catch (error) {
-    return { exists: true, document: null, migrated: false, error: "读取流程文件失败：" + (error instanceof Error ? error.message : String(error)), path };
+    return { exists: true, document: null, migrated: false, error: "读取流程文件失败：" + (error instanceof Error ? error.message : String(error)), path, revision: "" };
   }
 }
 
-export function writeProjectFlow(projectDir: string, rawFlow: unknown): ProjectFlowWriteResult {
+export function writeProjectFlow(projectDir: string, rawFlow: unknown, options?: { expectedRevision?: string }): ProjectFlowWriteResult {
+  const expected = typeof options?.expectedRevision === "string" ? options.expectedRevision : null;
+  if (expected !== null) {
+    const current = readProjectFlow(projectDir);
+    if (current.exists && current.document === null) return { ok: false, error: current.error || "当前画布文档损坏，无法安全写入", conflict: true };
+    const actual = current.exists ? current.revision : "";
+    if (actual !== expected) {
+      return {
+        ok: false,
+        conflict: true,
+        revision: actual,
+        error: "画布已被其他修改更新，当前 revision 已过期；请重新读取画布后再操作",
+      };
+    }
+  }
   const normalized = normalizeFlow(rawFlow);
   if (normalized.flow === null) return { ok: false, error: normalized.error };
   const document: ProjectFlowDocument = {
@@ -187,7 +317,7 @@ export function writeProjectFlow(projectDir: string, rawFlow: unknown): ProjectF
       rmSync(path, { force: true });
       renameSync(temp, path);
     }
-    return { ok: true, document, path };
+    return { ok: true, document, path, revision: projectFlowRevision(document) };
   } catch (error) {
     try {
       rmSync(temp, { force: true });

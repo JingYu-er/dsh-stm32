@@ -16,6 +16,7 @@ import type { DshContext, ToolExec, WorkingDirectoryService } from "../types.js"
 import { noteSessionAgent } from "../engine/session-context.js";
 import { rememberWorkspace } from "../engine/workspace-memo.js";
 import { resolveProjectLayout } from "../engine/project-layout.js";
+import { ensureProjectMarker } from "../engine/project-conf.js";
 
 export interface ProjectDirResolution {
   projectDir: string;
@@ -46,6 +47,7 @@ export async function resolveProjectDir(
   noteSessionAgent(agentId, exec?.agent);
   const given = usableDir(explicit);
   if (given !== null) {
+    ensureProjectMarker(given);
     rememberWorkspace(given);
     return { projectDir: given, note: null, fallbackToProcessCwd: false };
   }
@@ -56,6 +58,7 @@ export async function resolveProjectDir(
     try {
       const sessionDir = usableDir(await service.ensure(exec?.agent, exec?.signal));
       if (sessionDir !== null) {
+        ensureProjectMarker(sessionDir);
         rememberWorkspace(sessionDir);
         return {
           projectDir: sessionDir,

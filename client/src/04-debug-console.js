@@ -287,7 +287,20 @@
                 },
                 "看",
               ),
-              e("button", { type: "button", style: debugStyles.button, title: "关掉提示", onClick: () => setFailToast(null) }, "×"),
+              e("button", {
+                type: "button",
+                style: Object.assign({}, debugStyles.button, {
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flex: "0 0 auto",
+                  width: "22px",
+                  height: "22px",
+                  padding: 0,
+                }),
+                title: "关掉提示",
+                onClick: () => setFailToast(null),
+              }, icon("close", { style: { fontSize: "12px", lineHeight: 1 } })),
             ),
         e("div", { key: "panels", className: "d32-panels", style: { display: "flex", flexDirection: "column", flex: "1 1 auto", width: "100%", minWidth: 0, minHeight: 0, overflow: "hidden" } }, panels),
         ),
@@ -339,4 +352,3 @@
         "dsh-stm32: debug console",
       );
     }
-

@@ -88,6 +88,8 @@ test("W4：Monitor 写入成功后记录并继续采样，失败不写内存", a
   });
   let writes = 0;
   let lastBytes = Buffer.alloc(0);
+  let memory = Buffer.alloc(4);
+  let corruptReadback = false;
   registerMonitorBackend({
     id: "test-backend-write",
     label: "Test Write Backend",
@@ -95,7 +97,7 @@ test("W4：Monitor 写入成功后记录并继续采样，失败不写内存", a
       return {
         backend: "test-backend-write",
         target: "test.cpu",
-        async readMemory() { return Buffer.alloc(4); },
+        async readMemory() { return Buffer.from(memory); },
         async readRegions(regions) {
           const result = new Map();
           for (const region of regions) result.set(region.name, Buffer.alloc(region.size));
@@ -105,6 +107,8 @@ test("W4：Monitor 写入成功后记录并继续采样，失败不写内存", a
           assert.equal(address, 0x20000000);
           writes += 1;
           lastBytes = Buffer.from(data);
+          memory = Buffer.from(data);
+          if (corruptReadback) memory[0] ^= 0xff;
         },
         isAlive() { return true; },
         async close() {},
@@ -127,15 +131,28 @@ test("W4：Monitor 写入成功后记录并继续采样，失败不写内存", a
     assert.equal(ok.ok, true, ok.message);
     assert.equal(writes, 1);
     assert.deepEqual([...lastBytes], [0x78, 0x56, 0x34, 0x12]);
+    assert.equal(ok.record.verified, true);
+    assert.equal(ok.record.raw, "0x78563412");
+    assert.equal(ok.record.readRaw, "0x78563412");
+    assert.ok(ok.message.includes("读回确认"));
     assert.equal(monitorService.state(0).status.lastWrite?.variable, "g_write");
     assert.equal(monitorService.writes().length >= 2, true);
+    corruptReadback = true;
+    const mismatch = await monitorService.writeVariable({ variable: "g_write", value: 42 });
+    assert.equal(mismatch.ok, false);
+    assert.equal(mismatch.record.verified, false);
+    assert.ok(mismatch.message.includes("读回校验失败"));
+    assert.equal(mismatch.record.raw, "0x2a000000");
+    assert.equal(mismatch.record.readRaw, "0xd5000000");
+    assert.equal(monitorService.state(0).status.lastError.includes("读回校验失败"), true);
+    corruptReadback = false;
     const flash = await monitorService.writeVariable({ variable: "g_flash", value: 1 });
     assert.equal(flash.ok, false);
     assert.ok(flash.message.includes("Flash"));
-    assert.equal(writes, 1, "Flash 地址不应写入");
+    assert.equal(writes, 2, "Flash 地址不应写入");
     const badRange = await monitorService.writeVariable({ variable: "g_write", value: "999999999999999999999" });
     assert.equal(badRange.ok, false);
-    assert.equal(writes, 1);
+    assert.equal(writes, 2);
   } finally {
     await monitorService.stop("write test cleanup");
     rmSync(projectDir, { recursive: true, force: true });

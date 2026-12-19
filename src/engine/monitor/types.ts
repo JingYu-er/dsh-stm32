@@ -37,6 +37,8 @@ export interface MonitorTrigger {
 export interface MonitorTriggerStatus extends MonitorTrigger {
   armed: boolean;
   triggeredAt: number;
+  /** 触发时刻在逻辑时间轴上的位置（与 sample.t 同坐标系，暂停不计时）。 */
+  triggeredT?: number;
   triggerCount: number;
   currentValue: number | null;
   timedOut: boolean;
@@ -145,7 +147,7 @@ export interface MonitorSampleValue {
 
 export interface MonitorSample {
   seq: number;
-  /** 相对本次开始采集的毫秒数。 */
+  /** 相对本次开始采集的逻辑毫秒数；暂停期间时间不累计。 */
   t: number;
   /** 采样时刻的 Unix 毫秒时间戳。 */
   at: number;
@@ -256,6 +258,10 @@ export interface MonitorWriteRecord {
   raw: string;
   ok: boolean;
   message: string;
+  /** 写入后是否已从目标地址读回并逐字节确认。 */
+  verified: boolean;
+  /** 目标地址读回的实际字节。 */
+  readRaw: string;
 }
 
 export interface MonitorWriteResult {

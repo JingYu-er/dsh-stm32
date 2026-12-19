@@ -4,7 +4,7 @@
 [![license](https://img.shields.io/github/license/JingYu-er/dsh-stm32)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4a6cf7)](#已知限制)
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#已知限制)
-[![version](https://img.shields.io/badge/version-0.1.15-orange)](https://github.com/JingYu-er/dsh-stm32/releases)
+[![version](https://img.shields.io/badge/version-0.1.16-orange)](https://github.com/JingYu-er/dsh-stm32/releases)
 
 STM32 全流程工具层，以 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件形式分发：40 个工具、7 条斜杠命令与 1 个随包下发的 SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另含串口交互（Windows）与会话内的「调试台」面板。
 
@@ -59,7 +59,7 @@ dsh plugin --profile desktop add dsh-stm32
 
 `dsh plugin` 等价于在 profile 目录执行 `pnpm add`，并把 `dsh-stm32` 写入该 profile 的 `dsh.profile.bundles`。安装后完全退出 DSH 再启动（插件层只在进程启动时加载）。
 
-- 校验：`dsh plugin --profile desktop why dsh-stm32` 显示 `0.1.12`
+- 校验：`dsh plugin --profile desktop why dsh-stm32` 显示 `0.1.16`
 - 卸载：`dsh plugin --profile desktop remove dsh-stm32`，随后重启 DSH
 - 装到 Web：把 `desktop` 换成 `web`
 
@@ -239,6 +239,7 @@ tscircuit 电路、KiCad 工程与板子、放置与布线、ERC/DRC 与可制�
 | `stm32_watch` | 登记表达式并采样（含差值）；`kind=write/read/access` 装为硬件观察点，受芯片观察点数量限制 |
 | `stm32_rtt` | RTT 通道：固件侧把控制块放在 RAM，主机侧经 openocd 读取，输出带级别与时间戳 |
 | `stm32_serial` | 串口交互（Windows）：`list` / `open` / `read` / `send` / `transact` / `status` / `close` |
+| `stm32_canvas` | 操控“画布”页面：`get` 读取摘要或检索 ELF 变量；`apply` 按语义节点、连线、自动排版配置并保存；`undo` 撤销上次 Agent 写入。写入带 revision 并发保护，不自动启动采样 |
 
 ### 固件中的 RTT 接入（最短示例）
 
@@ -304,7 +305,7 @@ static void rtt_init(void) {
 | 标题栏（顶部） | `[ 调试台 ]`、两个占位页签 demo1 / demo2、工程选择 | 点页签（暂为空页）、下拉切工程 |
 | 活动条（左缘） | 文件 / 状态 / 通道 / 会话四个按钮：前三个切左栏页面，通道开关底部面板 | 点击切换、再点收起 |
 | 文件（左栏） | 工程内可读文本（源码、.ioc、CMake、链接脚本、文档），按目录分组 | 点文件在中栏打开，宽度可拖 |
-| 代码（中栏） | 文件页签 + 编辑器（CodeMirror 6，C/C++ 语法高亮、行号、当前行、括号匹配）；外观取 VS Code 2026 的 Dark/Light Modern 令牌；路径限定在工程内 | 打开即可直接改，`Ctrl+S` 保存、`Ctrl+Z` 撤销、`Ctrl+F` 查找、`Tab` 缩进；未保存的页签与面包屑打 ● |
+| 代码（中栏） | 文件页签 + 编辑器（CodeMirror 6，C/C++ 语法高亮、行号、当前行、括号匹配）；外观取 VS Code 2026 的 Dark/Light Modern 令牌；路径限定在工程内 | 打开即可直接改，`Ctrl+S` 保存、`Ctrl+Z` 撤销、`Ctrl+F` 查找、`Ctrl+H` 查找与替换（右上角悬浮面板）、`Ctrl+/` 切换行注释、`Tab` 缩进；未保存的页签与面包屑打 ● |
 | 底部面板 | 串口 / RTT / 监视三块实时输出，各自可过滤、暂停、清空；默认收起，由活动条「通道」开关 | 点页签切换、发送串口行、常驻采集、导出、拖高度 |
 | 状态（左栏页） | 连接、事件数、在途调用；调试会话、探针、串口；构建与烧录（体积、elf 校验和、与上次是否同一个文件） | 打开/关闭会话、刷新、开串口、直接构建与烧录 |
 | 会话（右栏） | 本会话历史的镜像：用户与助手的消息、思考与工具调用（默认折叠） | 从活动条拉出或「收起」、拖宽度；Enter 发送、Shift+Enter 换行 |
@@ -317,7 +318,7 @@ static void rtt_init(void) {
 保存只写工程里的文本文件（512 KB 以内、保留原换行），写前备份到 `~/.dsh-stm32/file-backups/`；`main.c` 这类有 `USER CODE` 标记的文件，改动落在标记之外时面包屑会提示「下次 CubeMX 重新生成会覆盖」，但不阻止保存。
 
 事件时间线、失败归因、引脚与时钟表、产物清单、`.ioc` 变更都不在面板里：这些内容 AI 读得比人快，对话里也已经逐条报过，面板再列一遍只是请人重读一次。需要时让 AI 调工具、或在对话里要一份汇总即可。
-工程目录按约定解析，位置可显式指定：程序目录取 `program/`、`firmware/`、`app/`、`user/`、`fw/`、`code/` 或工程根；这些候选都不命中时按深度 2 内扫描 `*.ioc`，命中的父目录就是程序目录（目录名由使用者决定）；KiCad 工程取 `hardware/`、`kicad/`、`hw/`、`pcb/`（都没有时扫描 `*.kicad_pro`）；配置与基线在工程根的 `.dsh-stm32/`。两处位置可写进工程根的 `dsh-stm32.conf`（`firmware=` / `hardware=`），写了 `ioc=` 时以该文件所在的目录为准。工作区索引固定写在 `<工作区>/.dsh-stm32/workspace.conf`，工程描述固定写在工程根，放错时用 `stm32_layout_fix` 一键归位（先备份）。
+工程身份只认插件自己的清单 **`<工程根>/.dsh-stm32/project.json`**（`schema: 1`、`kind: "dsh-stm32.project"`、名称与创建时间）。HAL、寄存器版、KiCad 或未来其他芯片工程都按这份清单发现；`.ioc`、`CMakeLists.txt`、`.kicad_pro`、`program/` 等只用于判断已知工程内部的布局，不再用来猜“这是不是一个 dsh-stm32 工程”。首次创建工程或首次在已有工程上使用插件时写入清单，已有清单不重复改写。程序目录取 `program/`、`firmware/`、`app/`、`user/`、`fw/`、`code/` 或工程根；这些候选都不命中时在该工程内按深度 2 扫描 `*.ioc`，命中的父目录就是程序目录；KiCad 工程取 `hardware/`、`kicad/`、`hw/`、`pcb/`（都没有时扫描 `*.kicad_pro`）；配置与基线在工程根的 `.dsh-stm32/`。两处位置可写进工程根的 `dsh-stm32.conf`（`firmware=` / `hardware=`），写了 `ioc=` 时以该文件所在的目录为准。工作区索引固定写在 `<工作区>/.dsh-stm32/workspace.conf`，工程描述固定写在工程根，放错时用 `stm32_layout_fix` 一键归位（先备份）。
 
 打开面板会先补齐本会话最近的记录，之后实时追加。事件每 30 秒写入 `~/.dsh-stm32/evidence/<日期>/<会话>/`，可回放、导出；默认保留 7 天、最近 20 个会话，可在配置里调整。面板只展示本插件自己的工具调用，不含其他工具的调用。面板只显示本会话的工程与调试会话：换到另一个工作区的会话时，没有工程就是空面板，不会借用别的会话的工程与调试输出。
 

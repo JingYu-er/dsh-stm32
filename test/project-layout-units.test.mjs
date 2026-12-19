@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { readProjectConf, scanWorkspaceProjects, writeProjectConf } from "../lib/engine/project-conf.js";
+import { ensureProjectMarker, readProjectConf, scanWorkspaceProjects, writeProjectConf } from "../lib/engine/project-conf.js";
 import { resolveProjectLayout } from "../lib/engine/project-layout.js";
 import { resolveFirmwareDir } from "../lib/tools/project-dir.js";
 
@@ -71,6 +71,7 @@ test("没有 KiCad 工程时 hardwareDir 为空串，不猜目录（S95）", () 
 
 test("工作区扫描：根是工程时只列它自己，内部的 program/hardware 不算兄弟工程（S95）", () => {
   const root = tempProject("scan");
+  assert.equal(ensureProjectMarker(root), true);
   touch(root, "blink.ioc", "");
   touch(path.join(root, "hardware"), "board.kicad_pro", "");
   touch(path.join(root, "program"), "CMakeLists.txt", "");
@@ -78,13 +79,15 @@ test("工作区扫描：根是工程时只列它自己，内部的 program/hardw
   assert.deepEqual(found.map((item) => item.name), [path.basename(root)]);
 });
 
-test("工作区扫描：约定式工程被认出来，构建产物与 .dsh-stm32 不会混进来（S95）", () => {
+test("工作区扫描：只认插件清单，构建产物与 .dsh-stm32 不会混进来", () => {
   const root = tempProject("scan2");
   const project = path.join(root, "nfc");
   touch(path.join(project, "firmware"), "nfc.ioc", "");
   touch(path.join(project, "hardware"), "nfc.kicad_pro", "");
+  assert.equal(ensureProjectMarker(project, "nfc"), true);
   touch(path.join(root, "build"), "CMakeLists.txt", "");
   touch(path.join(root, ".dsh-stm32"), "CMakeLists.txt", "");
+  touch(path.join(root, "vendor-only"), "vendor.ioc", "");
   const found = scanWorkspaceProjects(root);
   assert.deepEqual(found.map((item) => item.name), ["nfc"]);
 });
